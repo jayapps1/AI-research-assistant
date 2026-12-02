@@ -87,13 +87,22 @@ export function AcademicGuidelineManager({
       setIsReviewOpen(false);
       setActiveGuideline(null);
 
-      // Invalidate queries
-      queryClient.invalidateQueries({ queryKey: ['reports', projectId] });
-      queryClient.invalidateQueries({ queryKey: ['report-chapters', reportId] });
-      queryClient.invalidateQueries({ queryKey: ['report-sections'] });
-      queryClient.invalidateQueries({ queryKey: ['report-structure', reportId] });
-      queryClient.invalidateQueries({ queryKey: ['report-dynamic-toc', reportId] });
-      queryClient.invalidateQueries({ queryKey: ['report-structure-validation', reportId] });
+      // Invalidate all canonical project/report/structure/compiled queries so old tree never lingers
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['project', projectId] }),
+        queryClient.invalidateQueries({ queryKey: ['reports', projectId] }),
+        queryClient.invalidateQueries({ queryKey: ['report-chapters'] }),
+        queryClient.invalidateQueries({ queryKey: ['chapters'] }),
+        queryClient.invalidateQueries({ queryKey: ['report-sections'] }),
+        queryClient.invalidateQueries({ queryKey: ['report-sections-all'] }),
+        queryClient.invalidateQueries({ queryKey: ['report-structure'] }),
+        queryClient.invalidateQueries({ queryKey: ['report-final-document'] }),
+        queryClient.invalidateQueries({ queryKey: ['report-preview'] }),
+        queryClient.invalidateQueries({ queryKey: ['report-validation'] }),
+        queryClient.invalidateQueries({ queryKey: ['report-dynamic-toc'] }),
+        queryClient.invalidateQueries({ queryKey: ['report-structure-validation'] }),
+        queryClient.invalidateQueries({ queryKey: ['section-capabilities', projectId] }),
+      ]);
 
       if (onStructureUpdated) {
         onStructureUpdated();

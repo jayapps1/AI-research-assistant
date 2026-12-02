@@ -10,6 +10,7 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.StringJoiner;
 
 @Service
@@ -31,18 +32,14 @@ public class CitationFormattingService {
                 || looksLikeFilenameTitle(reference.getTitle());
         if (style == CitationStyle.NUMERIC_APA) {
             if (context == CitationContext.REFERENCE_LIST) {
-                if (incomplete) {
-                    text = "[" + (citationNumber == null ? "?" : citationNumber) + "] Reference metadata incomplete.";
-                } else {
-                    text = "[" + (citationNumber == null ? "?" : citationNumber) + "] " + authorYearReference(reference, authors, style);
-                }
+                text = "[" + (citationNumber == null ? "?" : citationNumber) + "] " + authorYearReference(reference, authors, style, incomplete);
             } else {
                 text = "[" + (citationNumber == null ? "?" : citationNumber) + "]";
             }
         } else if (context == CitationContext.NUMERIC || style == CitationStyle.IEEE || style == CitationStyle.VANCOUVER) {
             text = context == CitationContext.REFERENCE_LIST ? numericReference(reference, authors, citationNumber, style) : "[" + (citationNumber == null ? "?" : citationNumber) + "]";
         } else if (context == CitationContext.REFERENCE_LIST) {
-            text = incomplete ? incompleteReferenceList(reference, authors, style) : authorYearReference(reference, authors, style);
+            text = authorYearReference(reference, authors, style, incomplete);
         } else if (incomplete) {
             text = "REFERENCE_METADATA_INCOMPLETE";
         } else {
@@ -57,36 +54,54 @@ public class CitationFormattingService {
         return new FormattedCitation(text, warnings, warnings.isEmpty());
     }
 
-    private String incompleteReferenceList(ReferenceEntry ref, List<ReferenceAuthor> authors, CitationStyle style) {
-        String citation = authorYearReference(ref, authors, style);
-        return citation == null || citation.isBlank()
-                ? "Reference metadata incomplete."
-                : citation + " [Reference metadata incomplete.]";
-    }
-
-    private String authorYearReference(ReferenceEntry ref, List<ReferenceAuthor> authors, CitationStyle style) {
+    private String authorYearReference(ReferenceEntry ref, List<ReferenceAuthor> authors, CitationStyle style, boolean incomplete) {
         String a = referenceListAuthors(authors, style);
         String y = ref.getPublicationYear() == null ? "n.d." : ref.getPublicationYear().toString();
+        String title = cleanTitleForOutput(ref.getTitle());
         StringBuilder b = new StringBuilder();
-        b.append(a).append(" (").append(y).append("). ").append(ref.getTitle()).append(".");
-        if (ref.getContainerTitle() != null) b.append(" ").append(ref.getContainerTitle()).append(".");
-        if (ref.getVolume() != null) b.append(" ").append(ref.getVolume());
-        if (ref.getIssue() != null) b.append("(").append(ref.getIssue()).append(")");
-        if (ref.getPages() != null) b.append(", ").append(ref.getPages());
-        if (ref.getPublisher() != null && ref.getType() == ReferenceType.BOOK) b.append(" ").append(ref.getPublisher()).append(".");
-        if (ref.getDoi() != null) b.append(" https://doi.org/").append(ref.getNormalizedDoi() == null ? ref.getDoi() : ref.getNormalizedDoi());
-        else if (ref.getUrl() != null) b.append(" ").append(ref.getUrl());
-        return b.toString();
+        b.append(a).append(" (").append(y).append("). ");
+        if (title == null) {
+            b.append("[Title unavailable].");
+        } else {
+            b.append(title).append(".");
+        }
+
+        ReferenceType type = ref.getType() == null ? ReferenceType.OTHER : ref.getType();
+        if (type == ReferenceType.JOURNAL_ARTICLE) {
+            appendJournalDetails(b, ref);
+        } else if (type == ReferenceType.BOOK) {
+            appendSentencePart(b, ref.getPublisher());
+        } else if (type == ReferenceType.BOOK_CHAPTER) {
+            if (!blank(ref.getContainerTitle())) {
+                b.append(" In ").append(ref.getContainerTitle().trim());
+                if (!blank(ref.getPages())) b.append(" (pp. ").append(normalizePages(ref.getPages())).append(")");
+                b.append(".");
+            }
+            appendSentencePart(b, ref.getPublisher());
+        } else if (type == ReferenceType.CONFERENCE_PAPER) {
+            appendSentencePart(b, firstNonBlank(ref.getConferenceName(), ref.getContainerTitle()));
+            appendSentencePart(b, ref.getPublisher());
+        } else if (type == ReferenceType.REPORT || type == ReferenceType.THESIS || type == ReferenceType.STANDARD) {
+            appendSentencePart(b, firstNonBlank(ref.getInstitution(), ref.getPublisher()));
+        } else if (type == ReferenceType.WEB_PAGE) {
+            appendSentencePart(b, ref.getContainerTitle());
+        } else {
+            if (!blank(ref.getContainerTitle())) appendSentencePart(b, ref.getContainerTitle());
+            if (!blank(ref.getPublisher())) appendSentencePart(b, ref.getPublisher());
+        }
+        String doiUrl = canonicalDoiUrl(ref);
+        if (doiUrl != null) b.append(" ").append(doiUrl);
+        else if (!blank(ref.getUrl())) b.append(" ").append(ref.getUrl().trim());
+        return b.toString().replaceAll("\\s+([.,)])", "$1").replaceAll("\\s{2,}", " ").trim();
     }
 
     private String numericReference(ReferenceEntry ref, List<ReferenceAuthor> authors, Integer number, CitationStyle style) {
-        if (ref.getMetadataStatus() == ReferenceMetadataStatus.INCOMPLETE || looksLikeFilenameTitle(ref.getTitle())) {
-            return "[" + (number == null ? "?" : number) + "] Reference metadata incomplete.";
-        }
         StringJoiner joiner = new StringJoiner(", ");
-        for (ReferenceAuthor author : authors) joiner.add(displayName(author));
+        for (ReferenceAuthor author : authors) joiner.add(displayShort(author));
         String prefix = "[" + (number == null ? "?" : number) + "] ";
-        return prefix + (authors.isEmpty() ? ref.getTitle() : joiner + ", \"" + ref.getTitle() + "\"")
+        String title = cleanTitleForOutput(ref.getTitle());
+        return prefix + (authors.isEmpty() ? "[Unknown author]" : joiner)
+                + (title == null ? ", [Title unavailable]" : ", \"" + title + "\"")
                 + (ref.getContainerTitle() == null ? "" : ", " + ref.getContainerTitle())
                 + (ref.getPublicationYear() == null ? "" : ", " + ref.getPublicationYear()) + ".";
     }
@@ -107,30 +122,127 @@ public class CitationFormattingService {
 
     private String referenceListAuthors(List<ReferenceAuthor> authors, CitationStyle style) {
         if (authors.isEmpty()) return "Unknown author";
-        StringJoiner joiner = new StringJoiner(", ");
-        for (ReferenceAuthor author : authors) joiner.add(displayName(author));
-        return joiner.toString();
+        List<String> names = authors.stream().map(this::displayName).filter(v -> !v.isBlank()).toList();
+        if (names.isEmpty()) return "Unknown author";
+        if (names.size() == 1) return names.getFirst();
+        if (names.size() == 2) return names.get(0) + ", & " + names.get(1);
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < names.size(); i++) {
+            if (i > 0) out.append(", ");
+            if (i == names.size() - 1) out.append("& ");
+            out.append(names.get(i));
+        }
+        return out.toString();
     }
 
     private String displayShort(ReferenceAuthor author) {
-        if (author.getLiteralName() != null) return author.getLiteralName();
+        if (author.isCorporateAuthor() && !blank(author.getLiteralName())) return author.getLiteralName().trim();
+        if (!blank(author.getLiteralName()) && blank(author.getFamilyName())) return author.getLiteralName().trim();
         return author.getFamilyName() == null ? "Unknown author" : author.getFamilyName();
     }
 
     private String displayName(ReferenceAuthor author) {
-        if (author.getLiteralName() != null) return author.getLiteralName();
+        if (author.isCorporateAuthor() && !blank(author.getLiteralName())) return author.getLiteralName().trim();
+        if (!blank(author.getLiteralName()) && blank(author.getFamilyName())) return author.getLiteralName().trim();
         if (author.getFamilyName() == null) return author.getGivenName() == null ? "Unknown author" : author.getGivenName();
-        return author.getGivenName() == null ? author.getFamilyName() : author.getFamilyName() + ", " + author.getGivenName();
+        String initials = initials(author.getGivenName(), author.getMiddleName());
+        String suffix = blank(author.getSuffix()) ? "" : ", " + author.getSuffix().trim();
+        return initials.isBlank() ? author.getFamilyName() + suffix : author.getFamilyName() + ", " + initials + suffix;
     }
 
     private List<String> warnings(ReferenceEntry ref, List<ReferenceAuthor> authors) {
         List<String> warnings = new ArrayList<>();
         if (authors.isEmpty()) warnings.add("Missing author.");
+        else if (authors.stream().anyMatch(this::looksMalformedAuthor)) warnings.add("Missing or invalid author.");
         if (ref.getPublicationYear() == null) warnings.add("Missing publication year.");
-        if (ref.getTitle() == null || ref.getTitle().isBlank()) warnings.add("Missing title.");
+        if (cleanTitleForOutput(ref.getTitle()) == null) warnings.add("Missing title.");
         if (looksLikeFilenameTitle(ref.getTitle())) warnings.add("Reference title appears to be a filename or internal placeholder.");
         if (ref.getType() == ReferenceType.JOURNAL_ARTICLE && ref.getContainerTitle() == null) warnings.add("Missing journal/container title.");
         return warnings;
+    }
+
+    private void appendJournalDetails(StringBuilder b, ReferenceEntry ref) {
+        if (blank(ref.getContainerTitle())) return;
+        b.append(" ").append(ref.getContainerTitle().trim());
+        if (!blank(ref.getVolume())) {
+            b.append(", ").append(ref.getVolume().trim());
+            if (!blank(ref.getIssue())) b.append("(").append(ref.getIssue().trim()).append(")");
+            if (!blank(ref.getPages())) b.append(", ").append(normalizePages(ref.getPages()));
+        } else if (!blank(ref.getPages())) {
+            b.append(", ").append(normalizePages(ref.getPages()));
+        }
+        b.append(".");
+    }
+
+    private void appendSentencePart(StringBuilder b, String value) {
+        if (!blank(value)) b.append(" ").append(value.trim()).append(".");
+    }
+
+    private String initials(String givenName, String middleName) {
+        String combined = ((givenName == null ? "" : givenName) + " " + (middleName == null ? "" : middleName)).trim();
+        if (combined.isBlank()) return "";
+        List<String> values = new ArrayList<>();
+        for (String part : combined.split("\\s+")) {
+            String clean = part.replaceAll("[^\\p{L}-]", "");
+            if (clean.isBlank()) continue;
+            if (clean.length() == 1) {
+                values.add(clean.toUpperCase(Locale.ROOT) + ".");
+            } else if (clean.contains("-")) {
+                StringBuilder hyphen = new StringBuilder();
+                for (String segment : clean.split("-")) {
+                    if (segment.isBlank()) continue;
+                    if (!hyphen.isEmpty()) hyphen.append("-");
+                    hyphen.append(segment.substring(0, 1).toUpperCase(Locale.ROOT)).append(".");
+                }
+                values.add(hyphen.toString());
+            } else {
+                values.add(clean.substring(0, 1).toUpperCase(Locale.ROOT) + ".");
+            }
+        }
+        return String.join(" ", values);
+    }
+
+    private String cleanTitleForOutput(String title) {
+        if (blank(title)) return null;
+        String value = title.trim();
+        if ("REFERENCE_METADATA_INCOMPLETE".equalsIgnoreCase(value)) return null;
+        if ("Source details pending".equalsIgnoreCase(value)) return null;
+        if (looksLikeFilenameTitle(value)) return null;
+        return value;
+    }
+
+    private String canonicalDoiUrl(ReferenceEntry ref) {
+        String doi = firstNonBlank(ref.getNormalizedDoi(), ref.getDoi());
+        if (blank(doi)) return null;
+        doi = doi.trim()
+                .replaceFirst("(?i)^https?://(dx\\.)?doi\\.org/", "")
+                .replaceFirst("(?i)^doi:\\s*", "")
+                .trim();
+        return doi.isBlank() ? null : "https://doi.org/" + doi;
+    }
+
+    private String normalizePages(String pages) {
+        return pages == null ? null : pages.trim().replace("--", "-").replace("–", "-");
+    }
+
+    private boolean looksMalformedAuthor(ReferenceAuthor author) {
+        String value = ((author.getGivenName() == null ? "" : author.getGivenName() + " ")
+                + (author.getMiddleName() == null ? "" : author.getMiddleName() + " ")
+                + (author.getFamilyName() == null ? "" : author.getFamilyName() + " ")
+                + (author.getLiteralName() == null ? "" : author.getLiteralName())).toLowerCase(Locale.ROOT).trim();
+        if (value.contains("& and") || value.matches(".*\\band\\s*$")) return true;
+        if (value.contains("doi") || value.contains("issn") || value.contains("isbn")) return true;
+        if (value.matches(".*\\b(algorithm|optimization|deployment|coverage|wireless|students)\\b.*")) return true;
+        String[] words = value.split("\\s+");
+        return words.length > 6 && (value.contains(" of ") || value.contains(" in ") || value.contains(" using ") || value.contains(" for "));
+    }
+
+    private String firstNonBlank(String first, String second) {
+        return !blank(first) ? first : !blank(second) ? second : null;
+    }
+
+    private boolean blank(String value) {
+        return value == null || value.isBlank();
     }
 
     private boolean looksLikeFilenameTitle(String title) {

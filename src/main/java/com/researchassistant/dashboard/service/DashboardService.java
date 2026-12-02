@@ -529,8 +529,16 @@ public class DashboardService {
                 project.getStudyArea(),
                 project.getResearchType(),
                 project.getKeywords(),
-                project.getReportTemplate() == null ? null : project.getReportTemplate().getId(),
-                project.getReportTemplate() == null ? null : project.getReportTemplate().getName(),
+                project.getActiveTemplateSource() == com.researchassistant.analysis.entity.TemplateSource.SKILITE_DEFAULT && project.getReportTemplate() != null
+                        ? project.getReportTemplate().getId() : null,
+                project.getActiveTemplateSource() == com.researchassistant.analysis.entity.TemplateSource.UPLOADED_INSTITUTION && project.getActiveGuideline() != null
+                        ? project.getActiveGuideline().getOriginalFileName()
+                        : project.getActiveTemplateSource() == com.researchassistant.analysis.entity.TemplateSource.CUSTOM_BLANK
+                                ? "Blank Report"
+                                : (project.getReportTemplate() == null ? null : project.getReportTemplate().getName()),
+                project.getActiveTemplateSource() == null ? com.researchassistant.analysis.entity.TemplateSource.SKILITE_DEFAULT : project.getActiveTemplateSource(),
+                project.getActiveGuideline() == null ? null : project.getActiveGuideline().getId(),
+                Math.max(1, project.getActiveTemplateVersion()),
                 project.getCitationStyle(),
                 project.isCitationStyleLocked(),
                 project.getCitationPresentation(),

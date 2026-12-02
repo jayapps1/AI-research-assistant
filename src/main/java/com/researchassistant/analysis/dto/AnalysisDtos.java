@@ -114,7 +114,18 @@ public final class AnalysisDtos {
     public record ReportStructureResponse(UUID reportId, UUID projectId, String title, ResearchReportType type,
                                           CitationStyle citationStyle, boolean includeUncitedReferences,
                                           String literatureMatrixInclusion,
-                                          List<ChapterStructureResponse> chapters) {}
+                                          TemplateSource activeTemplateSource,
+                                          UUID activeGuidelineId,
+                                          int activeTemplateVersion,
+                                          List<ChapterStructureResponse> chapters) {
+        public ReportStructureResponse(UUID reportId, UUID projectId, String title, ResearchReportType type,
+                                       CitationStyle citationStyle, boolean includeUncitedReferences,
+                                       String literatureMatrixInclusion,
+                                       List<ChapterStructureResponse> chapters) {
+            this(reportId, projectId, title, type, citationStyle, includeUncitedReferences,
+                    literatureMatrixInclusion, TemplateSource.SKILITE_DEFAULT, null, 1, chapters);
+        }
+    }
     public record GenerateSectionRequest(List<UUID> documentIds, String generationType, UUID targetNodeId,
                                          String targetNodeTitle, String sourceScope, String instructions,
                                          Integer evidenceLimit, String applyMode) {}
@@ -201,14 +212,40 @@ public final class AnalysisDtos {
                     recommendation.getDisplayOrder(), recommendation.getRevisionNumber());
         }
     }
-    public record ReportResponse(UUID id, UUID projectId, UUID templateId, String templateName, String title,
-                                 ResearchReportType type, ResearchReportStatus status,
+    public record ReportResponse(UUID id, UUID projectId, UUID templateId, String templateName,
+                                 TemplateSource activeTemplateSource, UUID activeGuidelineId, int activeTemplateVersion,
+                                 String title, ResearchReportType type, ResearchReportStatus status,
                                  CitationStyle citationStyle, boolean includeUncitedReferences,
                                  String literatureMatrixInclusion, int revisionNumber, OffsetDateTime updatedAt) {
+        public ReportResponse(UUID id, UUID projectId, UUID templateId, String templateName, String title,
+                              ResearchReportType type, ResearchReportStatus status,
+                              CitationStyle citationStyle, boolean includeUncitedReferences,
+                              String literatureMatrixInclusion, int revisionNumber, OffsetDateTime updatedAt) {
+            this(id, projectId, templateId, templateName, TemplateSource.SKILITE_DEFAULT, null, 1,
+                    title, type, status, citationStyle, includeUncitedReferences,
+                    literatureMatrixInclusion, revisionNumber, updatedAt);
+        }
+
         public static ReportResponse from(ResearchReport report) {
+            TemplateSource source = report.getActiveTemplateSource() != null
+                    ? report.getActiveTemplateSource()
+                    : (report.getProject() != null && report.getProject().getActiveTemplateSource() != null
+                            ? report.getProject().getActiveTemplateSource()
+                            : TemplateSource.SKILITE_DEFAULT);
+            AcademicDocumentGuideline guideline = report.getActiveGuideline() != null
+                    ? report.getActiveGuideline()
+                    : (report.getProject() != null ? report.getProject().getActiveGuideline() : null);
+            String effectiveTemplateName = source == TemplateSource.UPLOADED_INSTITUTION && guideline != null
+                    ? (guideline.getOriginalFileName() != null ? guideline.getOriginalFileName() : "Uploaded Institution Template")
+                    : source == TemplateSource.CUSTOM_BLANK
+                            ? "Blank Report"
+                            : (report.getTemplate() == null ? null : report.getTemplate().getName());
             return new ReportResponse(report.getId(), report.getProject().getId(),
-                    report.getTemplate() == null ? null : report.getTemplate().getId(),
-                    report.getTemplate() == null ? null : report.getTemplate().getName(),
+                    source == TemplateSource.SKILITE_DEFAULT && report.getTemplate() != null ? report.getTemplate().getId() : null,
+                    effectiveTemplateName,
+                    source,
+                    guideline == null ? null : guideline.getId(),
+                    Math.max(1, report.getActiveTemplateVersion()),
                     report.getTitle(), report.getType(),
                     report.getStatus(), report.getCitationStyle(),
                     report.isIncludeUncitedReferences(),
@@ -286,7 +323,18 @@ public final class AnalysisDtos {
                                         String contentJson, String plainText, int sourceReportRevisionNumber,
                                         int currentReportRevisionNumber, boolean stale,
                                         String sectionRevisionSnapshotJson, String referencesSnapshotJson,
-                                        String templateSnapshotJson, OffsetDateTime updatedAt) {
+                                        String templateSnapshotJson, OffsetDateTime updatedAt,
+                                        com.researchassistant.template.formatting.ReportFormattingProfile.View formattingProfile) {
+        public FinalDocumentResponse(UUID id, UUID reportId, UUID projectId, int versionNumber, String title,
+                                     ReportDocumentVersionStatus status, CitationStyle citationStyle,
+                                     String contentJson, String plainText, int sourceReportRevisionNumber,
+                                     int currentReportRevisionNumber, boolean stale,
+                                     String sectionRevisionSnapshotJson, String referencesSnapshotJson,
+                                     String templateSnapshotJson, OffsetDateTime updatedAt) {
+            this(id, reportId, projectId, versionNumber, title, status, citationStyle, contentJson, plainText,
+                    sourceReportRevisionNumber, currentReportRevisionNumber, stale, sectionRevisionSnapshotJson,
+                    referencesSnapshotJson, templateSnapshotJson, updatedAt, null);
+        }
         public static FinalDocumentResponse from(ReportDocumentVersion version) {
             ResearchReport report = version.getReport();
             return new FinalDocumentResponse(version.getId(), report.getId(), version.getProject().getId(),
@@ -294,7 +342,8 @@ public final class AnalysisDtos {
                     version.getContentJson(), version.getPlainText(), version.getSourceReportRevisionNumber(),
                     report.getRevisionNumber(), version.getSourceReportRevisionNumber() != report.getRevisionNumber(),
                     version.getSectionRevisionSnapshotJson(), version.getReferencesSnapshotJson(),
-                    version.getTemplateSnapshotJson(), version.getUpdatedAt());
+                    version.getTemplateSnapshotJson(), version.getUpdatedAt(),
+                    com.researchassistant.template.formatting.ReportFormattingProfile.forReport(report).toView());
         }
     }
 

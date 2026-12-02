@@ -1,0 +1,124 @@
+=== PAGE 1
+TAKORADI TECHNICAL UNIVERSITY
+COMPUTER SCIENCE DEPARTMENT
+A FRAMEWORK FOR SMART HEALTH MONITORING
+SYSTEM
+Project Proposal
+submitted in partial fulfilment of the requirements for the award of the
+Bachelor of Technology in Computer Science
+By : YOUR NAME
+Index No. : 0000000000
+Supervisor : NAME AND TITLE OF SUPERVISOR
+Date : June, 2025
+Group Members
+Student 1 (Leader) - Index No.
+Student 2 - Index No.
+Student 3 - Index No.
+Takoradi Technical University
+Takoradi, Ghana
+
+=== PAGE 2
+Contents
+1 Introduction 2
+1.1 Background to the Study . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 2
+1.2 Problem Statement . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 2
+1.3 Justification / Rationale . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 2
+1.4 Main Objectives . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 2
+1.4.1 General Objective . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 2
+1.4.2 Specific Objectives . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 2
+1.5 Research Questions . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 2
+1.6 Scope of the Project . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 3
+2 Literature Review / Related Works 4
+2.1 Introduction . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4
+2.2 Review of Relevant Concepts . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4
+2.3 Existing Systems / Previous Work . . . . . . . . . . . . . . . . . . . . . . . . . . 4
+2.4 Conceptual Framework . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 4
+3 Methodology 5
+3.1 Research Design . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+3.2 Data Collection Methods . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+3.3 System Design and Architecture . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+3.3.1 Functional Requirements . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+3.3.2 Non-Functional Requirements . . . . . . . . . . . . . . . . . . . . . . . . 5
+3.3.3 Architecture . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+3.4 Project Plan / Timeline . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+4 Expected Results / Deliverables 6
+4.1 Expected Outputs . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 6
+4.2 Evaluation Strategy . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 6
+5 Conclusion 7
+1
+
+=== PAGE 3
+Chapter 1
+Introduction
+1.1 Background to the Study
+Briefly describe the domain/context of the proposed project and why it matters.
+1.2 Problem Statement
+1.3 Justification / Rationale
+Explain why this project is necessary and who will benefit from it.
+1.4 Main Objectives
+1.4.1 General Objective
+1.4.2 Specific Objectives
+ò To . . .
+ò To . . .
+ò To . . .
+1.5 Research Questions
+1. . . . ?
+2. . . . ?
+3. . . . ?
+2
+
+=== PAGE 4
+Takoradi Technical University (Bachelor) Project Proposal
+1.6 Scope of the Project
+Describe what is included (and what is not) in the project.
+3
+
+=== PAGE 5
+Chapter 2
+Literature Review / Related Works
+2.1 Introduction
+2.2 Review of Relevant Concepts
+2.3 Existing Systems / Previous Work
+Discuss related projects and research, and highlight the gaps your project will fill.
+2.4 Conceptual Framework
+Include a diagram/table if applicable.
+4
+
+=== PAGE 6
+Chapter 3
+Methodology
+3.1 Research Design
+Describe the design approach (e.g. quantitative, qualitative, iterative software development lifecy-
+cle).
+3.2 Data Collection Methods
+3.3 System Design and Architecture
+3.3.1 Functional Requirements
+3.3.2 Non-Functional Requirements
+3.3.3 Architecture
+ò Programming Languages / Frameworks
+ò Database Technology
+ò Development Tools
+3.4 Project Plan / Timeline
+Present a phased plan for the implementation of the project.
+5
+
+=== PAGE 7
+Chapter 4
+Expected Results / Deliverables
+4.1 Expected Outputs
+List the tangible deliverables of the project.
+4.2 Evaluation Strategy
+Describe how the success of the project will be evaluated/tested.
+6
+
+=== PAGE 8
+Chapter 5
+Conclusion
+A concise summary of the proposal and the intended contribution of the work.
+References
+[1] Author, A. A., & Author, B. B. (2020). Title of the article. Journal Name, 12(3), 100û115.
+[2] Author, A. A. (2019). Title of the book. Publisher.
+[3] Author, A. A. (2018). Title of thesis [BachelorÆs dissertation]. Takoradi Technical Univer-
+sity.
+7
+

@@ -1,23 +1,18 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
-  Upload,
   Image as ImageIcon,
   Sparkles,
   Trash2,
   Edit2,
   ArrowUp,
   ArrowDown,
-  ExternalLink,
   Plus,
-  Filter,
   Search,
   Check,
   AlertCircle,
   Loader2,
-  FileText,
   Table as TableIcon,
   ChevronRight,
-  Eye,
 } from 'lucide-react';
 import { Button, Input, Select, Badge, Card, Modal } from '../../components/ui';
 import { projectEvidenceApi, reportApi } from '../../api/endpoints';
@@ -25,7 +20,6 @@ import type {
   ProjectEvidenceItem,
   EvidenceType,
   ProjectImageAnalysisResult,
-  ReportStructureResponse,
 } from '../../types/api';
 import { InsertFigureModal } from './InsertFigureModal';
 
@@ -70,14 +64,7 @@ export function ProjectEvidencePanel({
     result: ProjectImageAnalysisResult;
   } | null>(null);
 
-  useEffect(() => {
-    if (projectId) {
-      loadEvidence();
-      loadReportSections();
-    }
-  }, [projectId, reportId]);
-
-  const loadEvidence = async () => {
+  const loadEvidence = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -88,9 +75,9 @@ export function ProjectEvidencePanel({
     } finally {
       setLoading(false);
     }
-  };
+  }, [projectId]);
 
-  const loadReportSections = async () => {
+  const loadReportSections = useCallback(async () => {
     if (!reportId) return;
     try {
       const struct = await reportApi.structure(reportId);
@@ -108,7 +95,15 @@ export function ProjectEvidencePanel({
     } catch (err) {
       console.warn('Could not load report sections for evidence panel', err);
     }
-  };
+  }, [reportId]);
+
+  useEffect(() => {
+    if (projectId) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      loadEvidence();
+      loadReportSections();
+    }
+  }, [projectId, reportId, loadEvidence, loadReportSections]);
 
   const handleEditOpen = (item: ProjectEvidenceItem) => {
     setEditingItem(item);
@@ -535,7 +530,6 @@ export function ProjectEvidencePanel({
                 >
                   <div style={{ display: 'flex', gap: '4px' }}>
                     <Button
-                      size="sm"
                       variant="secondary"
                       onClick={() => handleAnalyze(item)}
                       disabled={analyzingId === item.id}
@@ -549,7 +543,6 @@ export function ProjectEvidencePanel({
                       )}
                     </Button>
                     <Button
-                      size="sm"
                       variant="secondary"
                       onClick={() => handleEditOpen(item)}
                       title="Edit caption and section assignment"
@@ -558,7 +551,6 @@ export function ProjectEvidencePanel({
                       <Edit2 size={13} />
                     </Button>
                     <Button
-                      size="sm"
                       variant="secondary"
                       onClick={() => handleDelete(item.id)}
                       title="Delete evidence"
@@ -570,7 +562,6 @@ export function ProjectEvidencePanel({
 
                   <div style={{ display: 'flex', gap: '4px' }}>
                     <Button
-                      size="sm"
                       variant="secondary"
                       onClick={() => handleReorder(index, 'up')}
                       disabled={index === 0}
@@ -580,7 +571,6 @@ export function ProjectEvidencePanel({
                       <ArrowUp size={13} />
                     </Button>
                     <Button
-                      size="sm"
                       variant="secondary"
                       onClick={() => handleReorder(index, 'down')}
                       disabled={index === filteredList.length - 1}
@@ -591,7 +581,6 @@ export function ProjectEvidencePanel({
                     </Button>
                     {onInsertToEditor && (
                       <Button
-                        size="sm"
                         variant="primary"
                         onClick={() => onInsertToEditor(item)}
                         title="Insert figure into open report section"
@@ -721,7 +710,6 @@ export function ProjectEvidencePanel({
           isOpen={true}
           onClose={() => setPreviewItem(null)}
           title={`${previewItem.figureLabel || 'Figure'}: ${previewItem.caption || previewItem.originalFilename}`}
-          size="lg"
         >
           <div style={{ textAlign: 'center' }}>
             {previewItem.downloadUrl && (
@@ -750,7 +738,6 @@ export function ProjectEvidencePanel({
           isOpen={true}
           onClose={() => setAnalysisResultModal(null)}
           title={`AI Analysis: ${analysisResultModal.item.figureLabel || 'Figure'}`}
-          size="lg"
           footer={
             <Button variant="primary" onClick={() => setAnalysisResultModal(null)}>
               Close

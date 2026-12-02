@@ -146,7 +146,7 @@ describe('Report preview/export selection payloads', () => {
       includeCoverPage: true,
       includeToc: true,
       includeReferences: true,
-      referenceMode: 'ALL_PROJECT_REFERENCES',
+      referenceMode: 'CITED_IN_SELECTION',
     });
   });
 

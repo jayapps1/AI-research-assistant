@@ -145,7 +145,8 @@ public class ReportDocumentCompiler {
                 referenceCount,
                 writeJson(sectionRevisions),
                 writeJson(referenceNumbers),
-                report.getTemplate() == null ? "{}" : nullToEmpty(report.getTemplate().getConfigurationJson())
+                report.getTemplate() == null ? "{}" : nullToEmpty(report.getTemplate().getConfigurationJson()),
+                com.researchassistant.template.formatting.ReportFormattingProfile.forReport(report).toView()
         );
         log.info(
                 "Compiled final report document: reportId={} scopeMode={} sourceSectionCount={} selectedNodeCount={} compiledSectionCount={} nonEmptySectionCount={} bodyNodeCount={} tocEntryCount={} figureCount={} tableCount={} referenceCount={} compiledContentLength={}",
@@ -641,8 +642,20 @@ public class ReportDocumentCompiler {
             int referenceCount,
             String sectionRevisionSnapshotJson,
             String referencesSnapshotJson,
-            String templateSnapshotJson
-    ) {}
+            String templateSnapshotJson,
+            com.researchassistant.template.formatting.ReportFormattingProfile.View formattingProfile
+    ) {
+        public CompiledAcademicDocument(
+                UUID reportId, UUID projectId, String title, CitationStyle citationStyle, String contentJson,
+                String plainText, String markdown, int sourceSectionCount, int nonEmptySectionCount,
+                int compiledSectionCount, int tocEntryCount, int figureCount, int tableCount, int referenceCount,
+                String sectionRevisionSnapshotJson, String referencesSnapshotJson, String templateSnapshotJson
+        ) {
+            this(reportId, projectId, title, citationStyle, contentJson, plainText, markdown, sourceSectionCount,
+                    nonEmptySectionCount, compiledSectionCount, tocEntryCount, figureCount, tableCount, referenceCount,
+                    sectionRevisionSnapshotJson, referencesSnapshotJson, templateSnapshotJson, null);
+        }
+    }
 
     public enum CompilationMode { FULL, SELECTED }
     public enum ReferenceScope { CITED_IN_SELECTION, ALL_PROJECT_REFERENCES, NONE }
@@ -660,7 +673,7 @@ public class ReportDocumentCompiler {
             ReferenceScope referenceScope
     ) {
         public static DocumentCompilationScope full() {
-            return new DocumentCompilationScope(CompilationMode.FULL, Set.of(), true, true, true, true, true, true, true, ReferenceScope.ALL_PROJECT_REFERENCES);
+            return new DocumentCompilationScope(CompilationMode.FULL, Set.of(), true, true, true, true, true, true, true, ReferenceScope.CITED_IN_SELECTION);
         }
 
         public static DocumentCompilationScope selected(Set<UUID> selectedNodeIds, boolean includeCoverPage, boolean includeFrontMatter,

@@ -102,6 +102,8 @@ class ResearchProjectControllerIntegrationTests {
 
         assertProjectCreatorLead(ownerProject.id(), owner.id());
         assertProjectCreatorLead(adminProject.id(), admin.id());
+        assertThat(ownerProject.status()).isEqualTo(ResearchProjectStatus.ACTIVE);
+        assertThat(adminProject.status()).isEqualTo(ResearchProjectStatus.ACTIVE);
         assertThat(projectRepository.findById(ownerProject.id()).orElseThrow()
                 .getNextDocumentNumber()).isEqualTo(1L);
     }
@@ -319,11 +321,7 @@ class ResearchProjectControllerIntegrationTests {
         ResearchProjectResponse project =
                 createProject(ownerToken, workspace.id(), "Lifecycle");
 
-        mockMvc.perform(post("/api/v1/projects/{projectId}/activate",
-                        project.id())
-                        .header("Authorization", "Bearer " + ownerToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("ACTIVE"));
+        assertThat(project.status()).isEqualTo(ResearchProjectStatus.ACTIVE);
         mockMvc.perform(post("/api/v1/projects/{projectId}/complete",
                         project.id())
                         .header("Authorization", "Bearer " + ownerToken))
@@ -338,11 +336,16 @@ class ResearchProjectControllerIntegrationTests {
                         project.id())
                         .header("Authorization", "Bearer " + ownerToken))
                 .andExpect(status().isConflict());
+        mockMvc.perform(post("/api/v1/projects/{projectId}/restore",
+                        project.id())
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACTIVE"));
 
         ResearchProject stored = projectRepository.findById(project.id())
                 .orElseThrow();
         assertThat(stored.getNextDocumentNumber()).isEqualTo(1L);
-        assertThat(stored.getStatus()).isEqualTo(ResearchProjectStatus.ARCHIVED);
+        assertThat(stored.getStatus()).isEqualTo(ResearchProjectStatus.ACTIVE);
     }
 
     @Test
@@ -530,6 +533,7 @@ class ResearchProjectControllerIntegrationTests {
                                 "description", "Description"
                         ))))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
@@ -552,6 +556,7 @@ class ResearchProjectControllerIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
@@ -665,6 +670,7 @@ class ResearchProjectControllerIntegrationTests {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.title").value(title))
                 .andExpect(jsonPath("$.workspaceId").value(workspace.id().toString()))
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
                 .andExpect(jsonPath("$.currentUserRole").value("LEAD"))
                 .andReturn()
                 .getResponse()
@@ -677,7 +683,7 @@ class ResearchProjectControllerIntegrationTests {
 
         ResearchProject entity = projectRepository.findById(project.id()).orElseThrow();
         assertThat(entity.getNextDocumentNumber()).isEqualTo(1L);
-        assertThat(entity.getStatus()).isEqualTo(ResearchProjectStatus.DRAFT);
+        assertThat(entity.getStatus()).isEqualTo(ResearchProjectStatus.ACTIVE);
         assertThat(entity.getCreatedBy().getId()).isEqualTo(owner.id());
 
         // Test GET /api/v1/projects/mine
@@ -691,7 +697,7 @@ class ResearchProjectControllerIntegrationTests {
         mockMvc.perform(get("/api/v1/workspaces/{workspaceId}/projects", workspace.id())
                         .header("Authorization", "Bearer " + ownerToken)
                         .param("q", "Path Only")
-                        .param("status", "DRAFT"))
+                        .param("status", "ACTIVE"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].id").value(project.id().toString()));
 
@@ -732,6 +738,7 @@ class ResearchProjectControllerIntegrationTests {
         ResearchProject stored = projectRepository.findById(project.id()).orElseThrow();
         assertThat(stored.getWorkspaceType()).isEqualTo(AcademicWorkspaceType.ACADEMIC_RESEARCH);
         assertThat(stored.getStudyArea()).isEqualTo("Digital Agriculture");
+        assertThat(stored.getStatus()).isEqualTo(ResearchProjectStatus.ACTIVE);
     }
 
     @Test
@@ -766,6 +773,7 @@ class ResearchProjectControllerIntegrationTests {
         ResearchProject stored = projectRepository.findById(project.id()).orElseThrow();
         assertThat(stored.getAcademicProjectType()).isEqualTo(AcademicProjectType.SOFTWARE_SYSTEM_DEVELOPMENT);
         assertThat(stored.getResearchAim()).isNull();
+        assertThat(stored.getStatus()).isEqualTo(ResearchProjectStatus.ACTIVE);
     }
 
     @Test
@@ -798,6 +806,7 @@ class ResearchProjectControllerIntegrationTests {
         assertThat(stored.getResearchAim()).isNull();
         assertThat(stored.getResearchType()).isNull();
         assertThat(stored.getAcademicProjectType()).isNull();
+        assertThat(stored.getStatus()).isEqualTo(ResearchProjectStatus.ACTIVE);
     }
 
     @Test

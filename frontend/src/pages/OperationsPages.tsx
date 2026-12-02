@@ -205,7 +205,7 @@ export function buildExportSelectionPayload(options: ExportSelectionOptions) {
     includeListOfTables: full ? true : options.includeExportListOfTables,
     includeReferences: full ? true : options.includeExportReferences,
     includeAppendices: full ? true : options.includeExportAppendices,
-    referenceMode: full ? 'ALL_PROJECT_REFERENCES' : options.exportReferenceMode,
+    referenceMode: full ? 'CITED_IN_SELECTION' : options.exportReferenceMode,
   };
 }
 
@@ -2207,13 +2207,13 @@ export function ReportPage() {
 
       {/* TAB 3: A4 PREVIEW & EXPORTS */}
       {activeTab === 'preview' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: '1.5rem', alignItems: 'flex-start' }}>
+        <div className="a4-preview-layout">
           {/* Main A4 Document Preview */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <Card style={{ padding: '0', overflow: 'hidden' }}>
-              <div style={{ padding: '1rem 1.5rem', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', minWidth: 0 }}>
+            <section className="a4-preview-main" aria-label="A4 document preview">
+              <div className="a4-preview-header">
                 <div>
-                  <h2 style={{ fontSize: '1.1rem', fontWeight: 600, margin: 0 }}>A4 Paginated {documentLabel} Preview</h2>
+                  <h2>A4 Paginated {documentLabel} Preview</h2>
                   <span className="muted" style={{ fontSize: '0.8rem' }}>Formatted with institutional margins, cover page, and auto-generated references.</span>
                 </div>
                 <Button type="button" variant="secondary" onClick={() => setActiveTab('final-doc')}>
@@ -2222,37 +2222,17 @@ export function ReportPage() {
               </div>
 
               {/* Canonical compiled A4 preview */}
-              <div
-                style={{
-                  background: 'var(--surface-bg, #f1f5f9)',
-                  padding: '2rem',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: '2rem',
-                  maxHeight: '800px',
-                  overflowY: 'auto',
-                }}
-              >
+              <div className="a4-preview-workspace">
                 {showLegacyPreview && (
                 <>
                 {/* Legacy synthetic title/TOC preview intentionally disabled; compiler DTO is canonical. */}
                 <div
-                  className="preview-page"
+                  className="a4-static-page preview-page"
                   style={{
-                    width: '100%',
-                    maxWidth: '750px',
-                    minHeight: '600px',
-                    background: '#fff',
-                    color: '#1e293b',
-                    padding: '4rem 3.5rem',
-                    boxShadow: '0 4px 16px rgba(0,0,0,0.06)',
                     display: 'flex',
                     flexDirection: 'column',
                     justifyContent: 'center',
                     alignItems: 'center',
-                    textAlign: 'center',
-                    fontFamily: '"Times New Roman", Times, serif',
                   }}
                 >
                   <h1 style={{ fontSize: '1.8rem', fontWeight: 'bold', textTransform: 'uppercase', marginBottom: '2rem', maxWidth: '600px' }}>
@@ -2270,16 +2250,9 @@ export function ReportPage() {
 
                 {/* Dynamic Academic Table of Contents */}
                 <div
-                  className="preview-page"
+                  className="a4-static-page preview-page"
                   style={{
-                    width: '100%',
-                    maxWidth: '750px',
-                    minHeight: '400px',
-                    background: '#fff',
-                    color: '#1e293b',
-                    padding: '3rem',
-                    boxShadow: '0 4px 16px rgba(0,0,0,0.06)',
-                    fontFamily: '"Times New Roman", Times, serif',
+                    textAlign: 'left',
                   }}
                 >
                   <h2 style={{ textAlign: 'center', fontWeight: 'bold', marginBottom: '1.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', fontSize: '1.25rem' }}>
@@ -2343,37 +2316,13 @@ export function ReportPage() {
                 )}
                 {previewQuery.isLoading || previewQuery.isFetching ? (
                   <div
-                    className="preview-page"
-                    style={{
-                      width: '100%',
-                      maxWidth: '750px',
-                      minHeight: '320px',
-                      background: '#fff',
-                      color: '#1e293b',
-                      padding: '3rem',
-                      boxShadow: '0 4px 16px rgba(0,0,0,0.06)',
-                      fontFamily: '"Times New Roman", Times, serif',
-                      lineHeight: 1.7,
-                      textAlign: 'center',
-                    }}
+                    className="a4-static-page preview-page"
                   >
                     <h2 style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>Loading document...</h2>
                   </div>
                 ) : previewQuery.isError ? (
                   <div
-                    className="preview-page"
-                    style={{
-                      width: '100%',
-                      maxWidth: '750px',
-                      minHeight: '320px',
-                      background: '#fff',
-                      color: '#1e293b',
-                      padding: '3rem',
-                      boxShadow: '0 4px 16px rgba(0,0,0,0.06)',
-                      fontFamily: '"Times New Roman", Times, serif',
-                      lineHeight: 1.7,
-                      textAlign: 'center',
-                    }}
+                    className="a4-static-page preview-page"
                   >
                     <h2 style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>Unable to load document content.</h2>
                     <p className="muted">{String((previewQuery.error as any)?.message || 'The preview request failed.')}</p>
@@ -2396,49 +2345,25 @@ export function ReportPage() {
                   />
                 ) : previewDoc ? (
                   <div
-                    className="preview-page"
-                    style={{
-                      width: '100%',
-                      maxWidth: '750px',
-                      minHeight: '320px',
-                      background: '#fff',
-                      color: '#1e293b',
-                      padding: '3rem',
-                      boxShadow: '0 4px 16px rgba(0,0,0,0.06)',
-                      fontFamily: '"Times New Roman", Times, serif',
-                      lineHeight: 1.7,
-                      textAlign: 'center',
-                    }}
+                    className="a4-static-page preview-page"
                   >
                     <h2 style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>This report does not contain any saved sections yet.</h2>
                     <p className="muted">Save content in the section editor, then return to preview.</p>
                   </div>
                 ) : (
                   <div
-                    className="preview-page"
-                    style={{
-                      width: '100%',
-                      maxWidth: '750px',
-                      minHeight: '320px',
-                      background: '#fff',
-                      color: '#1e293b',
-                      padding: '3rem',
-                      boxShadow: '0 4px 16px rgba(0,0,0,0.06)',
-                      fontFamily: '"Times New Roman", Times, serif',
-                      lineHeight: 1.7,
-                      textAlign: 'center',
-                    }}
+                    className="a4-static-page preview-page"
                   >
                     <h2 style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>Select content to preview</h2>
                     <p className="muted">Selected preview compiles from the latest saved sections and does not alter the master report.</p>
                   </div>
                 )}
               </div>
-            </Card>
+            </section>
           </div>
 
           {/* Right Column: Validation Status & Downloads */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          <div className="a4-preview-export-panel">
             <Card style={{ padding: '1.25rem' }}>
               <h2 style={{ fontSize: '1.05rem', fontWeight: 600, margin: '0 0 0.75rem' }}>Document Scope</h2>
               <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
@@ -3437,28 +3362,33 @@ export function formatScholarlyReference(
     publisher?: string;
     doi?: string;
     url?: string;
+    type?: string;
+    metadataStatus?: string;
   },
   style: string = 'APA_7',
   index: number = 1
 ): string {
   const yearVal = ref.year || ref.publicationYear || 'n.d.';
-  const titleVal = (ref.title || 'Untitled Reference').trim();
-  const containerVal = (ref.containerTitle || ref.journal || ref.publisher || '').trim();
+  const titleVal = isUnsafeReferenceTitle(ref.title) ? '[Title unavailable]' : (ref.title || '').trim();
+  const typeVal = String(ref.type || 'OTHER').toUpperCase();
+  const containerVal = (ref.containerTitle || ref.journal || '').trim();
+  const publisherVal = (ref.publisher || '').trim();
   const volumeVal = ref.volume ? String(ref.volume).trim() : '';
   const issueVal = ref.issue ? String(ref.issue).trim() : '';
   const pagesVal = ref.pages ? String(ref.pages).trim() : '';
   const doiVal = ref.doi ? ref.doi.trim() : '';
-  const doiUrl = doiVal ? (doiVal.startsWith('http') ? doiVal : `https://doi.org/${doiVal.replace(/^doi:\s*/i, '')}`) : '';
+  const doiUrl = doiVal ? `https://doi.org/${doiVal.replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').replace(/^doi:\s*/i, '')}` : '';
 
   // Extract author names
   let authorList: string[] = [];
   if (Array.isArray(ref.authors)) {
     authorList = ref.authors.map((a: any) => {
       if (typeof a === 'string') return a.trim();
-      if (a.literalName) return a.literalName.trim();
+      if (a.corporateAuthor && a.literalName) return a.literalName.trim();
       const family = a.familyName?.trim();
       const given = a.givenName?.trim();
-      if (family && given) return `${family}, ${given.charAt(0)}.`;
+      const middle = a.middleName?.trim();
+      if (family && (given || middle)) return `${family}, ${[given, middle].filter(Boolean).map((v: string) => `${v.charAt(0).toUpperCase()}.`).join(' ')}`;
       return family || given || '';
     }).filter(Boolean);
   } else if (typeof ref.authors === 'string' && ref.authors.trim()) {
@@ -3483,7 +3413,7 @@ export function formatScholarlyReference(
       if (issueVal) s += `, no. ${issueVal}`;
       if (pagesVal) s += `, pp. ${pagesVal}`;
       s += `, ${yearVal}.`;
-      if (doiUrl) s += ` DOI: ${doiVal}.`;
+      if (doiUrl) s += ` ${doiUrl}.`;
       return s;
     }
 
@@ -3492,14 +3422,10 @@ export function formatScholarlyReference(
       const apaAuthors = rawAuthor.length === 1
         ? rawAuthor[0]
         : rawAuthor.length === 2
-          ? `${rawAuthor[0]} & ${rawAuthor[1]}`
+          ? `${rawAuthor[0]}, & ${rawAuthor[1]}`
           : `${rawAuthor.slice(0, -1).join(', ')}, & ${rawAuthor[rawAuthor.length - 1]}`;
       let s = `[${index}] ${apaAuthors} (${yearVal}). ${titleVal}.`;
-      if (containerVal) s += ` ${containerVal}`;
-      if (volumeVal) s += `, ${volumeVal}`;
-      if (issueVal) s += `(${issueVal})`;
-      if (pagesVal) s += `, ${pagesVal}.`;
-      else if (volumeVal || containerVal) s += '.';
+      s += apaTypeDetails(typeVal, containerVal, publisherVal, volumeVal, issueVal, pagesVal);
       if (doiUrl) s += ` ${doiUrl}`;
       return s;
     }
@@ -3540,7 +3466,7 @@ export function formatScholarlyReference(
       if (issueVal) s += `(${issueVal})`;
       if (pagesVal) s += `:${pagesVal}.`;
       else s += '.';
-      if (doiUrl) s += ` doi:${doiVal}`;
+      if (doiUrl) s += ` ${doiUrl}`;
       return s;
     }
 
@@ -3564,18 +3490,58 @@ export function formatScholarlyReference(
       const apaAuthors = rawAuthor.length === 1
         ? rawAuthor[0]
         : rawAuthor.length === 2
-          ? `${rawAuthor[0]} & ${rawAuthor[1]}`
+          ? `${rawAuthor[0]}, & ${rawAuthor[1]}`
           : `${rawAuthor.slice(0, -1).join(', ')}, & ${rawAuthor[rawAuthor.length - 1]}`;
       let s = `${apaAuthors} (${yearVal}). ${titleVal}.`;
-      if (containerVal) s += ` ${containerVal}`;
-      if (volumeVal) s += `, ${volumeVal}`;
-      if (issueVal) s += `(${issueVal})`;
-      if (pagesVal) s += `, ${pagesVal}.`;
-      else if (volumeVal || containerVal) s += '.';
+      s += apaTypeDetails(typeVal, containerVal, publisherVal, volumeVal, issueVal, pagesVal);
       if (doiUrl) s += ` ${doiUrl}`;
       return s;
     }
   }
+}
+
+function apaTypeDetails(type: string, container: string, publisher: string, volume: string, issue: string, pages: string): string {
+  if (type === 'JOURNAL_ARTICLE') {
+    let s = container ? ` ${container}` : '';
+    if (volume) s += `, ${volume}`;
+    if (issue) s += `(${issue})`;
+    if (pages) s += `, ${pages.replace(/--/g, '-')}`;
+    return s ? `${s}.` : '';
+  }
+  if (type === 'BOOK') return publisher ? ` ${publisher}.` : '';
+  if (type === 'BOOK_CHAPTER') {
+    let s = container ? ` In ${container}` : '';
+    if (s && pages) s += ` (pp. ${pages.replace(/--/g, '-')})`;
+    if (s) s += '.';
+    if (publisher) s += ` ${publisher}.`;
+    return s;
+  }
+  if (['REPORT', 'THESIS', 'STANDARD', 'CONFERENCE_PAPER'].includes(type)) {
+    return (container || publisher) ? ` ${container || publisher}.` : '';
+  }
+  if (type === 'WEB_PAGE') return container ? ` ${container}.` : '';
+  return (container || publisher) ? ` ${container || publisher}.` : '';
+}
+
+function isUnsafeReferenceTitle(title?: string): boolean {
+  const value = (title || '').trim();
+  if (!value) return true;
+  if (/^REFERENCE_METADATA_INCOMPLETE$/i.test(value)) return true;
+  if (/^Source details pending$/i.test(value)) return true;
+  if (/\.(pdf|docx?|txt)$/i.test(value)) return true;
+  if (!value.includes(' ') && /[-_]/.test(value) && /[0-9]{3,}/.test(value)) return true;
+  return false;
+}
+
+function missingReferenceMetadata(ref: any): string[] {
+  const missing: string[] = [];
+  if (!formatReferenceAuthors(ref.authors)) missing.push('Authors');
+  if (!ref.year && !ref.publicationYear) missing.push('Year');
+  if (isUnsafeReferenceTitle(ref.title)) missing.push('Title');
+  const type = String(ref.type || '').toUpperCase();
+  if (type === 'JOURNAL_ARTICLE' && !ref.containerTitle && !ref.journal) missing.push('Journal');
+  if ((type === 'BOOK' || type === 'REPORT') && !ref.publisher) missing.push('Publisher');
+  return missing;
 }
 
 export function ReferencesPage() {
@@ -3590,6 +3556,7 @@ export function ReferencesPage() {
 
   const [editingRef, setEditingRef] = useState<any | null>(null);
   const [editForm, setEditForm] = useState({
+    type: 'OTHER',
     title: '',
     authors: '',
     year: '',
@@ -3609,6 +3576,7 @@ export function ReferencesPage() {
     setEditingRef(ref);
     const authorStr = formatReferenceAuthors(ref.authors);
     setEditForm({
+      type: ref.type || 'OTHER',
       title: ref.title || '',
       authors: authorStr || '',
       year: ref.year ? String(ref.year) : '',
@@ -3693,7 +3661,7 @@ export function ReferencesPage() {
 
   const handleSaveReferenceEdit = () => {
     const authorRequests = editForm.authors
-      .split(/[,;&]/)
+      .split(/;|&|\band\b/i)
       .map((a) => a.trim())
       .filter(Boolean)
       .map((name, idx) => {
@@ -3713,15 +3681,19 @@ export function ReferencesPage() {
           }
         }
         return {
-          literalName: name,
           familyName,
           givenName,
+          middleName: '',
+          suffix: '',
+          literalName: '',
+          corporateAuthor: false,
           displayOrder: idx + 1,
           role: 'AUTHOR',
         };
       });
 
     updateReferenceMutation.mutate({
+      type: editForm.type,
       title: editForm.title.trim(),
       containerTitle: editForm.containerTitle.trim() || undefined,
       publicationYear: editForm.year ? parseInt(editForm.year, 10) : undefined,
@@ -3782,17 +3754,13 @@ export function ReferencesPage() {
   const allRefs = pageContent(references.data) as any[];
   const researchCount = allRefs.filter((r) => r.availableForResearchAi !== false).length;
   const reportCount = allRefs.filter((r) => r.availableForCitation !== false).length;
-  const incompleteCount = allRefs.filter((r) => {
-    const authorText = formatReferenceAuthors(r.authors);
-    return !authorText || !r.year || !r.title || r.metadataStatus === 'INCOMPLETE';
-  }).length;
+  const incompleteCount = allRefs.filter((r) => missingReferenceMetadata(r).length > 0 || r.metadataStatus === 'INCOMPLETE').length;
 
   const filteredRefs = allRefs.filter((ref) => {
     if (activeFilter === 'RESEARCH') return ref.availableForResearchAi !== false;
     if (activeFilter === 'REPORT') return ref.availableForCitation !== false;
     if (activeFilter === 'INCOMPLETE') {
-      const authorText = formatReferenceAuthors(ref.authors);
-      return !authorText || !ref.year || !ref.title || ref.metadataStatus === 'INCOMPLETE';
+      return missingReferenceMetadata(ref).length > 0 || ref.metadataStatus === 'INCOMPLETE';
     }
     return true;
   });
@@ -4002,10 +3970,11 @@ export function ReferencesPage() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
             {filteredRefs.map((ref: any, idx: number) => {
               const authorText = formatReferenceAuthors(ref.authors);
-              const hasMissingMeta = !authorText || !ref.year || !ref.title || ref.metadataStatus === 'INCOMPLETE';
+              const hasMissingMeta = missingReferenceMetadata(ref).length > 0 || ref.metadataStatus === 'INCOMPLETE';
               const isResearchActive = ref.availableForResearchAi !== false;
               const isReportActive = ref.availableForCitation !== false;
               const formattedCitation = formatScholarlyReference(ref, style, idx + 1);
+              const missingFields = missingReferenceMetadata(ref);
 
               return (
                 <div
@@ -4030,7 +3999,7 @@ export function ReferencesPage() {
                       <Badge style={{ fontFamily: 'monospace', fontSize: '0.78rem' }}>
                         {ref.citationKey ?? `ref${idx + 1}`}
                       </Badge>
-                      <strong style={{ fontSize: '0.95rem' }}>{ref.title || 'Untitled Reference'}</strong>
+                      <strong style={{ fontSize: '0.95rem' }}>{isUnsafeReferenceTitle(ref.title) ? 'Title unavailable' : (ref.title || 'Untitled Reference')}</strong>
                       {hasMissingMeta && (
                         <Badge tone="warning" style={{ fontSize: '0.72rem' }}>
                           Incomplete Metadata
@@ -4059,14 +4028,23 @@ export function ReferencesPage() {
                       margin: '6px 0 8px'
                     }}>
                       <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--primary)', display: 'block', textTransform: 'uppercase', marginBottom: '3px' }}>
-                        {CITATION_STYLES.find(c => c.id === style)?.label || style} Bibliography Entry:
+                        APA 7 Preview:
                       </span>
                       {formattedCitation}
+                      <div style={{ marginTop: '0.5rem', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                        Reference metadata status: {missingFields.length ? 'Partial' : (ref.metadataStatus || 'Complete')}
+                      </div>
+                      {missingFields.length > 0 && (
+                        <div style={{ marginTop: '0.25rem', fontSize: '0.78rem', color: '#b45309' }}>
+                          Missing metadata: {missingFields.join(', ')}
+                        </div>
+                      )}
                     </div>
 
                     <p className="muted" style={{ margin: '2px 0 0', fontSize: '0.82rem' }}>
-                      {authorText || 'Author(s) unparsed'} • {ref.year ? ref.year : 'n.d.'} • {ref.containerTitle || ref.journal || ref.publisher || 'Source details pending'}
-                      {ref.doi ? ` • DOI: ${ref.doi}` : ''}
+                      {authorText || 'Author(s) unparsed'} · {ref.year ? ref.year : 'n.d.'}
+                      {(ref.containerTitle || ref.journal || ref.publisher) ? ` · ${ref.containerTitle || ref.journal || ref.publisher}` : ''}
+                      {ref.doi ? ` · ${String(ref.doi).replace(/^https?:\/\/(dx\.)?doi\.org\//i, 'https://doi.org/')}` : ''}
                     </p>
                   </div>
 
@@ -4114,10 +4092,10 @@ export function ReferencesPage() {
                         variant="secondary"
                         className="btn-compact"
                         onClick={() => openEditModal(ref)}
-                        title="Edit bibliographic metadata and citation key"
+                        title="Review and correct bibliographic metadata"
                       >
                         <Edit3 size={13} style={{ marginRight: 4 }} />
-                        Edit
+                        {hasMissingMeta ? 'Review Reference' : 'Edit'}
                       </Button>
 
                       <Button
@@ -4147,7 +4125,7 @@ export function ReferencesPage() {
         <Modal
           open={Boolean(editingRef)}
           onClose={() => setEditingRef(null)}
-          title="Edit Reference Metadata & Scholarly Details"
+          title="Review Reference Metadata"
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxHeight: '75vh', overflowY: 'auto', padding: '0.5rem 0' }}>
             {/* Live Formatted Citation Preview in Chosen Style */}
@@ -4175,8 +4153,26 @@ export function ReferencesPage() {
                   pages: editForm.pages,
                   doi: editForm.doi,
                   publisher: editForm.publisher,
+                  type: editForm.type,
                 }, style, 1)}
               </p>
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: 4 }}>
+                Reference Type
+              </label>
+              <Select value={editForm.type} onChange={(e) => setEditForm({ ...editForm, type: e.target.value })}>
+                <option value="JOURNAL_ARTICLE">Journal article</option>
+                <option value="BOOK">Book</option>
+                <option value="BOOK_CHAPTER">Book chapter</option>
+                <option value="CONFERENCE_PAPER">Conference paper</option>
+                <option value="REPORT">Report</option>
+                <option value="THESIS">Thesis</option>
+                <option value="WEB_PAGE">Web page</option>
+                <option value="STANDARD">Standard</option>
+                <option value="OTHER">Other</option>
+              </Select>
             </div>
 
             <div>
@@ -4329,7 +4325,7 @@ export function ReferencesPage() {
                 type="button"
                 variant="primary"
                 onClick={handleSaveReferenceEdit}
-                disabled={updateReferenceMutation.isPending || !editForm.title.trim()}
+                disabled={updateReferenceMutation.isPending}
               >
                 {updateReferenceMutation.isPending ? 'Saving...' : 'Save Reference'}
               </Button>
@@ -4358,7 +4354,9 @@ function formatReferenceAuthors(authors: any): string {
   if (typeof authors === 'string') return authors;
   if (!Array.isArray(authors)) return '';
   return authors
-    .map((author) => author.literalName || [author.givenName, author.familyName].filter(Boolean).join(' '))
+    .map((author) => author.corporateAuthor && author.literalName
+      ? author.literalName
+      : [author.givenName, author.middleName, author.familyName].filter(Boolean).join(' '))
     .filter(Boolean)
     .join('; ');
 }

@@ -107,7 +107,11 @@ public class ReferenceLibraryService {
         ProjectReference pr = loadProjectReference(referenceId);
         authorizationService.requireProjectEditor(pr.getProject().getId(), user);
         ReferenceEntry entry = pr.getReference();
-        if (request.title() != null) entry.setTitle(request.title().trim());
+        if (request.type() != null) entry.setType(request.type());
+        if (request.title() != null) {
+            String cleanTitle = blankToNull(request.title());
+            entry.setTitle(cleanTitle == null ? "REFERENCE_METADATA_INCOMPLETE" : cleanTitle);
+        }
         if (request.containerTitle() != null) entry.setContainerTitle(blankToNull(request.containerTitle()));
         if (request.publicationYear() != null) entry.setPublicationYear(request.publicationYear());
         if (request.volume() != null) entry.setVolume(blankToNull(request.volume()));
@@ -316,17 +320,22 @@ public class ReferenceLibraryService {
             author.setReference(entry);
             author.setFamilyName(blankToNull(request.familyName()));
             author.setGivenName(blankToNull(request.givenName()));
+            author.setMiddleName(blankToNull(request.middleName()));
+            author.setSuffix(blankToNull(request.suffix()));
             author.setLiteralName(blankToNull(request.literalName()));
+            author.setCorporateAuthor(Boolean.TRUE.equals(request.corporateAuthor()));
             author.setOrcid(blankToNull(request.orcid()));
             author.setRole(request.role() == null ? AuthorRole.AUTHOR : request.role());
             author.setDisplayOrder(order++);
+            author.setSequence(author.getDisplayOrder());
             authorRepository.save(author);
         }
     }
 
     private ReferenceResponse response(ProjectReference pr) {
         List<AuthorResponse> authors = authorRepository.findAllByReferenceIdOrderByDisplayOrderAsc(pr.getReference().getId()).stream()
-                .map(a -> new AuthorResponse(a.getFamilyName(), a.getGivenName(), a.getLiteralName(), a.getRole(), a.getDisplayOrder())).toList();
+                .map(a -> new AuthorResponse(a.getFamilyName(), a.getGivenName(), a.getMiddleName(), a.getSuffix(),
+                        a.getLiteralName(), a.isCorporateAuthor(), a.getRole(), a.getDisplayOrder())).toList();
         ReferenceEntry e = pr.getReference();
         return new ReferenceResponse(e.getId(), pr.getId(), pr.getCitationKey(), e.getType(), e.getTitle(),
                 e.getContainerTitle(), e.getPublicationYear(), e.getVolume(), e.getIssue(), e.getPages(),
@@ -373,8 +382,11 @@ public class ReferenceLibraryService {
     }
 
     private String displayAuthor(ReferenceAuthor author) {
-        if (author.getLiteralName() != null) return author.getLiteralName();
-        return (author.getGivenName() == null ? "" : author.getGivenName() + " ") + (author.getFamilyName() == null ? "" : author.getFamilyName());
+        if (author.isCorporateAuthor() && author.getLiteralName() != null) return author.getLiteralName();
+        if (author.getLiteralName() != null && (author.getFamilyName() == null || author.getFamilyName().isBlank())) return author.getLiteralName();
+        return (author.getGivenName() == null ? "" : author.getGivenName() + " ")
+                + (author.getMiddleName() == null ? "" : author.getMiddleName() + " ")
+                + (author.getFamilyName() == null ? "" : author.getFamilyName());
     }
 
     private String metadataWarnings(CreateReferenceRequest item) {
@@ -393,6 +405,7 @@ public class ReferenceLibraryService {
     private String safeName(String value) { return blankToNull(value) == null ? "references.txt" : value.replaceAll("[^A-Za-z0-9._-]", "_"); }
     private boolean touchesBibliographicMetadata(UpdateReferenceRequest request) {
         return request.title() != null
+                || request.type() != null
                 || request.containerTitle() != null
                 || request.publicationYear() != null
                 || request.volume() != null

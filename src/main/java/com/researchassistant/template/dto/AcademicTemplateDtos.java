@@ -6,12 +6,20 @@ import com.researchassistant.analysis.entity.SectionRequirementLevel;
 import com.researchassistant.analysis.entity.SectionSemanticPurpose;
 
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public class AcademicTemplateDtos {
 
     public static final String NOT_SPECIFIED = "NOT_SPECIFIED";
+
+    /** Provenance of a single formatting rule. */
+    public static final String SOURCE_EXTRACTED = "EXTRACTED";
+    public static final String SOURCE_USER_OVERRIDE = "USER_OVERRIDE";
+    public static final String SOURCE_DEFAULT_FALLBACK = "DEFAULT_FALLBACK";
+    public static final String SOURCE_NOT_SPECIFIED = "NOT_SPECIFIED";
 
     public record ExtractedAcademicTemplate(
             String institution,
@@ -39,6 +47,14 @@ public class AcademicTemplateDtos {
         }
     }
 
+    /**
+     * Formatting rules of an uploaded guideline. {@code NOT_SPECIFIED} is a valid extraction result meaning the
+     * guideline did not clearly specify the rule; it never means the rule is read-only.
+     *
+     * <p>{@code ruleSources} records the provenance of each rule field (EXTRACTED, USER_OVERRIDE,
+     * DEFAULT_FALLBACK, NOT_SPECIFIED). Keys: fontFamily, bodyFontSize, heading1FontSize, heading2FontSize,
+     * lineSpacing, marginTop, marginBottom, marginLeft, marginRight, pageNumbering, chapterBreak.
+     */
     public record TemplateFormattingRulesDto(
             String fontFamily,
             String bodyFontSize,
@@ -48,14 +64,42 @@ public class AcademicTemplateDtos {
             TemplateMarginsDto margins,
             String numberingStyle,
             String pageNumbering,
-            String chapterBreak
+            String chapterBreak,
+            Map<String, String> ruleSources
     ) {
+        public TemplateFormattingRulesDto {
+            ruleSources = ruleSources != null
+                    ? Collections.unmodifiableMap(new LinkedHashMap<>(ruleSources))
+                    : Map.of();
+            margins = margins != null ? margins : TemplateMarginsDto.defaultUnspecified();
+        }
+
+        public TemplateFormattingRulesDto(
+                String fontFamily,
+                String bodyFontSize,
+                String heading1FontSize,
+                String heading2FontSize,
+                String lineSpacing,
+                TemplateMarginsDto margins,
+                String numberingStyle,
+                String pageNumbering,
+                String chapterBreak
+        ) {
+            this(fontFamily, bodyFontSize, heading1FontSize, heading2FontSize, lineSpacing, margins,
+                    numberingStyle, pageNumbering, chapterBreak, Map.of());
+        }
+
         public static TemplateFormattingRulesDto defaultUnspecified() {
             return new TemplateFormattingRulesDto(
                     NOT_SPECIFIED, NOT_SPECIFIED, NOT_SPECIFIED, NOT_SPECIFIED,
                     NOT_SPECIFIED, TemplateMarginsDto.defaultUnspecified(),
                     NOT_SPECIFIED, NOT_SPECIFIED, NOT_SPECIFIED
             );
+        }
+
+        public TemplateFormattingRulesDto withRuleSources(Map<String, String> sources) {
+            return new TemplateFormattingRulesDto(fontFamily, bodyFontSize, heading1FontSize, heading2FontSize,
+                    lineSpacing, margins, numberingStyle, pageNumbering, chapterBreak, sources);
         }
     }
 
@@ -100,11 +144,32 @@ public class AcademicTemplateDtos {
         }
     }
 
+    /**
+     * An item the extractor was not sure about. {@code resolved} becomes true once the reviewer has manually
+     * supplied or confirmed the value.
+     */
     public record UncertainItemDto(
             String itemType,
             String rawText,
             String reason,
-            double confidence
+            double confidence,
+            boolean resolved
+    ) {
+        public UncertainItemDto(String itemType, String rawText, String reason, double confidence) {
+            this(itemType, rawText, reason, confidence, false);
+        }
+    }
+
+    /**
+     * PROJECT metadata: belongs to the user's project/workspace, never to the uploaded template. Template-detected
+     * metadata lives on {@link ExtractedAcademicTemplate} and is only a suggestion.
+     */
+    public record ProjectMetadataDto(
+            String institution,
+            String department,
+            String programme,
+            String academicYear,
+            String supervisor
     ) {}
 
     public record AcademicDocumentGuidelineResponse(
@@ -124,8 +189,20 @@ public class AcademicTemplateDtos {
             ExtractedAcademicTemplate extractedTemplate,
             String uploadedAt,
             String approvedAt,
-            String approvedBy
-    ) {}
+            String approvedBy,
+            ProjectMetadataDto projectMetadata
+    ) {
+        public AcademicDocumentGuidelineResponse(
+                UUID id, UUID workspaceId, UUID projectId, UUID documentId, String originalFileName,
+                String sourceType, int version, String status, String institution, String department,
+                String programme, String documentType, String citationStyle,
+                ExtractedAcademicTemplate extractedTemplate, String uploadedAt, String approvedAt, String approvedBy
+        ) {
+            this(id, workspaceId, projectId, documentId, originalFileName, sourceType, version, status,
+                    institution, department, programme, documentType, citationStyle, extractedTemplate,
+                    uploadedAt, approvedAt, approvedBy, null);
+        }
+    }
 
     public record UpdateAcademicGuidelineRequest(
             String institution,
@@ -133,8 +210,16 @@ public class AcademicTemplateDtos {
             String programme,
             String documentType,
             String citationStyle,
-            ExtractedAcademicTemplate templateStructure
-    ) {}
+            ExtractedAcademicTemplate templateStructure,
+            ProjectMetadataDto projectMetadata
+    ) {
+        public UpdateAcademicGuidelineRequest(
+                String institution, String department, String programme, String documentType,
+                String citationStyle, ExtractedAcademicTemplate templateStructure
+        ) {
+            this(institution, department, programme, documentType, citationStyle, templateStructure, null);
+        }
+    }
 
     public record ApproveGuidelineRequest(
             UUID targetProjectId,

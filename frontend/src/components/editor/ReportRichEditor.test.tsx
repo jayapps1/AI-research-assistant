@@ -64,15 +64,49 @@ describe('ReportRichEditor hydration', () => {
     expect(JSON.parse(payload.contentJson).content.some((node: { type: string }) => node.type === 'pageBreak')).toBe(true);
   });
 
-  it('renders the word processor chrome around the editable page', async () => {
+  it('keeps inserted page breaks structural without rendering a visible separator label', async () => {
+    const { container } = render(
+      <ReportRichEditor contentJson={docJson('Chapter one text')} hydrationKey="version-1" />
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: /insert page break/i }));
+
+    const pageBreak = container.querySelector<HTMLElement>('.report-page-break');
+    expect(pageBreak).toBeInTheDocument();
+    expect(pageBreak?.querySelector('span')).not.toBeInTheDocument();
+    expect(pageBreak?.textContent).toBe('');
+  });
+
+  it('renders clean centered A4 pages without navigation or artificial page numbers', async () => {
     const { container } = render(
       <ReportRichEditor contentJson={docJson('Paginated editor body')} hydrationKey="version-1" />
     );
 
     expect(await screen.findByRole('toolbar', { name: /document formatting toolbar/i })).toBeInTheDocument();
     expect(container.querySelector('.document-ruler')).toBeInTheDocument();
-    expect(container.querySelector('.document-page')).toBeInTheDocument();
-    expect(screen.getByText(/Page 1 of/i)).toBeInTheDocument();
+    const page = container.querySelector<HTMLElement>('.document-page');
+    expect(page).toBeInTheDocument();
+    expect(container.querySelector('.document-pages-layer')).toBeInTheDocument();
+    expect(container.querySelector('.editable-page-layer')).toBeInTheDocument();
+    expect(container.querySelector('.document-navigation-pane')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Page 1 of/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Page 1$/i)).not.toBeInTheDocument();
+  });
+
+  it('uses true A4 CSS dimensions and visible page gaps', async () => {
+    const { container } = render(
+      <ReportRichEditor contentJson={docJson('A4 geometry')} hydrationKey="version-1" />
+    );
+
+    await screen.findByText('A4 geometry');
+    const shell = container.querySelector<HTMLElement>('.word-processor-shell');
+    expect(shell).toHaveStyle({
+      '--wp-page-width': '210mm',
+      '--wp-page-height': '297mm',
+      '--wp-page-gap': '28px',
+    });
+    const scale = container.querySelector<HTMLElement>('.paginated-editor-scale');
+    expect(scale?.style.width).toBe('210mm');
   });
 
   it('stores inserted section breaks as structural editor nodes', async () => {

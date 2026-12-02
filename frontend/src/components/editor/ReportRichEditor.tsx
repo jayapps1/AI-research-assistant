@@ -47,9 +47,6 @@ import {
   FilePlus2,
   Palette,
   Highlighter,
-  ChevronLeft,
-  ChevronRight,
-  PanelLeft,
   Maximize2,
   Minimize2,
   IndentIncrease,
@@ -267,7 +264,6 @@ export const PageBreakNode = Node.create({
         class: 'report-page-break',
         contenteditable: 'false',
       }),
-      ['span', {}, 'Page Break'],
     ];
   },
 });
@@ -301,7 +297,6 @@ export const SectionBreakNode = Node.create({
         class: 'report-section-break',
         contenteditable: 'false',
       }),
-      ['span', {}, 'Section Break'],
     ];
   },
 });
@@ -399,9 +394,11 @@ const PaginationDecorationExtension = Extension.create({
   },
 });
 
+export const A4_PAGE_WIDTH_CSS = '210mm';
+export const A4_PAGE_HEIGHT_CSS = '297mm';
 const PAGE_WIDTH_PX = 794;
 const PAGE_HEIGHT_PX = 1123;
-const PAGE_GAP_PX = 34;
+const PAGE_GAP_PX = 28;
 const PAGE_MARGIN_TOP_PX = 96;
 const PAGE_MARGIN_RIGHT_PX = 96;
 const PAGE_MARGIN_BOTTOM_PX = 96;
@@ -422,8 +419,16 @@ const ZOOM_OPTIONS = [
 ];
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'failed';
-type OutlineItem = { id: string; text: string; level: number; pos: number };
-type PageNumberMode = 'plain' | 'romanFrontMatter';
+
+export function A4DocumentPage({
+  className = '',
+  style,
+}: {
+  className?: string;
+  style?: CSSProperties;
+}) {
+  return <section className={`document-page ${className}`.trim()} aria-hidden="true" style={style} />;
+}
 
 export type DocumentFormattingProfile = {
   pageSize?: 'A4';
@@ -453,7 +458,7 @@ const DEFAULT_FORMATTING_PROFILE: Required<DocumentFormattingProfile> = {
   fontFamily: 'Times New Roman',
   bodyFontSize: '12pt',
   lineSpacing: '1.5',
-  chapterBreak: 'AUTO',
+  chapterBreak: 'NEW_PAGE',
   pageNumbering: 'FRONT_ROMAN_MAIN_ARABIC',
   headerText: '',
   footerText: '',
@@ -482,33 +487,6 @@ function normalizeFormattingProfile(profile?: DocumentFormattingProfile): Requir
       ...(profile?.margins || {}),
     },
   };
-}
-
-function toRoman(value: number): string {
-  const numerals: Array<[number, string]> = [
-    [1000, 'm'],
-    [900, 'cm'],
-    [500, 'd'],
-    [400, 'cd'],
-    [100, 'c'],
-    [90, 'xc'],
-    [50, 'l'],
-    [40, 'xl'],
-    [10, 'x'],
-    [9, 'ix'],
-    [5, 'v'],
-    [4, 'iv'],
-    [1, 'i'],
-  ];
-  let remaining = Math.max(1, value);
-  let result = '';
-  for (const [amount, symbol] of numerals) {
-    while (remaining >= amount) {
-      result += symbol;
-      remaining -= amount;
-    }
-  }
-  return result;
 }
 
 function markdownToHtml(md: string): string {
@@ -665,10 +643,6 @@ export function ReportRichEditor({
   const [zoomMode, setZoomMode] = useState('1');
   const [zoomScale, setZoomScale] = useState(1);
   const [pageCount, setPageCount] = useState(1);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [mainBodyStartPage, setMainBodyStartPage] = useState(1);
-  const [outline, setOutline] = useState<OutlineItem[]>([]);
-  const [navigationOpen, setNavigationOpen] = useState(true);
   const [focusMode, setFocusMode] = useState(false);
   const canvasScrollRef = useRef<HTMLDivElement | null>(null);
   const saveTimeoutRef = useRef<any>(null);
@@ -683,11 +657,10 @@ export function ReportRichEditor({
   const marginBottomPx = lengthToPx(profile.margins.bottom, PAGE_MARGIN_BOTTOM_PX);
   const marginLeftPx = lengthToPx(profile.margins.left, PAGE_MARGIN_LEFT_PX);
   const pageBodyHeightPx = PAGE_HEIGHT_PX - marginTopPx - marginBottomPx;
-  const chapterBreaksEnabled = /new|page|chapter/i.test(profile.chapterBreak || '');
-  const pageNumberMode: PageNumberMode = /roman/i.test(profile.pageNumbering || '') ? 'romanFrontMatter' : 'plain';
+  const chapterBreaksEnabled = !/none|continuous|same/i.test(profile.chapterBreak || '');
   const cssVars = {
-    '--wp-page-width': `${PAGE_WIDTH_PX}px`,
-    '--wp-page-height': `${PAGE_HEIGHT_PX}px`,
+    '--wp-page-width': A4_PAGE_WIDTH_CSS,
+    '--wp-page-height': A4_PAGE_HEIGHT_CSS,
     '--wp-page-gap': `${PAGE_GAP_PX}px`,
     '--wp-margin-top': `${Math.round(marginTopPx)}px`,
     '--wp-margin-right': `${Math.round(marginRightPx)}px`,
@@ -836,31 +809,6 @@ export function ReportRichEditor({
 
   useEffect(() => {
     if (!editor) return;
-    const updateOutline = () => {
-      const items: OutlineItem[] = [];
-      editor.state.doc.descendants((node, pos) => {
-        if (node.type.name === 'heading') {
-          const text = node.textContent.trim() || 'Untitled heading';
-          const level = Number(node.attrs.level || 1);
-          items.push({
-            id: `heading-${pos}`,
-            text,
-            level,
-            pos,
-          });
-        }
-      });
-      setOutline(items);
-    };
-    updateOutline();
-    editor.on('update', updateOutline);
-    return () => {
-      editor.off('update', updateOutline);
-    };
-  }, [editor]);
-
-  useEffect(() => {
-    if (!editor) return;
     let animationFrame = 0;
 
     const updatePagination = () => {
@@ -872,7 +820,6 @@ export function ReportRichEditor({
 
       let usedHeight = 0;
       let calculatedPage = 1;
-      let calculatedMainBodyStartPage = 1;
       const decorations: Decoration[] = [];
 
       editor.state.doc.forEach((node, offset, index) => {
@@ -887,18 +834,12 @@ export function ReportRichEditor({
           Number(node.attrs.level || 0) === 1 &&
           /^(chapter|ch\.?\s+\d+|chapter\s+(one|two|three|four|five|six|seven|eight|nine|ten))/i.test(node.textContent.trim());
 
-        if (isChapterHeading && calculatedMainBodyStartPage === 1) {
-          calculatedMainBodyStartPage = calculatedPage;
-        }
-
         if (isChapterHeading && chapterBreaksEnabled && usedHeight > 0) {
           const fillHeight = Math.max(
             PAGE_GAP_PX + marginTopPx + marginBottomPx,
             pageBodyHeightPx - usedHeight + PAGE_GAP_PX + marginTopPx + marginBottomPx,
           );
           calculatedPage += 1;
-          calculatedMainBodyStartPage = Math.max(calculatedMainBodyStartPage, calculatedPage);
-          const pageNumber = calculatedPage;
           decorations.push(
             Decoration.widget(
               offset,
@@ -908,7 +849,6 @@ export function ReportRichEditor({
                 separator.contentEditable = 'false';
                 separator.setAttribute('aria-hidden', 'true');
                 separator.style.height = `${Math.round(fillHeight)}px`;
-                separator.dataset.page = String(pageNumber);
                 return separator;
               },
               { side: -1 },
@@ -934,7 +874,6 @@ export function ReportRichEditor({
             pageBodyHeightPx - usedHeight + PAGE_GAP_PX + marginTopPx + marginBottomPx,
           );
           calculatedPage += 1;
-          const pageNumber = calculatedPage;
           decorations.push(
             Decoration.widget(
               offset,
@@ -944,7 +883,6 @@ export function ReportRichEditor({
                 separator.contentEditable = 'false';
                 separator.setAttribute('aria-hidden', 'true');
                 separator.style.height = `${Math.round(fillHeight)}px`;
-                separator.dataset.page = String(pageNumber);
                 return separator;
               },
               { side: -1 },
@@ -962,7 +900,6 @@ export function ReportRichEditor({
         }),
       );
       setPageCount(Math.max(1, calculatedPage));
-      setMainBodyStartPage(Math.max(1, calculatedMainBodyStartPage));
     };
 
     const schedule = () => {
@@ -1139,34 +1076,6 @@ export function ReportRichEditor({
     editor.chain().focus().deleteSelection().run();
   };
 
-  const pageLabel = (page: number) => {
-    if (pageNumberMode === 'romanFrontMatter' && mainBodyStartPage > 1 && page < mainBodyStartPage) {
-      return toRoman(page);
-    }
-    if (pageNumberMode === 'romanFrontMatter' && mainBodyStartPage > 1) {
-      return String(page - mainBodyStartPage + 1);
-    }
-    return String(page);
-  };
-
-  const scrollToPage = (page: number) => {
-    const targetPage = Math.min(Math.max(page, 1), pageCount);
-    setCurrentPage(targetPage);
-    const scrollTop = (targetPage - 1) * (PAGE_HEIGHT_PX + PAGE_GAP_PX) * zoomScale;
-    canvasScrollRef.current?.scrollTo({ top: scrollTop, behavior: 'smooth' });
-  };
-
-  const scrollToHeading = (pos: number) => {
-    editor.chain().focus().setTextSelection(pos + 1).run();
-    const coords = editor.view.coordsAtPos(pos + 1);
-    const container = canvasScrollRef.current;
-    if (!container) return;
-    container.scrollTo({
-      top: container.scrollTop + coords.top - container.getBoundingClientRect().top - 120,
-      behavior: 'smooth',
-    });
-  };
-
   const matchesForFind = () => {
     if (!findTerm) return [] as Array<{ from: number; to: number }>;
     const matches: Array<{ from: number; to: number }> = [];
@@ -1211,9 +1120,9 @@ export function ReportRichEditor({
     chain.run();
   };
 
-  const wordCount = editor.getText().trim() ? editor.getText().trim().split(/\s+/).length : 0;
-  const charCount = editor.getText().length;
-  const pageLayerHeight = pageCount * PAGE_HEIGHT_PX + Math.max(0, pageCount - 1) * PAGE_GAP_PX;
+  const pageLayerHeightCss = pageCount === 1
+    ? 'var(--wp-page-height)'
+    : `calc(${pageCount} * var(--wp-page-height) + ${pageCount - 1} * var(--wp-page-gap))`;
   const activeStyle =
     editor.isActive('heading', { level: 1 })
       ? 'h1'
@@ -1421,9 +1330,12 @@ export function ReportRichEditor({
             <select aria-label="Zoom" value={zoomMode} onChange={(event) => setZoomMode(event.target.value)}>
               {ZOOM_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
-            <button type="button" title="Navigation pane" aria-label="Navigation pane" onClick={() => setNavigationOpen((open) => !open)} className="toolbar-btn">
-              <PanelLeft size={15} />
-            </button>
+            <span className="toolbar-status" aria-live="polite">
+              {saveState === 'saving' && <><Clock size={13} /> Saving...</>}
+              {saveState === 'saved' && <><CheckCircle2 size={13} /> Saved</>}
+              {saveState === 'failed' && <><AlertCircle size={13} /> Save failed</>}
+              {saveState === 'idle' && <>Saved</>}
+            </span>
             <button type="button" title="Focus mode" aria-label="Focus mode" onClick={() => setFocusMode((enabled) => !enabled)} className="toolbar-btn">
               {focusMode ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
             </button>
@@ -1459,38 +1371,10 @@ export function ReportRichEditor({
       )}
 
       <div className="document-workspace">
-        {navigationOpen && (
-          <aside className="document-navigation-pane" aria-label="Document outline">
-            <div className="nav-pane-header">Navigation</div>
-            <div className="nav-pane-tabs">
-              <button type="button" className="active">Headings</button>
-              <button type="button" disabled>Pages</button>
-            </div>
-            <div className="outline-list">
-              {outline.length === 0 ? (
-                <span className="outline-empty">No headings yet</span>
-              ) : outline.map((item) => (
-                <button
-                  type="button"
-                  key={item.id}
-                  className={`outline-item level-${Math.min(item.level, 4)}`}
-                  onClick={() => scrollToHeading(item.pos)}
-                >
-                  {item.text}
-                </button>
-              ))}
-            </div>
-          </aside>
-        )}
-
         <main
           ref={canvasScrollRef}
           className="editor-canvas-container word-processor-canvas"
           style={{ minHeight }}
-          onScroll={(event) => {
-            const top = event.currentTarget.scrollTop / Math.max(zoomScale, 0.1);
-            setCurrentPage(Math.min(pageCount, Math.max(1, Math.floor(top / (PAGE_HEIGHT_PX + PAGE_GAP_PX)) + 1)));
-          }}
         >
           <div className="document-ruler" aria-hidden="true">
             <div className="ruler-margin left" style={{ width: marginLeftPx }} />
@@ -1505,53 +1389,26 @@ export function ReportRichEditor({
           <div
             className="paginated-editor-scale"
             style={{
-              width: PAGE_WIDTH_PX,
-              height: pageLayerHeight,
+              width: A4_PAGE_WIDTH_CSS,
+              height: pageLayerHeightCss,
               transform: `scale(${zoomScale})`,
             }}
           >
-            <div className="document-pages-layer" style={{ height: pageLayerHeight }}>
+            <div className="document-pages-layer" style={{ height: pageLayerHeightCss }}>
               {Array.from({ length: pageCount }).map((_, index) => (
-                <section
+                <A4DocumentPage
                   key={index}
-                  className="document-page"
-                  aria-hidden="true"
                   style={{
-                    top: index * (PAGE_HEIGHT_PX + PAGE_GAP_PX),
+                    top: index === 0 ? 0 : `calc(${index} * (var(--wp-page-height) + var(--wp-page-gap)))`,
                   }}
-                >
-                  <header className="page-header-area">{profile.headerText || (index === 0 ? '' : 'Academic Report')}</header>
-                  <footer className="page-footer-area">{profile.footerText || pageLabel(index + 1)}</footer>
-                </section>
+                />
               ))}
             </div>
-            <div className="editable-page-layer" style={{ minHeight: pageLayerHeight }}>
+            <div className="editable-page-layer" style={{ minHeight: pageLayerHeightCss }}>
               <EditorContent editor={editor} />
             </div>
           </div>
         </main>
-      </div>
-
-      <div className="editor-footer document-status-bar">
-        <div>
-          <button type="button" className="status-nav-button" aria-label="Previous page" onClick={() => scrollToPage(currentPage - 1)} disabled={currentPage <= 1}>
-            <ChevronLeft size={14} />
-          </button>
-          <span>Page {pageLabel(currentPage)} of {pageCount}</span>
-          <button type="button" className="status-nav-button" aria-label="Next page" onClick={() => scrollToPage(currentPage + 1)} disabled={currentPage >= pageCount}>
-            <ChevronRight size={14} />
-          </button>
-          <span>Words: {wordCount.toLocaleString()}</span>
-          <span>Characters: {charCount.toLocaleString()}</span>
-          <span>Language: English</span>
-        </div>
-        <div>
-          <span>A4 / {profile.fontFamily} / {Math.round(zoomScale * 100)}%</span>
-          {saveState === 'saving' && <span className="save-state saving"><Clock size={13} /> Saving...</span>}
-          {saveState === 'saved' && <span className="save-state saved"><CheckCircle2 size={13} /> Saved</span>}
-          {saveState === 'failed' && <span className="save-state failed"><AlertCircle size={13} /> Save failed</span>}
-          {saveState === 'idle' && <span className="save-state">Saved</span>}
-        </div>
       </div>
 
       {/* Citation Insertion Modal */}

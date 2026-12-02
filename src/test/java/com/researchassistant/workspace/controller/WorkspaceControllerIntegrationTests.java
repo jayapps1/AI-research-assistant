@@ -462,7 +462,7 @@ class WorkspaceControllerIntegrationTests {
                         ))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.title").value("Grounded Clinical Study"))
-                .andExpect(jsonPath("$.status").value("DRAFT"))
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
                 .andExpect(jsonPath("$.currentUserRole").value("LEAD"));
     }
 

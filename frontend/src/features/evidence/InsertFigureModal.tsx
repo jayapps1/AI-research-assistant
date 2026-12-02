@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Upload,
   Image as ImageIcon,
@@ -7,9 +7,7 @@ import {
   AlertCircle,
   X,
   FileText,
-  Eye,
   Loader2,
-  Tag,
 } from 'lucide-react';
 import { Button, Input, Select, Badge, Modal } from '../../components/ui';
 import { projectEvidenceApi } from '../../api/endpoints';
@@ -73,27 +71,14 @@ export function InsertFigureModal({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (isOpen) {
-      resetForm();
-      if (activeTab === 'library') {
-        loadLibrary();
-      }
-    }
-  }, [isOpen, projectId]);
-
-  useEffect(() => {
-    if (activeTab === 'library' && isOpen) {
-      loadLibrary();
-    }
-  }, [activeTab]);
-
-  const resetForm = () => {
+  const resetForm = useCallback(() => {
     setFile(null);
-    if (previewUrl && previewUrl.startsWith('blob:')) {
-      URL.revokeObjectURL(previewUrl);
-    }
-    setPreviewUrl(null);
+    setPreviewUrl((currentPreviewUrl) => {
+      if (currentPreviewUrl && currentPreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(currentPreviewUrl);
+      }
+      return null;
+    });
     setEvidenceType('SCREENSHOT');
     setCaption('');
     setDescription('');
@@ -105,9 +90,9 @@ export function InsertFigureModal({
     setAnalysisError(null);
     setError(null);
     setSelectedLibraryId(null);
-  };
+  }, []);
 
-  const loadLibrary = async () => {
+  const loadLibrary = useCallback(async () => {
     if (!projectId) return;
     setLoadingLibrary(true);
     try {
@@ -118,7 +103,24 @@ export function InsertFigureModal({
     } finally {
       setLoadingLibrary(false);
     }
-  };
+  }, [projectId]);
+
+  useEffect(() => {
+    if (isOpen) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      resetForm();
+      if (activeTab === 'library') {
+        loadLibrary();
+      }
+    }
+  }, [activeTab, isOpen, loadLibrary, resetForm]);
+
+  useEffect(() => {
+    if (activeTab === 'library' && isOpen) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      loadLibrary();
+    }
+  }, [activeTab, isOpen, loadLibrary]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = e.target.files?.[0];
@@ -136,7 +138,12 @@ export function InsertFigureModal({
     setError(null);
     setFile(selected);
     const objectUrl = URL.createObjectURL(selected);
-    setPreviewUrl(objectUrl);
+    setPreviewUrl((currentPreviewUrl) => {
+      if (currentPreviewUrl && currentPreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(currentPreviewUrl);
+      }
+      return objectUrl;
+    });
     setSavedEvidence(null);
     setAnalysisResult(null);
     setAnalysisError(null);
@@ -236,7 +243,6 @@ export function InsertFigureModal({
       isOpen={isOpen}
       onClose={onClose}
       title="Insert Project Figure / Screenshot"
-      size="lg"
       footer={
         <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
           <div>
@@ -415,7 +421,7 @@ export function InsertFigureModal({
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div style={{ fontWeight: 600, fontSize: '0.9rem', truncate: true }}>
+                    <div style={{ fontWeight: 600, fontSize: '0.9rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {file ? file.name : savedEvidence?.originalFilename}
                     </div>
                     <button

@@ -12,13 +12,14 @@ import java.util.UUID;
 public final class ReferenceDtos {
     private ReferenceDtos() {}
     public enum CitationContext { IN_TEXT_NARRATIVE, IN_TEXT_PARENTHETICAL, NUMERIC, REFERENCE_LIST }
-    public record AuthorRequest(String familyName, String givenName, String literalName, String orcid, AuthorRole role) {}
+    public record AuthorRequest(String familyName, String givenName, String middleName, String suffix,
+                                String literalName, Boolean corporateAuthor, String orcid, AuthorRole role) {}
     public record CreateReferenceRequest(@NotNull ReferenceType type, @NotBlank String title, String containerTitle,
             Integer publicationYear, String volume, String issue, String pages, String publisher, String publisherPlace,
             String edition, String institution, String conferenceName, String abstractText, String languageCode,
             String doi, String url, String isbn, String issn, String pmid, String arxivId,
             ReferenceMetadataStatus metadataStatus, ContentOrigin origin, List<AuthorRequest> authors) {}
-    public record UpdateReferenceRequest(String title, String containerTitle, Integer publicationYear, String volume,
+    public record UpdateReferenceRequest(ReferenceType type, String title, String containerTitle, Integer publicationYear, String volume,
             String issue, String pages, String publisher, String publisherPlace, String doi, String url,
             ReferenceMetadataStatus metadataStatus, Boolean availableForCitation, Boolean availableForResearchAi,
             List<AuthorRequest> authors, String citationKey) {}
@@ -28,7 +29,8 @@ public final class ReferenceDtos {
             String doi, String url, ReferenceMetadataStatus metadataStatus, String metadataSource,
             Double metadataConfidence, boolean availableForCitation, boolean availableForResearchAi,
             List<AuthorResponse> authors, OffsetDateTime updatedAt) {}
-    public record AuthorResponse(String familyName, String givenName, String literalName, AuthorRole role, int displayOrder) {}
+    public record AuthorResponse(String familyName, String givenName, String middleName, String suffix,
+                                 String literalName, boolean corporateAuthor, AuthorRole role, int displayOrder) {}
     public record DuplicateCheckRequest(String doi, String title, Integer publicationYear, String firstAuthor) {}
     public record DuplicateCandidate(UUID referenceId, String reason, String title, Integer year) {}
     public record DuplicateCheckResponse(List<DuplicateCandidate> exactDuplicates, List<DuplicateCandidate> possibleDuplicates) {}

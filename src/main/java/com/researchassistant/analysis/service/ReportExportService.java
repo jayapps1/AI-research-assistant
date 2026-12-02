@@ -1,5 +1,7 @@
 package com.researchassistant.analysis.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.researchassistant.analysis.dto.AnalysisDtos.ReportValidationResponse;
 import com.researchassistant.analysis.controller.ReportExportController.DocumentExportSelection;
 import com.researchassistant.analysis.entity.*;
@@ -23,6 +25,8 @@ import com.researchassistant.reference.service.CitationFormattingService;
 import com.researchassistant.security.audit.SecurityAuditEventType;
 import com.researchassistant.security.audit.SecurityAuditService;
 import com.researchassistant.subscription.PlanFeature;
+import com.researchassistant.template.formatting.FormattingRuleSupport;
+import com.researchassistant.template.formatting.ReportFormattingProfile;
 import com.researchassistant.usage.QuotaService;
 import com.researchassistant.usage.UsageMetricType;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -55,6 +59,7 @@ import java.util.regex.Pattern;
 
 @Service
 public class ReportExportService {
+    private final ObjectMapper objectMapper = new ObjectMapper();
     private final ReportExportJobRepository exportJobRepository;
     private final ResearchReportRepository reportRepository;
     private final ResearchReportChapterRepository chapterRepository;
@@ -344,22 +349,9 @@ public class ReportExportService {
         }
     }
 
-    private void applyDocxFormatProfile(XWPFDocument doc, FormatProfile profile) {
-        try {
-            CTSectPr sectPr = doc.getDocument().getBody().isSetSectPr()
-                    ? doc.getDocument().getBody().getSectPr()
-                    : doc.getDocument().getBody().addNewSectPr();
-            org.openxmlformats.schemas.wordprocessingml.x2006.main.CTPageMar pageMar = sectPr.isSetPgMar()
-                    ? sectPr.getPgMar()
-                    : sectPr.addNewPgMar();
-            pageMar.setTop(java.math.BigInteger.valueOf((long) (profile.topMarginInches() * 1440)));
-            pageMar.setRight(java.math.BigInteger.valueOf((long) (profile.rightMarginInches() * 1440)));
-            pageMar.setBottom(java.math.BigInteger.valueOf((long) (profile.bottomMarginInches() * 1440)));
-            pageMar.setLeft(java.math.BigInteger.valueOf((long) (profile.leftMarginInches() * 1440)));
-        } catch (Exception ignored) {
-        }
+    private void applyDocxFormatProfile(XWPFDocument doc, ReportFormattingProfile profile) {
+        DocxProfileStyler.applyPage(doc, profile);
     }
-
     private boolean isCourseworkReport(ResearchReport report) {
         if (report == null) return false;
         if (report.getType() == ResearchReportType.COURSEWORK) return true;
@@ -368,11 +360,13 @@ public class ReportExportService {
     }
 
     private byte[] renderDocx(ResearchReport report, boolean isDraft) throws IOException {
-        FormatProfile profile = FormatProfile.fromTemplate(report.getTemplate());
+        ReportFormattingProfile profile = ReportFormattingProfile.forReport(report);
         try (XWPFDocument doc = new XWPFDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             applyDocxFormatProfile(doc, profile);
             enableFieldUpdateOnOpen(doc);
-            addPageNumberFooter(doc);
+            if (!FormattingRuleSupport.PAGE_NONE.equals(profile.pageNumbering())) {
+                addPageNumberFooter(doc);
+            }
             Map<UUID, Integer> referenceNumbers = citationNumberMap(report);
             writeTitlePage(doc, report);
             if (isDraft) {
@@ -435,6 +429,7 @@ public class ReportExportService {
             }
             writeReferences(doc, report, referenceNumbers);
             writeAppendices(doc, report, referenceNumbers);
+            DocxProfileStyler.restyle(doc, profile);
             doc.write(out);
             return out.toByteArray();
         }
@@ -444,24 +439,32 @@ public class ReportExportService {
         if (version == null) {
             throw new IllegalStateException("Final document snapshot is required for final DOCX export.");
         }
-        FormatProfile profile = FormatProfile.fromTemplate(report.getTemplate());
+        ReportFormattingProfile profile = ReportFormattingProfile.forReport(report);
         try (XWPFDocument doc = new XWPFDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             applyDocxFormatProfile(doc, profile);
             enableFieldUpdateOnOpen(doc);
-            addPageNumberFooter(doc);
-            String markdown = finalVersionMarkdown(version);
-            markdownRenderer.renderMarkdown(doc, markdown, null);
+            if (!FormattingRuleSupport.PAGE_NONE.equals(profile.pageNumbering())) {
+                addPageNumberFooter(doc);
+            }
+            if (version.getContentJson() != null && richTextService.isValidDocumentJson(version.getContentJson())) {
+                renderDocumentJsonToDocx(doc, version.getContentJson(), finalVersionMarkdown(version));
+            } else {
+                markdownRenderer.renderMarkdown(doc, finalVersionMarkdown(version), null);
+            }
+            DocxProfileStyler.restyle(doc, profile);
             doc.write(out);
             return out.toByteArray();
         }
     }
 
     private byte[] renderDocx(ReportDocumentCompiler.CompiledAcademicDocument compiled, ResearchReport report, boolean isDraft) throws IOException {
-        FormatProfile profile = FormatProfile.fromTemplate(report.getTemplate());
+        ReportFormattingProfile profile = ReportFormattingProfile.forReport(report);
         try (XWPFDocument doc = new XWPFDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             applyDocxFormatProfile(doc, profile);
             enableFieldUpdateOnOpen(doc);
-            addPageNumberFooter(doc);
+            if (!FormattingRuleSupport.PAGE_NONE.equals(profile.pageNumbering())) {
+                addPageNumberFooter(doc);
+            }
             if (isDraft) {
                 XWPFParagraph draftPara = doc.createParagraph();
                 draftPara.setAlignment(ParagraphAlignment.CENTER);
@@ -471,7 +474,12 @@ public class ReportExportService {
                 draftRun.setColor("CC0000");
                 draftRun.setFontSize(14);
             }
-            markdownRenderer.renderMarkdown(doc, compiled.markdown(), null);
+            if (compiled.contentJson() != null && richTextService.isValidDocumentJson(compiled.contentJson())) {
+                renderDocumentJsonToDocx(doc, compiled.contentJson(), compiled.markdown());
+            } else {
+                markdownRenderer.renderMarkdown(doc, compiled.markdown(), null);
+            }
+            DocxProfileStyler.restyle(doc, profile);
             doc.write(out);
             return out.toByteArray();
         }
@@ -511,7 +519,7 @@ public class ReportExportService {
                     String heading = section.getSectionNumber() != null ? section.getSectionNumber() + " " + section.getHeading() : section.getHeading();
                     y = pdfLine(cursor, coursework ? 14 : 12, coursework ? 60 : 70, y - (coursework ? 10 : 0), heading);
                     for (String paragraph : markdownRenderer.plainLines(exportText(section, report.getCitationStyle(), referenceNumbers), section.getHeading())) {
-                        for (String line : wrap(paragraph, 95)) {
+                        for (String line : wrap(paragraph, cursor.wrapChars(95))) {
                             y = ensurePage(cursor, y);
                             y = pdfLine(cursor, 11, 70, y, line);
                         }
@@ -524,7 +532,7 @@ public class ReportExportService {
                         String subHeading = sub.getSectionNumber() != null ? sub.getSectionNumber() + " " + sub.getHeading() : sub.getHeading();
                         y = pdfLine(cursor, coursework ? 12 : 11, coursework ? 65 : 75, y, subHeading);
                         for (String paragraph : markdownRenderer.plainLines(exportText(sub, report.getCitationStyle(), referenceNumbers), sub.getHeading())) {
-                            for (String line : wrap(paragraph, 93)) {
+                            for (String line : wrap(paragraph, cursor.wrapChars(93))) {
                                 y = ensurePage(cursor, y);
                                 y = pdfLine(cursor, 10, 75, y, line);
                             }
@@ -537,7 +545,7 @@ public class ReportExportService {
                             String subSubHeading = subSub.getSectionNumber() != null ? subSub.getSectionNumber() + " " + subSub.getHeading() : subSub.getHeading();
                             y = pdfLine(cursor, 11, 80, y, subSubHeading);
                             for (String paragraph : markdownRenderer.plainLines(exportText(subSub, report.getCitationStyle(), referenceNumbers), subSub.getHeading())) {
-                                for (String line : wrap(paragraph, 91)) {
+                                for (String line : wrap(paragraph, cursor.wrapChars(91))) {
                                     y = ensurePage(cursor, y);
                                     y = pdfLine(cursor, 10, 80, y, line);
                                 }
@@ -553,7 +561,7 @@ public class ReportExportService {
                         y = ensurePage(cursor, y);
                         y = pdfLine(cursor, 12, 70, y, "Literature Evidence Assessment Matrix");
                         for (String paragraph : markdownRenderer.plainLines(matrixOpt.get().getMarkdownTable(), "Matrix")) {
-                            for (String line : wrap(paragraph, 95)) {
+                            for (String line : wrap(paragraph, cursor.wrapChars(95))) {
                                 y = ensurePage(cursor, y);
                                 y = pdfLine(cursor, 11, 70, y, line);
                             }
@@ -566,7 +574,7 @@ public class ReportExportService {
             int number = 1;
             for (ReferenceEntry reference : citedReferences(report).values()) {
                 String text = citationFormattingService.format(reference, report.getCitationStyle(), CitationContext.REFERENCE_LIST, referenceNumbers.getOrDefault(reference.getId(), number++)).text();
-                for (String line : wrap(text, 95)) {
+                for (String line : wrap(text, cursor.wrapChars(95))) {
                     y = ensurePage(cursor, y);
                     y = pdfLine(cursor, 11, 70, y, line);
                 }
@@ -585,7 +593,7 @@ public class ReportExportService {
                     y = ensurePage(cursor, y);
                     y = pdfLine(cursor, 12, 70, y, section.getHeading());
                     for (String paragraph : markdownRenderer.plainLines(exportText(section, report.getCitationStyle(), referenceNumbers), section.getHeading())) {
-                        for (String line : wrap(paragraph, 95)) {
+                        for (String line : wrap(paragraph, cursor.wrapChars(95))) {
                             y = ensurePage(cursor, y);
                             y = pdfLine(cursor, 11, 70, y, line);
                         }
@@ -603,29 +611,14 @@ public class ReportExportService {
             throw new IllegalStateException("Final document snapshot is required for final PDF export.");
         }
         try (PDDocument doc = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            PDType1Font font = new PDType1Font(Standard14Fonts.FontName.TIMES_ROMAN);
-            PdfCursor cursor = new PdfCursor(doc, font);
+            ReportFormattingProfile profile = ReportFormattingProfile.forReport(report);
+            PDType1Font font = pdfFontFor(profile);
+            PdfCursor cursor = new PdfCursor(doc, font, profile.isUploadedGuideline() ? profile : null);
             float y = cursor.y;
-            List<ReportMarkdownRenderer.MarkdownBlock> blocks = markdownRenderer.plainBlocks(finalVersionMarkdown(version), null);
-            for (ReportMarkdownRenderer.MarkdownBlock block : blocks) {
-                if (block.headingLevel() == -1 || "\f".equals(block.text())) {
-                    cursor.newPage();
-                    y = 790;
-                } else if (block.headingLevel() == 1) {
-                    y = ensurePage(cursor, y);
-                    y = pdfLine(cursor, 14, 60, y - 10, block.text());
-                } else if (block.headingLevel() == 2) {
-                    y = ensurePage(cursor, y);
-                    y = pdfLine(cursor, 12, 65, y - 6, block.text());
-                } else if (block.headingLevel() >= 3) {
-                    y = ensurePage(cursor, y);
-                    y = pdfLine(cursor, 11, 70, y - 4, block.text());
-                } else {
-                    for (String line : wrap(block.text(), 95)) {
-                        y = ensurePage(cursor, y);
-                        y = pdfLine(cursor, 11, 70, y, line);
-                    }
-                }
+            if (version.getContentJson() != null && richTextService.isValidDocumentJson(version.getContentJson())) {
+                y = renderDocumentJsonToPdf(doc, cursor, y, version.getContentJson(), finalVersionMarkdown(version));
+            } else {
+                y = renderMarkdownToPdf(cursor, y, finalVersionMarkdown(version));
             }
             cursor.close();
             doc.save(out);
@@ -635,36 +628,291 @@ public class ReportExportService {
 
     private byte[] renderPdf(ReportDocumentCompiler.CompiledAcademicDocument compiled, ResearchReport report, boolean isDraft) throws IOException {
         try (PDDocument doc = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            PDType1Font font = new PDType1Font(Standard14Fonts.FontName.TIMES_ROMAN);
-            PdfCursor cursor = new PdfCursor(doc, font);
+            ReportFormattingProfile profile = ReportFormattingProfile.forReport(report);
+            PDType1Font font = pdfFontFor(profile);
+            PdfCursor cursor = new PdfCursor(doc, font, profile.isUploadedGuideline() ? profile : null);
             float y = cursor.y;
             if (isDraft) {
                 y = pdfLine(cursor, 12, 60, y, "[ DRAFT MANUSCRIPT - FOR REVIEW ONLY ]");
             }
-            List<ReportMarkdownRenderer.MarkdownBlock> blocks = markdownRenderer.plainBlocks(compiled.markdown(), null);
-            for (ReportMarkdownRenderer.MarkdownBlock block : blocks) {
-                if (block.headingLevel() == -1 || "\f".equals(block.text())) {
-                    cursor.newPage();
-                    y = 790;
-                } else if (block.headingLevel() == 1) {
-                    y = ensurePage(cursor, y);
-                    y = pdfLine(cursor, 14, 60, y - 10, block.text());
-                } else if (block.headingLevel() == 2) {
-                    y = ensurePage(cursor, y);
-                    y = pdfLine(cursor, 12, 65, y - 6, block.text());
-                } else if (block.headingLevel() >= 3) {
-                    y = ensurePage(cursor, y);
-                    y = pdfLine(cursor, 11, 70, y - 4, block.text());
-                } else {
-                    for (String line : wrap(block.text(), 95)) {
-                        y = ensurePage(cursor, y);
-                        y = pdfLine(cursor, 11, 70, y, line);
-                    }
-                }
+            if (compiled.contentJson() != null && richTextService.isValidDocumentJson(compiled.contentJson())) {
+                y = renderDocumentJsonToPdf(doc, cursor, y, compiled.contentJson(), compiled.markdown());
+            } else {
+                y = renderMarkdownToPdf(cursor, y, compiled.markdown());
             }
             cursor.close();
             doc.save(out);
             return out.toByteArray();
+        }
+    }
+
+    private void renderDocumentJsonToDocx(XWPFDocument doc, String contentJson, String fallbackMarkdown) {
+        try {
+            JsonNode root = objectMapper.readTree(contentJson);
+            JsonNode content = root.path("content");
+            if (!content.isArray()) {
+                markdownRenderer.renderMarkdown(doc, fallbackMarkdown, null);
+                return;
+            }
+            for (JsonNode node : content) {
+                renderDocxNode(doc, node);
+            }
+        } catch (Exception ignored) {
+            markdownRenderer.renderMarkdown(doc, fallbackMarkdown, null);
+        }
+    }
+
+    private void renderDocxNode(XWPFDocument doc, JsonNode node) {
+        String type = node.path("type").asText("");
+        if ("heading".equals(type)) {
+            writeDocxHeading(doc, inlineText(node), Math.max(1, Math.min(4, node.path("attrs").path("level").asInt(1))), false);
+            return;
+        }
+        if ("paragraph".equals(type)) {
+            String text = inlineText(node);
+            if (!text.isBlank()) {
+                paragraph(doc, text, ParagraphAlignment.BOTH, false, 12);
+            }
+            return;
+        }
+        if ("figure".equals(type) || "image".equals(type)) {
+            writeDocxFigureNode(doc, node);
+            return;
+        }
+        if ("pageBreak".equals(type) || "sectionBreak".equals(type)) {
+            XWPFParagraph p = doc.createParagraph();
+            p.createRun().addBreak(BreakType.PAGE);
+            return;
+        }
+        if ("bulletList".equals(type) || "orderedList".equals(type)) {
+            boolean ordered = "orderedList".equals(type);
+            int index = Math.max(1, node.path("attrs").path("start").asInt(1));
+            for (JsonNode item : node.path("content")) {
+                String prefix = ordered ? (index++) + ". " : "\u2022 ";
+                paragraph(doc, prefix + inlineText(item), ParagraphAlignment.BOTH, false, 12);
+            }
+            return;
+        }
+        if ("table".equals(type)) {
+            renderDocxJsonTable(doc, node);
+            return;
+        }
+        for (JsonNode child : node.path("content")) {
+            renderDocxNode(doc, child);
+        }
+    }
+
+    private void writeDocxFigureNode(XWPFDocument doc, JsonNode node) {
+        JsonNode attrs = node.path("attrs");
+        UUID figureId = parseUuid(attrs.path("figureId").asText(attrs.path("evidenceId").asText(null)));
+        String caption = attrs.path("caption").asText("");
+        String label = attrs.path("figureLabel").asText(attrs.path("label").asText("Figure"));
+        String renderedCaption = caption.isBlank() ? label : label + ": " + caption;
+        if (figureId != null && evidenceRepository != null && objectStorageService != null) {
+            var evidence = evidenceRepository.findById(figureId).orElse(null);
+            if (evidence != null && evidence.getStorageKey() != null) {
+                try {
+                    var storageObj = objectStorageService.open(evidence.getStorageKey());
+                    byte[] imgBytes;
+                    try (var is = storageObj.contentStream()) {
+                        imgBytes = is.readAllBytes();
+                    }
+                    if (imgBytes.length > 0) {
+                        XWPFParagraph imgPara = doc.createParagraph();
+                        imgPara.setAlignment(ParagraphAlignment.CENTER);
+                        XWPFRun imgRun = imgPara.createRun();
+                        int picType = (evidence.getMimeType() != null && evidence.getMimeType().contains("png"))
+                                ? XWPFDocument.PICTURE_TYPE_PNG
+                                : XWPFDocument.PICTURE_TYPE_JPEG;
+                        imgRun.addPicture(new ByteArrayInputStream(imgBytes), picType, evidence.getOriginalFilename(), 400 * 12700, 240 * 12700);
+                    }
+                } catch (Exception ignored) {
+                    // Caption fallback below keeps the export readable if a stored asset is unavailable.
+                }
+            }
+        }
+        if (!renderedCaption.isBlank()) {
+            paragraph(doc, renderedCaption, ParagraphAlignment.CENTER, true, 10);
+        }
+    }
+
+    private void renderDocxJsonTable(XWPFDocument doc, JsonNode node) {
+        JsonNode rows = node.path("content");
+        if (!rows.isArray() || rows.isEmpty()) return;
+        int rowCount = rows.size();
+        int colCount = 1;
+        for (JsonNode row : rows) {
+            colCount = Math.max(colCount, row.path("content").size());
+        }
+        XWPFTable table = doc.createTable(rowCount, colCount);
+        table.setWidth("100%");
+        for (int r = 0; r < rowCount; r++) {
+            JsonNode cells = rows.get(r).path("content");
+            for (int c = 0; c < colCount; c++) {
+                table.getRow(r).getCell(c).setText(c < cells.size() ? inlineText(cells.get(c)) : "");
+            }
+        }
+    }
+
+    private float renderDocumentJsonToPdf(PDDocument doc, PdfCursor cursor, float y, String contentJson, String fallbackMarkdown) throws IOException {
+        try {
+            JsonNode root = objectMapper.readTree(contentJson);
+            JsonNode content = root.path("content");
+            if (!content.isArray()) {
+                return renderMarkdownToPdf(cursor, y, fallbackMarkdown);
+            }
+            float currentY = y;
+            for (JsonNode node : content) {
+                currentY = renderPdfNode(doc, cursor, currentY, node);
+            }
+            return currentY;
+        } catch (Exception ignored) {
+            return renderMarkdownToPdf(cursor, y, fallbackMarkdown);
+        }
+    }
+
+    private float renderPdfNode(PDDocument doc, PdfCursor cursor, float y, JsonNode node) throws IOException {
+        String type = node.path("type").asText("");
+        if ("heading".equals(type)) {
+            int level = node.path("attrs").path("level").asInt(1);
+            y = ensurePage(cursor, y);
+            return pdfLine(cursor, level == 1 ? 14 : level == 2 ? 12 : 11, level == 1 ? 60 : level == 2 ? 65 : 70, y - 6, inlineText(node));
+        }
+        if ("paragraph".equals(type)) {
+            for (String line : wrap(inlineText(node), cursor.wrapChars(95))) {
+                y = ensurePage(cursor, y);
+                y = pdfLine(cursor, 11, 70, y, line);
+            }
+            return y;
+        }
+        if ("figure".equals(type) || "image".equals(type)) {
+            return writePdfFigureNode(doc, cursor, y, node);
+        }
+        if ("pageBreak".equals(type) || "sectionBreak".equals(type)) {
+            cursor.newPage();
+            return cursor.topY;
+        }
+        if ("bulletList".equals(type) || "orderedList".equals(type)) {
+            boolean ordered = "orderedList".equals(type);
+            int index = Math.max(1, node.path("attrs").path("start").asInt(1));
+            for (JsonNode item : node.path("content")) {
+                String prefix = ordered ? (index++) + ". " : "- ";
+                for (String line : wrap(prefix + inlineText(item), cursor.wrapChars(90))) {
+                    y = ensurePage(cursor, y);
+                    y = pdfLine(cursor, 11, 75, y, line);
+                }
+            }
+            return y;
+        }
+        if ("table".equals(type)) {
+            for (JsonNode row : node.path("content")) {
+                y = ensurePage(cursor, y);
+                java.util.ArrayList<String> cells = new java.util.ArrayList<>();
+                for (JsonNode cell : row.path("content")) {
+                    cells.add(inlineText(cell));
+                }
+                y = pdfLine(cursor, 10, 70, y, String.join("    ", cells));
+            }
+            return y;
+        }
+        for (JsonNode child : node.path("content")) {
+            y = renderPdfNode(doc, cursor, y, child);
+        }
+        return y;
+    }
+
+    private float writePdfFigureNode(PDDocument doc, PdfCursor cursor, float y, JsonNode node) throws IOException {
+        JsonNode attrs = node.path("attrs");
+        UUID figureId = parseUuid(attrs.path("figureId").asText(attrs.path("evidenceId").asText(null)));
+        String caption = attrs.path("caption").asText("");
+        String label = attrs.path("figureLabel").asText(attrs.path("label").asText("Figure"));
+        String renderedCaption = caption.isBlank() ? label : label + ": " + caption;
+        if (figureId != null && evidenceRepository != null && objectStorageService != null) {
+            var evidence = evidenceRepository.findById(figureId).orElse(null);
+            if (evidence != null && evidence.getStorageKey() != null) {
+                try {
+                    var storageObj = objectStorageService.open(evidence.getStorageKey());
+                    byte[] imgBytes;
+                    try (var is = storageObj.contentStream()) {
+                        imgBytes = is.readAllBytes();
+                    }
+                    if (imgBytes.length > 0) {
+                        org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject pdImg =
+                                org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject.createFromByteArray(doc, imgBytes, evidence.getOriginalFilename());
+                        float width = 380;
+                        float height = Math.min(220, ((float) pdImg.getHeight() / pdImg.getWidth()) * width);
+                        if (y - height - 30 < 60) {
+                            cursor.newPage();
+                            y = cursor.topY;
+                        }
+                        cursor.contentStream.drawImage(pdImg, (612 - width) / 2, y - height, width, height);
+                        y -= (height + 14);
+                    }
+                } catch (Exception ignored) {
+                    // Caption fallback below keeps the export readable if a stored asset is unavailable.
+                }
+            }
+        }
+        y = ensurePage(cursor, y);
+        y = pdfLine(cursor, 10, 70, y, renderedCaption);
+        return y - 10;
+    }
+
+    private float renderMarkdownToPdf(PdfCursor cursor, float y, String markdown) throws IOException {
+        List<ReportMarkdownRenderer.MarkdownBlock> blocks = markdownRenderer.plainBlocks(markdown, null);
+        for (ReportMarkdownRenderer.MarkdownBlock block : blocks) {
+            if (block.headingLevel() == -1 || "\f".equals(block.text())) {
+                cursor.newPage();
+                y = cursor.topY;
+            } else if (block.headingLevel() == 1) {
+                y = ensurePage(cursor, y);
+                y = pdfLine(cursor, 14, 60, y - 10, block.text());
+            } else if (block.headingLevel() == 2) {
+                y = ensurePage(cursor, y);
+                y = pdfLine(cursor, 12, 65, y - 6, block.text());
+            } else if (block.headingLevel() >= 3) {
+                y = ensurePage(cursor, y);
+                y = pdfLine(cursor, 11, 70, y - 4, block.text());
+            } else {
+                for (String line : wrap(block.text(), cursor.wrapChars(95))) {
+                    y = ensurePage(cursor, y);
+                    y = pdfLine(cursor, 11, 70, y, line);
+                }
+            }
+        }
+        return y;
+    }
+
+    private String inlineText(JsonNode node) {
+        if (node == null || node.isNull()) return "";
+        String type = node.path("type").asText("");
+        if ("text".equals(type)) return node.path("text").asText("");
+        if ("hardBreak".equals(type)) return "\n";
+        if ("figureReference".equals(type)) return node.path("attrs").path("label").asText("Figure");
+        if ("citation".equals(type)) return node.path("attrs").path("label").asText("[Citation]");
+        StringBuilder out = new StringBuilder();
+        for (JsonNode child : node.path("content")) {
+            String text = inlineText(child);
+            if (!text.isBlank()) {
+                if (!out.isEmpty() && needsSpace(out, text)) out.append(' ');
+                out.append(text);
+            }
+        }
+        return out.toString().replaceAll("[ \\t]+", " ").trim();
+    }
+
+    private boolean needsSpace(StringBuilder out, String next) {
+        char last = out.charAt(out.length() - 1);
+        char first = next.charAt(0);
+        return !Character.isWhitespace(last) && first != '.' && first != ',' && first != ';' && first != ':';
+    }
+
+    private UUID parseUuid(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return UUID.fromString(value.trim());
+        } catch (IllegalArgumentException ignored) {
+            return null;
         }
     }
 
@@ -683,21 +931,38 @@ public class ReportExportService {
     }
 
     private float ensurePage(PdfCursor cursor, float y) throws IOException {
-        if (y > 60) return y;
+        if (y > cursor.bottomY) return y;
         cursor.newPage();
-        return 790;
+        return cursor.topY;
     }
 
     private float pdfLine(PdfCursor cursor, int size, float x, float y, String text) throws IOException {
+        float effectiveSize = cursor.sizeFor(size);
+        float effectiveX = cursor.xFor(x);
         cursor.contentStream.beginText();
-        cursor.contentStream.setFont(cursor.font, size);
-        cursor.contentStream.newLineAtOffset(x, y);
+        cursor.contentStream.setFont(cursor.font, effectiveSize);
+        cursor.contentStream.newLineAtOffset(effectiveX, y);
         cursor.contentStream.showText(safePdf(text));
         cursor.contentStream.endText();
-        cursor.y = y - (size + 6);
+        cursor.y = y - cursor.advanceFor(size, effectiveSize);
         return cursor.y;
     }
 
+    /** Maps the reviewed font family onto the PDF standard-14 families (no font embedding). */
+    private PDType1Font pdfFontFor(ReportFormattingProfile profile) {
+        String family = profile.fontFamily() == null ? "" : profile.fontFamily().toLowerCase(java.util.Locale.ROOT);
+        if (!profile.isUploadedGuideline()) {
+            return new PDType1Font(Standard14Fonts.FontName.TIMES_ROMAN);
+        }
+        if (family.contains("courier") || family.contains("mono") || family.contains("consolas")) {
+            return new PDType1Font(Standard14Fonts.FontName.COURIER);
+        }
+        if (family.contains("times") || family.contains("georgia") || family.contains("cambria")
+                || family.contains("garamond") || family.contains("serif") && !family.contains("sans")) {
+            return new PDType1Font(Standard14Fonts.FontName.TIMES_ROMAN);
+        }
+        return new PDType1Font(Standard14Fonts.FontName.HELVETICA);
+    }
     private List<String> wrap(String text, int width) {
         java.util.ArrayList<String> lines = new java.util.ArrayList<>();
         String[] words = text.replace('\n', ' ').split("\\s+");
@@ -757,7 +1022,7 @@ public class ReportExportService {
             y = pdfLine(cursor, 14, 60, y - 10, "Abstract");
             for (ResearchReportSection section : sectionRepository.findAllByChapterIdOrderByDisplayOrderAsc(chapter.getId())) {
                 for (String paragraph : markdownRenderer.plainLines(exportText(section, report.getCitationStyle(), citationNumberMap(report)), section.getHeading())) {
-                    for (String line : wrap(paragraph, 95)) {
+                    for (String line : wrap(paragraph, cursor.wrapChars(95))) {
                         y = ensurePage(cursor, y);
                         y = pdfLine(cursor, 11, 70, y, line);
                     }
@@ -1263,7 +1528,7 @@ public class ReportExportService {
                         float height = Math.min(220, ((float) pdImg.getHeight() / pdImg.getWidth()) * width);
                         if (y - height - 30 < 60) {
                             cursor.newPage();
-                            y = 790;
+                            y = cursor.topY;
                         }
                         cursor.contentStream.drawImage(pdImg, (612 - width) / 2, y - height, width, height);
                         y -= (height + 14);
@@ -1283,15 +1548,57 @@ public class ReportExportService {
     }
 
     private static final class PdfCursor implements Closeable {
+        private static final float A4_HEIGHT_PT = 842f;
+        private static final float A4_WIDTH_PT = 595f;
+        private static final float LEGACY_LEFT = 60f;
+
         private final PDDocument document;
         private final PDType1Font font;
+        /** Reviewed institution profile; {@code null} keeps the established Skilite default PDF layout. */
+        private final ReportFormattingProfile profile;
+        private final float topY;
+        private final float bottomY;
+        private final float leftBase;
         private PDPageContentStream contentStream;
         private float y = 790;
 
         private PdfCursor(PDDocument document, PDType1Font font) throws IOException {
+            this(document, font, null);
+        }
+
+        private PdfCursor(PDDocument document, PDType1Font font, ReportFormattingProfile profile) throws IOException {
             this.document = document;
             this.font = font;
+            this.profile = profile;
+            this.topY = profile == null ? 790f : A4_HEIGHT_PT - (float) profile.marginTopPt();
+            this.bottomY = profile == null ? 60f : (float) profile.marginBottomPt();
+            this.leftBase = profile == null ? LEGACY_LEFT : (float) profile.marginLeftPt();
             newPage();
+        }
+
+        /** Legacy sizes (16/14/13/12/11/10) are style tokens that map to the reviewed sizes. */
+        private float sizeFor(int legacySize) {
+            if (profile == null) return legacySize;
+            if (legacySize >= 14) return (float) profile.heading1FontSizePt();
+            if (legacySize >= 12) return (float) profile.heading2FontSizePt();
+            if (legacySize == 11) return (float) profile.bodyFontSizePt();
+            return (float) Math.max(6.0, profile.bodyFontSizePt() - 1.0);
+        }
+
+        private float xFor(float legacyX) {
+            return profile == null ? legacyX : leftBase + Math.max(0f, legacyX - LEGACY_LEFT);
+        }
+
+        private float advanceFor(int legacySize, float effectiveSize) {
+            if (profile == null) return legacySize + 6;
+            return (float) (effectiveSize * profile.lineSpacing());
+        }
+
+        private int wrapChars(int legacyChars) {
+            if (profile == null) return legacyChars;
+            double usable = A4_WIDTH_PT - leftBase - profile.marginRightPt();
+            double avgChar = Math.max(1.0, profile.bodyFontSizePt()) * 0.45;
+            return Math.max(20, (int) (usable / avgChar) - Math.max(0, 95 - legacyChars));
         }
 
         private void newPage() throws IOException {
@@ -1301,7 +1608,7 @@ public class ReportExportService {
             PDPage page = new PDPage(PDRectangle.A4);
             document.addPage(page);
             contentStream = new PDPageContentStream(document, page);
-            y = 790;
+            y = topY;
         }
 
         @Override

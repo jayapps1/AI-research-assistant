@@ -390,12 +390,15 @@ public class AcademicSectionGenerationService {
                     .orElseThrow(() -> new ResourceNotFoundException("Report section not found."));
             String normalizedMarkdown = markdownRenderer.normalizeSectionMarkdown(managedSection.getHeading(), answer.answer());
             Map<UUID, ReportRichTextService.FigureRenderData> figureRenderData = figureRenderDataForSection(managedSection);
+            boolean figureOpportunityDetected = containsStructuredFigureRequest(normalizedMarkdown);
+            int generatedFigureCount = 0;
             if (generatedFigureService != null) {
                 AcademicGeneratedFigureService.FigureProcessingResult processed =
                         generatedFigureService.process(managedSection, normalizedMarkdown, user);
                 normalizedMarkdown = processed.markdown();
                 figureRenderData = new java.util.LinkedHashMap<>(figureRenderData);
                 figureRenderData.putAll(processed.figures());
+                generatedFigureCount = processed.figures().size();
             }
             managedSection.setContent(normalizedMarkdown);
             managedSection.setContentJson(richTextService.markdownToDocumentJson(normalizedMarkdown, figureRenderData));
@@ -420,6 +423,9 @@ public class AcademicSectionGenerationService {
                 managedSection = sectionRepository.findByIdForUpdate(sectionId)
                         .orElseThrow(() -> new ResourceNotFoundException("Report section not found."));
             }
+            log.info("Section generation figure diagnostics: sectionType={} figurePolicy={} figureOpportunityDetected={} generatedFigureCount={} persistedFigureCount={} renderedFigureCount={}",
+                    managedSection.getType(), managedSection.resolveGenerationPolicy(), figureOpportunityDetected,
+                    generatedFigureCount, generatedFigureCount, figureRenderData.size());
             auditService.record(user.getId(), SecurityAuditEventType.REPORT_SECTION_UPDATED);
             return new GeneratedDraftResponse(
                     managedSection.getContent(),
@@ -439,12 +445,15 @@ public class AcademicSectionGenerationService {
             String existing = managedSection.getContent() != null ? managedSection.getContent() : "";
             String normalizedNew = markdownRenderer.normalizeSectionMarkdown(managedSection.getHeading(), answer.answer());
             Map<UUID, ReportRichTextService.FigureRenderData> figureRenderData = figureRenderDataForSection(managedSection);
+            boolean figureOpportunityDetected = containsStructuredFigureRequest(normalizedNew);
+            int generatedFigureCount = 0;
             if (generatedFigureService != null) {
                 AcademicGeneratedFigureService.FigureProcessingResult processed =
                         generatedFigureService.process(managedSection, normalizedNew, user);
                 normalizedNew = processed.markdown();
                 figureRenderData = new java.util.LinkedHashMap<>(figureRenderData);
                 figureRenderData.putAll(processed.figures());
+                generatedFigureCount = processed.figures().size();
             }
             String appended = existing.isBlank() ? normalizedNew : existing + "\n\n" + normalizedNew;
             managedSection.setContent(appended);
@@ -458,6 +467,9 @@ public class AcademicSectionGenerationService {
             if (managedSection.resolveGenerationPolicy() == SectionGenerationPolicy.SOURCE_GROUNDED_AI) {
                 persistSectionCitations(managedSection, answer, user);
             }
+            log.info("Section generation figure diagnostics: sectionType={} figurePolicy={} figureOpportunityDetected={} generatedFigureCount={} persistedFigureCount={} renderedFigureCount={}",
+                    managedSection.getType(), managedSection.resolveGenerationPolicy(), figureOpportunityDetected,
+                    generatedFigureCount, generatedFigureCount, figureRenderData.size());
             auditService.record(user.getId(), SecurityAuditEventType.REPORT_SECTION_UPDATED);
             return new GeneratedDraftResponse(
                     managedSection.getContent(),
@@ -486,6 +498,15 @@ public class AcademicSectionGenerationService {
             ));
         }
         return data;
+    }
+
+    private boolean containsStructuredFigureRequest(String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        String lower = value.toLowerCase(Locale.ROOT);
+        return lower.contains("```academic_figure")
+                || (lower.contains("\"blocks\"") && lower.contains("\"type\"") && lower.contains("\"figure\""));
     }
 
     private void persistSectionCitations(ResearchReportSection section, GroundedAnswerResponse answer, User user) {

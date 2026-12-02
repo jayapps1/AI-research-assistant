@@ -8,11 +8,9 @@ describe('Phase 2 Academic Templates Frontend Components', () => {
     id: 'guide-test-1',
     workspaceId: 'ws-1',
     projectId: 'proj-1',
-    reportId: 'rep-1',
     originalFileName: 'Official_Thesis_Guidelines.pdf',
     sourceType: 'PDF',
     status: 'EXTRACTED',
-    documentType: 'DISSERTATION',
     extractedTemplate: {
       institution: 'University of Nairobi',
       department: 'School of Computing and Informatics',
@@ -26,19 +24,22 @@ describe('Phase 2 Academic Templates Frontend Components', () => {
         heading2FontSize: '12pt Bold',
         lineSpacing: '1.5',
         margins: { top: '2.54cm', bottom: '2.54cm', left: '3.81cm', right: '2.54cm' },
+        numberingStyle: 'DECIMAL',
+        pageNumbering: 'FRONT_ROMAN_MAIN_ARABIC',
+        chapterBreak: 'NEW_PAGE',
       },
       frontMatter: [
-        { heading: 'Title Page', requirementLevel: 'REQUIRED' },
-        { heading: 'Declaration', requirementLevel: 'REQUIRED' },
-        { heading: 'Abstract', requirementLevel: 'REQUIRED' },
-        { heading: 'List of Acronyms', requirementLevel: 'RECOMMENDED' },
+        { heading: 'Title Page', requirementLevel: 'REQUIRED', subsections: [] },
+        { heading: 'Declaration', requirementLevel: 'REQUIRED', subsections: [] },
+        { heading: 'Abstract', requirementLevel: 'REQUIRED', subsections: [] },
+        { heading: 'List of Acronyms', requirementLevel: 'RECOMMENDED', subsections: [] },
       ],
       chapters: [
         {
           chapterNumber: 1,
           title: 'Introduction',
+          type: 'INTRODUCTION',
           required: true,
-          requirementLevel: 'REQUIRED',
           sections: [
             {
               sectionNumber: '1.1',
@@ -57,8 +58,8 @@ describe('Phase 2 Academic Templates Frontend Components', () => {
         {
           chapterNumber: 2,
           title: 'Literature Review',
+          type: 'LITERATURE_REVIEW',
           required: true,
-          requirementLevel: 'REQUIRED',
           sections: [
             {
               sectionNumber: '2.1',
@@ -74,6 +75,7 @@ describe('Phase 2 Academic Templates Frontend Components', () => {
           sectionNumber: 'Appendix A',
           heading: 'Questionnaire Sample',
           requirementLevel: 'OPTIONAL',
+          subsections: [],
         },
       ],
       uncertainItems: [
@@ -84,8 +86,7 @@ describe('Phase 2 Academic Templates Frontend Components', () => {
       ],
     },
     version: 1,
-    createdAt: '2026-10-01T12:00:00Z',
-    updatedAt: '2026-10-01T12:00:00Z',
+    uploadedAt: '2026-10-01T12:00:00Z',
   };
 
   it('renders guideline header, institution, and chapter hierarchy correctly', () => {

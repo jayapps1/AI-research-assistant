@@ -40,6 +40,175 @@ class ReferenceCoreServiceTests {
     }
 
     @Test
+    void apaFormatterFormatsTwoStructuredAuthorsAndCanonicalDoi() {
+        ReferenceAuthorRepository authors = mock(ReferenceAuthorRepository.class);
+        ReferenceEntry entry = new ReferenceEntry();
+        entry.setId(UUID.randomUUID());
+        entry.setType(ReferenceType.JOURNAL_ARTICLE);
+        entry.setTitle("Access point placement and wireless coverage quality");
+        entry.setContainerTitle("Wireless Networks");
+        entry.setPublicationYear(2020);
+        entry.setVolume("26");
+        entry.setIssue("4");
+        entry.setPages("101-120");
+        entry.setDoi("doi:10.1000/ABC");
+        entry.setNormalizedDoi("10.1000/abc");
+        entry.setMetadataStatus(ReferenceMetadataStatus.COMPLETE);
+        when(authors.findAllByReferenceIdAndRoleOrderByDisplayOrderAsc(entry.getId(), AuthorRole.AUTHOR))
+                .thenReturn(List.of(author("Palotás", "Árpád", "B.", 1), author("Lackner", "Maximilian", null, 2)));
+
+        var citation = new CitationFormattingService(authors)
+                .format(entry, CitationStyle.APA_7, CitationContext.REFERENCE_LIST, null);
+
+        assertThat(citation.text()).contains("Palotás, Á. B., & Lackner, M. (2020).");
+        assertThat(citation.text()).contains("Wireless Networks, 26(4), 101-120.");
+        assertThat(citation.text()).contains("https://doi.org/10.1000/abc");
+        assertThat(citation.text()).doesNotContain("& and");
+        assertThat(citation.metadataComplete()).isTrue();
+    }
+
+    @Test
+    void apaFormatterDoesNotTreatFilenameAsPublicationTitle() {
+        ReferenceAuthorRepository authors = mock(ReferenceAuthorRepository.class);
+        ReferenceEntry entry = new ReferenceEntry();
+        entry.setId(UUID.randomUUID());
+        entry.setType(ReferenceType.BOOK);
+        entry.setTitle("fire2020.pdf");
+        entry.setPublicationYear(2020);
+        entry.setPublisher("Known Publisher");
+        entry.setMetadataStatus(ReferenceMetadataStatus.PARTIAL);
+        when(authors.findAllByReferenceIdAndRoleOrderByDisplayOrderAsc(entry.getId(), AuthorRole.AUTHOR))
+                .thenReturn(List.of(author("Of Fire", null, null, 1)));
+
+        var citation = new CitationFormattingService(authors)
+                .format(entry, CitationStyle.APA_7, CitationContext.REFERENCE_LIST, null);
+
+        assertThat(citation.text()).contains("[Title unavailable]");
+        assertThat(citation.text()).doesNotContain("fire2020.pdf");
+        assertThat(citation.metadataComplete()).isFalse();
+    }
+
+    @Test
+    void apaFormatterDoesNotTreatInternalCodeAsPublicationTitle() {
+        ReferenceAuthorRepository authors = mock(ReferenceAuthorRepository.class);
+        ReferenceEntry entry = new ReferenceEntry();
+        entry.setId(UUID.randomUUID());
+        entry.setType(ReferenceType.REPORT);
+        entry.setTitle("equipment2009");
+        entry.setPublicationYear(2009);
+        entry.setMetadataStatus(ReferenceMetadataStatus.PARTIAL);
+        when(authors.findAllByReferenceIdAndRoleOrderByDisplayOrderAsc(entry.getId(), AuthorRole.AUTHOR))
+                .thenReturn(List.of(author("Mensah", "Kofi", null, 1)));
+
+        var citation = new CitationFormattingService(authors)
+                .format(entry, CitationStyle.APA_7, CitationContext.REFERENCE_LIST, null);
+
+        assertThat(citation.text()).contains("[Title unavailable]");
+        assertThat(citation.text()).doesNotContain("equipment2009");
+        assertThat(citation.warnings()).contains("Missing title.");
+    }
+
+    @Test
+    void apaFormatterHandlesThreeAuthorsWithoutAmpersandRegression() {
+        ReferenceAuthorRepository authors = mock(ReferenceAuthorRepository.class);
+        ReferenceEntry entry = reference(ReferenceType.JOURNAL_ARTICLE, "Wi-Fi coverage modeling in campus environments", 2021);
+        entry.setContainerTitle("Wireless Engineering Review");
+        when(authors.findAllByReferenceIdAndRoleOrderByDisplayOrderAsc(entry.getId(), AuthorRole.AUTHOR))
+                .thenReturn(List.of(author("Adams", "Jane", null, 1), author("Bello", "Kofi", null, 2), author("Chen", "Li", null, 3)));
+
+        var citation = new CitationFormattingService(authors)
+                .format(entry, CitationStyle.APA_7, CitationContext.REFERENCE_LIST, null);
+
+        assertThat(citation.text()).startsWith("Adams, J., Bello, K., & Chen, L. (2021).");
+        assertThat(citation.text()).doesNotContain("& and");
+    }
+
+    @Test
+    void apaFormatterHandlesCorporateAuthorBookReportWebAndChapter() {
+        ReferenceAuthorRepository authors = mock(ReferenceAuthorRepository.class);
+        ReferenceEntry book = reference(ReferenceType.BOOK, "Wireless network planning", 2019);
+        book.setPublisher("Academic Press");
+        when(authors.findAllByReferenceIdAndRoleOrderByDisplayOrderAsc(book.getId(), AuthorRole.AUTHOR))
+                .thenReturn(List.of(corporate("IEEE", 1)));
+
+        var bookCitation = new CitationFormattingService(authors)
+                .format(book, CitationStyle.APA_7, CitationContext.REFERENCE_LIST, null);
+
+        assertThat(bookCitation.text()).isEqualTo("IEEE (2019). Wireless network planning. Academic Press.");
+
+        ReferenceEntry chapter = reference(ReferenceType.BOOK_CHAPTER, "Access-point placement", 2020);
+        chapter.setContainerTitle("Handbook of wireless design");
+        chapter.setPages("10--22");
+        chapter.setPublisher("Tech Books");
+        when(authors.findAllByReferenceIdAndRoleOrderByDisplayOrderAsc(chapter.getId(), AuthorRole.AUTHOR))
+                .thenReturn(List.of(author("Mensah", "Ama", null, 1)));
+
+        var chapterCitation = new CitationFormattingService(authors)
+                .format(chapter, CitationStyle.APA_7, CitationContext.REFERENCE_LIST, null);
+
+        assertThat(chapterCitation.text()).contains("In Handbook of wireless design (pp. 10-22). Tech Books.");
+
+        ReferenceEntry report = reference(ReferenceType.REPORT, "Campus RF survey report", 2022);
+        report.setInstitution("Technology Transfer Unit");
+        when(authors.findAllByReferenceIdAndRoleOrderByDisplayOrderAsc(report.getId(), AuthorRole.AUTHOR))
+                .thenReturn(List.of(author("Owusu", "Kwame", null, 1)));
+        assertThat(new CitationFormattingService(authors).format(report, CitationStyle.APA_7, CitationContext.REFERENCE_LIST, null).text())
+                .contains("Technology Transfer Unit.");
+
+        ReferenceEntry web = reference(ReferenceType.WEB_PAGE, "Wireless LAN design guidance", 2023);
+        web.setContainerTitle("Networking Knowledge Base");
+        web.setUrl("https://example.edu/wlan");
+        when(authors.findAllByReferenceIdAndRoleOrderByDisplayOrderAsc(web.getId(), AuthorRole.AUTHOR))
+                .thenReturn(List.of(corporate("Cisco", 1)));
+        assertThat(new CitationFormattingService(authors).format(web, CitationStyle.APA_7, CitationContext.REFERENCE_LIST, null).text())
+                .contains("Networking Knowledge Base. https://example.edu/wlan");
+    }
+
+    @Test
+    void apaFormatterHandlesConferenceThesisStandardAndNoDoi() {
+        ReferenceAuthorRepository authors = mock(ReferenceAuthorRepository.class);
+        CitationFormattingService formatter = new CitationFormattingService(authors);
+
+        ReferenceEntry conference = reference(ReferenceType.CONFERENCE_PAPER, "Wireless signal planning for dense classrooms", 2024);
+        conference.setConferenceName("International Conference on Campus Networks");
+        when(authors.findAllByReferenceIdAndRoleOrderByDisplayOrderAsc(conference.getId(), AuthorRole.AUTHOR))
+                .thenReturn(List.of(author("Adeyemi", "Tola", null, 1)));
+        assertThat(formatter.format(conference, CitationStyle.APA_7, CitationContext.REFERENCE_LIST, null).text())
+                .isEqualTo("Adeyemi, T. (2024). Wireless signal planning for dense classrooms. International Conference on Campus Networks.");
+
+        ReferenceEntry thesis = reference(ReferenceType.THESIS, "Access point optimization in lecture halls", 2021);
+        thesis.setInstitution("Technical University");
+        when(authors.findAllByReferenceIdAndRoleOrderByDisplayOrderAsc(thesis.getId(), AuthorRole.AUTHOR))
+                .thenReturn(List.of(author("Ndlovu", "Sipho", null, 1)));
+        assertThat(formatter.format(thesis, CitationStyle.APA_7, CitationContext.REFERENCE_LIST, null).text())
+                .doesNotContain("https://doi.org/")
+                .contains("Technical University.");
+
+        ReferenceEntry standard = reference(ReferenceType.STANDARD, "Wireless LAN medium access control specifications", 2020);
+        standard.setPublisher("IEEE");
+        when(authors.findAllByReferenceIdAndRoleOrderByDisplayOrderAsc(standard.getId(), AuthorRole.AUTHOR))
+                .thenReturn(List.of(corporate("IEEE", 1)));
+        assertThat(formatter.format(standard, CitationStyle.APA_7, CitationContext.REFERENCE_LIST, null).text())
+                .isEqualTo("IEEE (2020). Wireless LAN medium access control specifications. IEEE.");
+    }
+
+    @Test
+    void apaFormatterFlagsMalformedTitleLikeAuthorButDoesNotPrintSourceDetailsPending() {
+        ReferenceAuthorRepository authors = mock(ReferenceAuthorRepository.class);
+        ReferenceEntry entry = reference(ReferenceType.JOURNAL_ARTICLE, "Source details pending", 2020);
+        when(authors.findAllByReferenceIdAndRoleOrderByDisplayOrderAsc(entry.getId(), AuthorRole.AUTHOR))
+                .thenReturn(List.of(author("and", "Layout Optimization of Wireless Access Point Placement using Greedy", null, 1)));
+
+        var citation = new CitationFormattingService(authors)
+                .format(entry, CitationStyle.APA_7, CitationContext.REFERENCE_LIST, null);
+
+        assertThat(citation.text()).contains("[Title unavailable]");
+        assertThat(citation.text()).doesNotContain("Source details pending");
+        assertThat(citation.text()).doesNotContain("[Reference metadata incomplete");
+        assertThat(citation.warnings()).contains("Missing or invalid author.", "Missing title.");
+    }
+
+    @Test
     void risImportAndExportPreserveMajorMetadata() {
         ReferenceInteroperabilityService service = new ReferenceInteroperabilityService(new ReferenceNormalizationService());
         String ris = """
@@ -91,5 +260,36 @@ class ReferenceCoreServiceTests {
         assertThatThrownBy(() -> service.parse(ReferenceImportFormat.ENDNOTE_XML, xxe))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Invalid or unsafe");
+    }
+
+    private ReferenceAuthor author(String family, String given, String middle, int order) {
+        ReferenceAuthor author = new ReferenceAuthor();
+        author.setFamilyName(family);
+        author.setGivenName(given);
+        author.setMiddleName(middle);
+        author.setDisplayOrder(order);
+        author.setSequence(order);
+        author.setRole(AuthorRole.AUTHOR);
+        return author;
+    }
+
+    private ReferenceAuthor corporate(String name, int order) {
+        ReferenceAuthor author = new ReferenceAuthor();
+        author.setLiteralName(name);
+        author.setCorporateAuthor(true);
+        author.setDisplayOrder(order);
+        author.setSequence(order);
+        author.setRole(AuthorRole.AUTHOR);
+        return author;
+    }
+
+    private ReferenceEntry reference(ReferenceType type, String title, Integer year) {
+        ReferenceEntry entry = new ReferenceEntry();
+        entry.setId(UUID.randomUUID());
+        entry.setType(type);
+        entry.setTitle(title);
+        entry.setPublicationYear(year);
+        entry.setMetadataStatus(ReferenceMetadataStatus.COMPLETE);
+        return entry;
     }
 }

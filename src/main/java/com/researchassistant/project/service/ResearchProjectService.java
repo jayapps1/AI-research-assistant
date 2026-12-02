@@ -2,6 +2,7 @@ package com.researchassistant.project.service;
 
 import com.researchassistant.analysis.entity.ResearchReportTemplate;
 import com.researchassistant.analysis.entity.ResearchReportType;
+import com.researchassistant.analysis.entity.TemplateSource;
 import com.researchassistant.cache.CacheInvalidationService;
 import com.researchassistant.common.exception.DuplicateResourceException;
 import com.researchassistant.common.exception.ResourceNotFoundException;
@@ -137,11 +138,20 @@ public class ResearchProjectService {
         project.setStudyArea(normalizeOptionalText(request.studyArea()));
         project.setResearchType(normalizeOptionalText(request.researchType()));
         project.setKeywords(normalizeOptionalText(request.keywords()));
-        ResearchReportTemplate template = resolveTemplate(
-                request.reportTemplateId(),
-                workspaceType,
-                defaultReportType(workspaceType)
-        );
+        TemplateSource templateSource = request.activeTemplateSource() != null
+                ? request.activeTemplateSource()
+                : TemplateSource.SKILITE_DEFAULT;
+        project.setActiveTemplateSource(templateSource);
+        project.setActiveGuideline(null);
+        project.setActiveTemplateVersion(1);
+        ResearchReportTemplate template = null;
+        if (templateSource == TemplateSource.SKILITE_DEFAULT) {
+            template = resolveTemplate(
+                    request.reportTemplateId(),
+                    workspaceType,
+                    defaultReportType(workspaceType)
+            );
+        }
         project.setReportTemplate(template);
         if (request.citationStyle() != null) {
             project.setCitationStyle(request.citationStyle());
@@ -165,7 +175,7 @@ public class ResearchProjectService {
         if (request.includeUrl() != null) {
             project.setIncludeUrl(request.includeUrl());
         }
-        project.setStatus(ResearchProjectStatus.DRAFT);
+        project.setStatus(ResearchProjectStatus.ACTIVE);
         project.setCreatedBy(currentUser);
         project.setNextDocumentNumber(1L);
 
@@ -369,6 +379,9 @@ public class ResearchProjectService {
                     defaultReportType(project.getWorkspaceType())
             );
             project.setReportTemplate(template);
+            project.setActiveTemplateSource(TemplateSource.SKILITE_DEFAULT);
+            project.setActiveGuideline(null);
+            project.setActiveTemplateVersion(1);
             if (!project.isCitationStyleLocked() && template != null && template.getDefaultCitationStyle() != null) {
                 project.setCitationStyle(template.getDefaultCitationStyle());
                 project.setCitationStyleLocked(template.isCitationStyleLocked());
@@ -857,8 +870,16 @@ public class ResearchProjectService {
                 project.getStudyArea(),
                 project.getResearchType(),
                 project.getKeywords(),
-                project.getReportTemplate() == null ? null : project.getReportTemplate().getId(),
-                project.getReportTemplate() == null ? null : project.getReportTemplate().getName(),
+                project.getActiveTemplateSource() == TemplateSource.SKILITE_DEFAULT && project.getReportTemplate() != null
+                        ? project.getReportTemplate().getId() : null,
+                project.getActiveTemplateSource() == TemplateSource.UPLOADED_INSTITUTION && project.getActiveGuideline() != null
+                        ? project.getActiveGuideline().getOriginalFileName()
+                        : project.getActiveTemplateSource() == TemplateSource.CUSTOM_BLANK
+                                ? "Blank Report"
+                                : (project.getReportTemplate() == null ? null : project.getReportTemplate().getName()),
+                project.getActiveTemplateSource() == null ? TemplateSource.SKILITE_DEFAULT : project.getActiveTemplateSource(),
+                project.getActiveGuideline() == null ? null : project.getActiveGuideline().getId(),
+                Math.max(1, project.getActiveTemplateVersion()),
                 project.getCitationStyle() == null ? com.researchassistant.analysis.entity.CitationStyle.APA_7 : project.getCitationStyle(),
                 project.isCitationStyleLocked(),
                 project.getCitationPresentation() == null ? com.researchassistant.analysis.entity.CitationPresentation.PARENTHETICAL : project.getCitationPresentation(),

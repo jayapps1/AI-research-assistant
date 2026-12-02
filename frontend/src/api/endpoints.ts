@@ -45,6 +45,7 @@ import type {
   SectionCapabilitiesResponse,
   SubmitConversationResponse,
   TableOfContentsResponse,
+  TemplateSource,
   UpdateReportSettingsRequest,
   UpdateTitlePageDetailsRequest,
   DeterministicRepairResponse,
@@ -129,6 +130,7 @@ export const projectApi = {
     researchType?: string;
     keywords?: string;
     reportTemplateId?: string;
+    activeTemplateSource?: TemplateSource;
     citationStyle?: string;
     citationStyleLocked?: boolean;
   }) =>

@@ -199,7 +199,13 @@ public class ProjectReferenceRegistryService {
     }
 
     private String canonicalAuthorName(ReferenceAuthor author) {
-        return canonicalAuthorName(author.getLiteralName());
+        if (author.isCorporateAuthor() && author.getLiteralName() != null) {
+            return canonicalAuthorName(author.getLiteralName());
+        }
+        String value = ((author.getGivenName() == null ? "" : author.getGivenName() + " ")
+                + (author.getMiddleName() == null ? "" : author.getMiddleName() + " ")
+                + (author.getFamilyName() == null ? "" : author.getFamilyName())).trim();
+        return canonicalAuthorName(value);
     }
 
     private String canonicalAuthorName(String value) {
@@ -221,20 +227,32 @@ public class ProjectReferenceRegistryService {
     }
 
     private void applyAuthorName(ReferenceAuthor author, String name, int order) {
-        author.setLiteralName(name);
         author.setDisplayOrder(order);
+        author.setSequence(order);
 
         String familyName = null;
         String givenName = null;
-        if (name.contains(",")) {
-            String[] parts = name.split(",", 2);
+        String cleanName = cleanAuthorToken(name);
+        boolean corporate = isCorporateAuthor(cleanName);
+        author.setCorporateAuthor(corporate);
+        author.setSuffix(null);
+        author.setMiddleName(null);
+        author.setLiteralName(corporate ? cleanName : null);
+        if (corporate) {
+            author.setFamilyName(null);
+            author.setGivenName(null);
+            return;
+        }
+
+        if (cleanName.contains(",")) {
+            String[] parts = cleanName.split(",", 2);
             familyName = parts[0].trim();
-            givenName = parts[1].trim();
+            givenName = parts[1].trim().replaceAll("(?i)^and\\s+", "");
         } else {
-            String[] parts = name.trim().split("\\s+");
+            String[] parts = cleanName.trim().split("\\s+");
             if (parts.length > 1) {
                 familyName = parts[parts.length - 1];
-                givenName = name.substring(0, name.lastIndexOf(familyName)).trim();
+                givenName = cleanName.substring(0, cleanName.lastIndexOf(familyName)).trim();
             } else if (parts.length == 1) {
                 familyName = parts[0];
             }
@@ -244,12 +262,78 @@ public class ProjectReferenceRegistryService {
     }
 
     private java.util.List<String> splitAuthors(String authors) {
-        String normalized = authors.replace(" and ", ";").replace("&", ";");
-        String[] parts = normalized.contains(";") ? normalized.split(";") : normalized.split(",");
+        if (authors == null || authors.isBlank()) {
+            return List.of();
+        }
+        String normalized = authors
+                .replaceAll("(?i)\\s*&\\s*and\\s*", ";")
+                .replaceAll("(?i)\\s+and\\s+", ";")
+                .replace("&", ";");
+        String[] parts = normalized.contains(";") ? normalized.split(";") : splitCommaSeparatedAuthors(normalized);
         return Arrays.stream(parts)
-                .map(String::trim)
+                .map(this::cleanAuthorToken)
                 .filter(part -> !part.isBlank())
+                .filter(part -> !part.equalsIgnoreCase("and"))
+                .filter(part -> !part.equals("&"))
+                .filter(part -> !looksLikeMetadataOrTitle(part))
                 .toList();
+    }
+
+    private String[] splitCommaSeparatedAuthors(String value) {
+        String[] parts = value.split(",");
+        if (parts.length > 2 && parts.length % 2 == 0) {
+            boolean likelyFamilyGivenPairs = true;
+            for (int i = 1; i < parts.length; i += 2) {
+                String token = parts[i].trim();
+                if (token.length() > 25 || token.split("\\s+").length > 3) {
+                    likelyFamilyGivenPairs = false;
+                    break;
+                }
+            }
+            if (likelyFamilyGivenPairs) {
+                List<String> paired = new java.util.ArrayList<>();
+                for (int i = 0; i < parts.length; i += 2) {
+                    paired.add(parts[i].trim() + ", " + parts[i + 1].trim());
+                }
+                return paired.toArray(String[]::new);
+            }
+        }
+        return parts;
+    }
+
+    private String cleanAuthorToken(String value) {
+        if (value == null) return "";
+        return value.replaceAll("[0-9*^†‡]+", "")
+                .replaceAll("(?i)^and\\s+", "")
+                .replaceAll("(?i)\\s+and$", "")
+                .replaceAll("\\s+", " ")
+                .trim();
+    }
+
+    private boolean looksLikeMetadataOrTitle(String value) {
+        if (value == null || value.isBlank()) return true;
+        String lower = value.toLowerCase(Locale.ROOT);
+        if (lower.contains("doi") || lower.contains("issn") || lower.contains("isbn")) return true;
+        if (lower.matches(".*\\b(abstract|keywords|copyright|journal|volume|issue|pages?)\\b.*")) return true;
+        String[] words = lower.split("\\s+");
+        return words.length > 6 && (lower.contains(" of ") || lower.contains(" in ") || lower.contains(" using ") || lower.contains(" for "));
+    }
+
+    private boolean isCorporateAuthor(String value) {
+        if (value == null || value.isBlank()) return false;
+        String lower = value.toLowerCase(Locale.ROOT);
+        return lower.contains("university")
+                || lower.contains("institute")
+                || lower.contains("organization")
+                || lower.contains("organisation")
+                || lower.contains("association")
+                || lower.contains("committee")
+                || lower.contains("department")
+                || lower.contains("ministry")
+                || lower.contains("agency")
+                || lower.equals("world health organization")
+                || lower.equals("ieee")
+                || lower.equals("iso");
     }
 
     private ReferenceType resolveType(String sourceType) {

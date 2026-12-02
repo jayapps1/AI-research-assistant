@@ -255,15 +255,15 @@ public class ReferenceInteroperabilityService {
     }
 
     private AuthorRequest parseAuthor(String value) {
-        if (value == null || value.isBlank()) return new AuthorRequest(null, null, null, null, AuthorRole.AUTHOR);
+        if (value == null || value.isBlank()) return new AuthorRequest(null, null, null, null, null, false, null, AuthorRole.AUTHOR);
         String v = stripOuter(value.trim());
         if (v.contains(",")) {
             String[] p = v.split(",", 2);
-            return new AuthorRequest(p[0].trim(), p[1].trim(), null, null, AuthorRole.AUTHOR);
+            return new AuthorRequest(p[0].trim(), p[1].trim(), null, null, null, false, null, AuthorRole.AUTHOR);
         }
         String[] p = v.split("\\s+");
-        if (p.length == 1) return new AuthorRequest(null, null, v, null, AuthorRole.ORGANIZATION);
-        return new AuthorRequest(p[p.length - 1], String.join(" ", Arrays.copyOf(p, p.length - 1)), null, null, AuthorRole.AUTHOR);
+        if (p.length == 1) return new AuthorRequest(null, null, null, null, v, true, null, AuthorRole.ORGANIZATION);
+        return new AuthorRequest(p[p.length - 1], String.join(" ", Arrays.copyOf(p, p.length - 1)), null, null, null, false, null, AuthorRole.AUTHOR);
     }
 
     private Integer parseYear(String value) {

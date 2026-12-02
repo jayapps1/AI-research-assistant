@@ -285,6 +285,20 @@ public class GlobalExceptionHandler {
         );
     }
 
+    @ExceptionHandler(com.researchassistant.template.exception.TemplateFormattingValidationException.class)
+    public ResponseEntity<ApiErrorResponse> handleTemplateFormattingValidation(
+            com.researchassistant.template.exception.TemplateFormattingValidationException exception,
+            HttpServletRequest request
+    ) {
+        return buildResponse(
+                HttpStatus.BAD_REQUEST,
+                com.researchassistant.template.exception.TemplateFormattingValidationException.CODE,
+                exception.getMessage(),
+                request.getRequestURI(),
+                exception.getFieldErrors()
+        );
+    }
+
     @ExceptionHandler(com.researchassistant.analysis.exception.InsufficientProjectEvidenceException.class)
     public ResponseEntity<ApiErrorResponse> handleInsufficientProjectEvidence(
             com.researchassistant.analysis.exception.InsufficientProjectEvidenceException exception,

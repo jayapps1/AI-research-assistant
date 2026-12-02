@@ -1,5 +1,7 @@
 package com.researchassistant.project.entity;
 
+import com.researchassistant.analysis.entity.AcademicDocumentGuideline;
+import com.researchassistant.analysis.entity.TemplateSource;
 import com.researchassistant.identity.entity.User;
 import com.researchassistant.workspace.entity.Workspace;
 
@@ -119,6 +121,17 @@ public class ResearchProject {
     private com.researchassistant.analysis.entity.ResearchReportTemplate reportTemplate;
 
     @Enumerated(EnumType.STRING)
+    @Column(name = "active_template_source", nullable = false, length = 40)
+    private TemplateSource activeTemplateSource = TemplateSource.SKILITE_DEFAULT;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "active_guideline_id")
+    private AcademicDocumentGuideline activeGuideline;
+
+    @Column(name = "active_template_version", nullable = false)
+    private int activeTemplateVersion = 1;
+
+    @Enumerated(EnumType.STRING)
     @Column(name = "citation_style", length = 60)
     private com.researchassistant.analysis.entity.CitationStyle citationStyle = com.researchassistant.analysis.entity.CitationStyle.APA_7;
 
@@ -180,6 +193,12 @@ public class ResearchProject {
         }
         if (workspaceType == null) {
             workspaceType = AcademicWorkspaceType.ACADEMIC_RESEARCH;
+        }
+        if (activeTemplateSource == null) {
+            activeTemplateSource = TemplateSource.SKILITE_DEFAULT;
+        }
+        if (activeTemplateVersion < 1) {
+            activeTemplateVersion = 1;
         }
         if (citationPresentation == null) {
             citationPresentation = com.researchassistant.analysis.entity.CitationPresentation.PARENTHETICAL;

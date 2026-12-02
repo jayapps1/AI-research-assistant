@@ -536,11 +536,20 @@ public class AnalysisWorkflowService {
         report.setProject(project);
         report.setTitle(required(request.title(), "Report title is required."));
         report.setType(request.type() == null ? defaultReportType(project) : request.type());
-        ResearchReportTemplate template = request.templateId() != null
-                ? loadTemplate(request.templateId(), report.getType(), workspaceType(project))
-                : project.getReportTemplate() != null
-                        ? project.getReportTemplate()
-                        : loadTemplate(null, report.getType(), workspaceType(project));
+        TemplateSource activeSource = request.templateId() != null
+                ? TemplateSource.SKILITE_DEFAULT
+                : (project.getActiveTemplateSource() != null ? project.getActiveTemplateSource() : TemplateSource.SKILITE_DEFAULT);
+        report.setActiveTemplateSource(activeSource);
+        report.setActiveGuideline(activeSource == TemplateSource.UPLOADED_INSTITUTION ? project.getActiveGuideline() : null);
+        report.setActiveTemplateVersion(Math.max(1, project.getActiveTemplateVersion()));
+        ResearchReportTemplate template = null;
+        if (activeSource == TemplateSource.SKILITE_DEFAULT) {
+            template = request.templateId() != null
+                    ? loadTemplate(request.templateId(), report.getType(), workspaceType(project))
+                    : project.getReportTemplate() != null
+                            ? project.getReportTemplate()
+                            : loadTemplate(null, report.getType(), workspaceType(project));
+        }
         report.setTemplate(template);
         report.setInstitutionName(optional(request.institutionName()));
         report.setDepartmentName(optional(request.departmentName()));
@@ -569,7 +578,8 @@ public class AnalysisWorkflowService {
         ResearchProject project = authorizationService.requireProjectEditor(projectId, user).project();
         ResearchReport report = reportRepository.findFirstByProjectIdOrderByUpdatedAtDesc(projectId)
                 .orElseGet(() -> createInitializedReport(project, user));
-        if (report.getTemplate() == null) {
+        TemplateSource activeSource = syncActiveTemplateAuthority(report);
+        if (activeSource == TemplateSource.SKILITE_DEFAULT && report.getTemplate() == null) {
             ResearchReportTemplate template = project.getReportTemplate() != null
                     ? project.getReportTemplate()
                     : loadTemplate(null, report.getType(), workspaceType(project));
@@ -612,6 +622,9 @@ public class AnalysisWorkflowService {
         if (request.templateId() != null) {
             ResearchReportTemplate template = loadTemplate(request.templateId(), report.getType(), workspaceType(report.getProject()));
             report.setTemplate(template);
+            report.setActiveTemplateSource(TemplateSource.SKILITE_DEFAULT);
+            report.setActiveGuideline(null);
+            report.setActiveTemplateVersion(1);
             if (template.getDefaultCitationStyle() != null && !template.isCitationStyleLocked()) {
                 report.setCitationStyle(template.getDefaultCitationStyle());
             }
@@ -630,7 +643,7 @@ public class AnalysisWorkflowService {
         }
         report.setRevisionNumber(report.getRevisionNumber() + 1);
         if (refreshReferences) {
-            refreshReportReferencesInternal(report, user);
+            refreshExistingReferencesSectionOnly(report, user);
         }
         cacheInvalidationService.evictProjectMetadata(report.getProject().getId());
         return ReportResponse.from(report);
@@ -639,15 +652,33 @@ public class AnalysisWorkflowService {
     @Transactional
     public ReportResponse applyTemplateFormatting(UUID reportId, User user) {
         ResearchReport report = loadReportForEdit(reportId, user);
-        if (report.getTemplate() == null) {
-            report.setTemplate(loadTemplate(null, report.getType(), workspaceType(report.getProject())));
+        TemplateSource activeSource = syncActiveTemplateAuthority(report);
+        if (activeSource == TemplateSource.UPLOADED_INSTITUTION) {
+            AcademicDocumentGuideline guideline = resolveActiveGuideline(report);
+            if (guideline != null
+                    && guideline.getCitationStyle() != null
+                    && !guideline.getCitationStyle().isBlank()
+                    && !"NOT_SPECIFIED".equalsIgnoreCase(guideline.getCitationStyle())) {
+                try {
+                    report.setCitationStyle(CitationStyle.valueOf(guideline.getCitationStyle().trim().toUpperCase(Locale.ROOT)));
+                } catch (IllegalArgumentException ignored) {
+                    // Keep existing citation style if guideline specifies a non-enum label
+                }
+            }
+        } else if (activeSource == TemplateSource.SKILITE_DEFAULT) {
+            if (report.getTemplate() == null) {
+                report.setTemplate(report.getProject().getReportTemplate() != null
+                        ? report.getProject().getReportTemplate()
+                        : loadTemplate(null, report.getType(), workspaceType(report.getProject())));
+            }
+            if (report.getTemplate() != null && report.getTemplate().getDefaultCitationStyle() != null) {
+                report.setCitationStyle(report.getTemplate().getDefaultCitationStyle());
+            }
         }
-        if (report.getTemplate() != null && report.getTemplate().getDefaultCitationStyle() != null) {
-            report.setCitationStyle(report.getTemplate().getDefaultCitationStyle());
-        }
-        ensureReportStructure(report, user);
-        refreshReportReferencesInternal(report, user);
+        // Apply Template Formatting MUST NOT mutate report hierarchy (no default chapters, sections, or References injection).
+        refreshExistingReferencesSectionOnly(report, user);
         report.setRevisionNumber(report.getRevisionNumber() + 1);
+        cacheInvalidationService.evictProjectMetadata(report.getProject().getId());
         return ReportResponse.from(report);
     }
 
@@ -660,25 +691,115 @@ public class AnalysisWorkflowService {
     }
 
     private ResearchReport createInitializedReport(ResearchProject project, User user) {
-        ResearchReportTemplate template = project.getReportTemplate() != null
-                ? project.getReportTemplate()
-                : loadTemplate(null, defaultReportType(project), workspaceType(project));
+        TemplateSource activeSource = project.getActiveTemplateSource() != null
+                ? project.getActiveTemplateSource()
+                : (project.getActiveGuideline() != null ? TemplateSource.UPLOADED_INSTITUTION : TemplateSource.SKILITE_DEFAULT);
+        ResearchReportTemplate template = null;
+        if (activeSource == TemplateSource.SKILITE_DEFAULT) {
+            template = project.getReportTemplate() != null
+                    ? project.getReportTemplate()
+                    : loadTemplate(null, defaultReportType(project), workspaceType(project));
+        }
         ResearchReport report = new ResearchReport();
         report.setProject(project);
         report.setTemplate(template);
+        report.setActiveTemplateSource(activeSource);
+        report.setActiveGuideline(activeSource == TemplateSource.UPLOADED_INSTITUTION ? project.getActiveGuideline() : null);
+        report.setActiveTemplateVersion(Math.max(1, project.getActiveTemplateVersion()));
         report.setTitle(defaultReportTitle(project));
         report.setType(template == null ? defaultReportType(project) : template.getType());
         report.setCitationStyle(project.getCitationStyle() != null
                 ? project.getCitationStyle()
                 : template != null && template.getDefaultCitationStyle() != null ? template.getDefaultCitationStyle() : CitationStyle.APA_7);
-        report.setInstitutionName(template == null ? null : template.getInstitution());
-        report.setDepartmentName(template == null ? null : template.getDepartment());
+        report.setInstitutionName(template != null ? template.getInstitution() : project.getInstitution());
+        report.setDepartmentName(template != null ? template.getDepartment() : project.getDepartment());
         report.setOrigin(ContentOrigin.USER);
         report.setCreatedBy(user);
         return reportRepository.save(report);
     }
 
+    private TemplateSource resolveActiveTemplateSource(ResearchReport report) {
+        if (report == null) return TemplateSource.SKILITE_DEFAULT;
+        if (report.getActiveTemplateSource() != null && report.getActiveTemplateSource() != TemplateSource.SKILITE_DEFAULT) {
+            return report.getActiveTemplateSource();
+        }
+        ResearchProject project = report.getProject();
+        if (project != null && project.getActiveTemplateSource() != null && project.getActiveTemplateSource() != TemplateSource.SKILITE_DEFAULT) {
+            return project.getActiveTemplateSource();
+        }
+        if (report.getActiveGuideline() != null || (project != null && project.getActiveGuideline() != null)) {
+            return TemplateSource.UPLOADED_INSTITUTION;
+        }
+        return report.getActiveTemplateSource() != null ? report.getActiveTemplateSource() : TemplateSource.SKILITE_DEFAULT;
+    }
+
+    private AcademicDocumentGuideline resolveActiveGuideline(ResearchReport report) {
+        if (report == null) return null;
+        if (report.getActiveGuideline() != null) return report.getActiveGuideline();
+        return report.getProject() != null ? report.getProject().getActiveGuideline() : null;
+    }
+
+    private TemplateSource syncActiveTemplateAuthority(ResearchReport report) {
+        TemplateSource source = resolveActiveTemplateSource(report);
+        boolean changed = false;
+        if (report.getActiveTemplateSource() != source) {
+            report.setActiveTemplateSource(source);
+            changed = true;
+        }
+        if (source == TemplateSource.UPLOADED_INSTITUTION) {
+            AcademicDocumentGuideline guideline = resolveActiveGuideline(report);
+            if (guideline != null && report.getActiveGuideline() == null) {
+                report.setActiveGuideline(guideline);
+                changed = true;
+            }
+            if (report.getTemplate() != null) {
+                report.setTemplate(null);
+                changed = true;
+            }
+        } else if (source == TemplateSource.CUSTOM_BLANK) {
+            if (report.getTemplate() != null) {
+                report.setTemplate(null);
+                changed = true;
+            }
+            if (report.getActiveGuideline() != null) {
+                report.setActiveGuideline(null);
+                changed = true;
+            }
+        }
+        if (changed) {
+            reportRepository.save(report);
+        }
+        return source;
+    }
+
     private void ensureReportStructure(ResearchReport report, User user) {
+        TemplateSource activeSource = syncActiveTemplateAuthority(report);
+
+        // CUSTOM_BLANK: never inject Skilite default chapters, sections, or default References.
+        if (activeSource == TemplateSource.CUSTOM_BLANK) {
+            recalculateSectionNumbers(report);
+            for (ResearchReportSection section : sectionRepository.findAllByChapterReportId(report.getId())) {
+                ensureRichSection(section);
+            }
+            return;
+        }
+
+        // UPLOADED_INSTITUTION: uploaded template is sole authority; NEVER recreate Skilite default structure.
+        if (activeSource == TemplateSource.UPLOADED_INSTITUTION) {
+            cleanLiteratureReviewAndExtractMatrix(report, user);
+            ensureReferencesSection(report, user);
+            recalculateSectionNumbers(report);
+            for (ResearchReportSection section : sectionRepository.findAllByChapterReportId(report.getId())) {
+                ensureRichSection(section);
+            }
+            return;
+        }
+
+        // SKILITE_DEFAULT: lock before initial population so concurrent GET /structure + GET /chapters do not race.
+        List<ResearchReportChapter> existingChapters = chapterRepository.findAllByReportIdOrderByDisplayOrderAsc(report.getId());
+        if (existingChapters.isEmpty()) {
+            reportRepository.findByIdForUpdate(report.getId());
+        }
         boolean assembled = false;
         if (report.getTemplate() != null && report.getTemplate().getConfigurationJson() != null && !report.getTemplate().getConfigurationJson().isBlank()) {
             try {
@@ -1871,10 +1992,15 @@ public class AnalysisWorkflowService {
             ));
         }
 
+        TemplateSource activeSource = resolveActiveTemplateSource(report);
+        AcademicDocumentGuideline activeGuideline = resolveActiveGuideline(report);
         return new ReportStructureResponse(
                 report.getId(), report.getProject().getId(), report.getTitle(), report.getType(),
                 report.getCitationStyle(), report.isIncludeUncitedReferences(),
                 report.getLiteratureMatrixInclusion(),
+                activeSource,
+                activeGuideline == null ? null : activeGuideline.getId(),
+                Math.max(1, report.getActiveTemplateVersion()),
                 chapterResponses
         );
     }
@@ -2801,30 +2927,124 @@ public class AnalysisWorkflowService {
         }
     }
 
-    private void ensureReferencesSection(ResearchReport report, User user) {
+    private boolean isReferencesChapter(ResearchReportChapter ch) {
+        if (ch == null) return false;
+        if (ch.getType() == ReportChapterType.REFERENCES) return true;
+        String title = ch.getTitle() == null ? "" : ch.getTitle().trim().toLowerCase(Locale.ROOT);
+        return title.equals("references") || title.equals("bibliography")
+                || title.equals("reference list") || title.equals("works cited");
+    }
+
+    private ResearchReportChapter resolveOrCreateCanonicalReferencesChapter(ResearchReport report, boolean allowCreate) {
         List<ResearchReportChapter> chapters = chapterRepository.findAllByReportIdOrderByDisplayOrderAsc(report.getId());
-        ResearchReportChapter refChapter = chapters.stream()
-                .filter(ch -> ch.getType() == ReportChapterType.REFERENCES)
-                .findFirst()
-                .orElseGet(() -> {
-                    ResearchReportChapter ch = new ResearchReportChapter();
-                    ch.setReport(report);
-                    ch.setType(ReportChapterType.REFERENCES);
-                    ch.setTitle("References");
-                    ch.setRequired(true);
-                    ch.setSystemDefined(true);
-                    ch.setDisplayOrder(chOrderValue(chapters));
-                    return chapterRepository.save(ch);
-                });
+        List<ResearchReportChapter> refChapters = chapters.stream().filter(this::isReferencesChapter).toList();
+
+        if (refChapters.size() == 1) {
+            ResearchReportChapter canonical = refChapters.get(0);
+            if (canonical.getType() != ReportChapterType.REFERENCES || canonical.getChapterNumber() != null) {
+                canonical.setType(ReportChapterType.REFERENCES);
+                canonical.setChapterNumber(null);
+                chapterRepository.save(canonical);
+            }
+            return canonical;
+        }
+
+        if (refChapters.isEmpty() && !allowCreate) {
+            return null;
+        }
+
+        // Acquire row lock to prevent concurrent duplicate References chapter creation
+        reportRepository.findByIdForUpdate(report.getId());
+        chapters = chapterRepository.findAllByReportIdOrderByDisplayOrderAsc(report.getId());
+        refChapters = chapters.stream().filter(this::isReferencesChapter).toList();
+
+        if (refChapters.size() > 1) {
+            ResearchReportChapter canonical = selectCanonicalReferencesChapter(refChapters);
+            for (ResearchReportChapter duplicate : refChapters) {
+                if (!duplicate.getId().equals(canonical.getId())) {
+                    List<ResearchReportSection> dupSections = sectionRepository.findAllByChapterIdOrderByDisplayOrderAsc(duplicate.getId());
+                    for (ResearchReportSection dupSec : dupSections) {
+                        sectionRepository.delete(dupSec);
+                    }
+                    chapterRepository.delete(duplicate);
+                }
+            }
+            sectionRepository.flush();
+            chapterRepository.flush();
+            if (canonical.getType() != ReportChapterType.REFERENCES || canonical.getChapterNumber() != null) {
+                canonical.setType(ReportChapterType.REFERENCES);
+                canonical.setChapterNumber(null);
+                chapterRepository.save(canonical);
+            }
+            return canonical;
+        }
+
+        if (refChapters.size() == 1) {
+            ResearchReportChapter canonical = refChapters.get(0);
+            if (canonical.getType() != ReportChapterType.REFERENCES || canonical.getChapterNumber() != null) {
+                canonical.setType(ReportChapterType.REFERENCES);
+                canonical.setChapterNumber(null);
+                chapterRepository.save(canonical);
+            }
+            return canonical;
+        }
+
+        if (!allowCreate) {
+            return null;
+        }
+
+        int maxOrder = chOrderValue(chapters);
+        int insertOrder = chapters.stream()
+                .filter(c -> c.getType() == ReportChapterType.APPENDICES)
+                .mapToInt(ResearchReportChapter::getDisplayOrder)
+                .min()
+                .orElse(maxOrder);
+        if (insertOrder < maxOrder) {
+            shiftChaptersAtOrAfter(report, insertOrder);
+        }
+
+        ResearchReportChapter created = new ResearchReportChapter();
+        created.setReport(report);
+        created.setType(ReportChapterType.REFERENCES);
+        created.setTitle("References");
+        created.setChapterNumber(null);
+        created.setRequired(true);
+        created.setSystemDefined(true);
+        created.setDisplayOrder(insertOrder);
+        ResearchReportChapter saved = chapterRepository.save(created);
+        chapterRepository.flush();
+        return saved;
+    }
+
+    private ResearchReportChapter selectCanonicalReferencesChapter(List<ResearchReportChapter> refChapters) {
+        return refChapters.stream()
+                .max(Comparator
+                        .comparingInt((ResearchReportChapter ch) -> {
+                            List<ResearchReportSection> secs = sectionRepository.findAllByChapterIdOrderByDisplayOrderAsc(ch.getId());
+                            boolean hasText = secs.stream().anyMatch(s -> s.getContent() != null && !s.getContent().isBlank());
+                            return hasText ? 2 : (secs.isEmpty() ? 0 : 1);
+                        })
+                        .thenComparing(Comparator.comparingInt(ResearchReportChapter::getDisplayOrder).reversed()))
+                .orElse(refChapters.get(0));
+    }
+
+    private void ensureReferencesSection(ResearchReport report, User user) {
+        ResearchReportChapter refChapter = resolveOrCreateCanonicalReferencesChapter(report, true);
+        if (refChapter == null) {
+            return;
+        }
 
         List<ResearchReportSection> sections = sectionRepository.findAllByChapterIdOrderByDisplayOrderAsc(refChapter.getId());
         ResearchReportSection refSection = sections.stream()
-                .filter(s -> s.getType() == ReportSectionType.REFERENCES)
+                .filter(s -> s.getType() == ReportSectionType.REFERENCES
+                        || s.resolveSemanticPurpose() == SectionSemanticPurpose.REFERENCES)
                 .findFirst()
                 .orElseGet(() -> {
                     ResearchReportSection s = new ResearchReportSection();
                     s.setChapter(refChapter);
                     s.setType(ReportSectionType.REFERENCES);
+                    s.setSemanticPurpose(SectionSemanticPurpose.REFERENCES);
+                    s.setGenerationPolicy(SectionGenerationPolicy.DETERMINISTIC);
                     s.setHeading("References");
                     s.setRequired(true);
                     s.setSystemDefined(true);
@@ -2837,6 +3057,8 @@ public class AnalysisWorkflowService {
 
         if (refSection.getType() != ReportSectionType.REFERENCES) {
             refSection.setType(ReportSectionType.REFERENCES);
+            refSection.setSemanticPurpose(SectionSemanticPurpose.REFERENCES);
+            refSection.setGenerationPolicy(SectionGenerationPolicy.DETERMINISTIC);
             refSection.setAiEnabled(false);
             sectionRepository.save(refSection);
         }
@@ -3059,29 +3281,33 @@ public class AnalysisWorkflowService {
                 || workspaceType(report.getProject()) == AcademicWorkspaceType.COURSEWORK;
     }
 
-    private ResearchReportSection refreshReportReferencesInternal(ResearchReport report, User user) {
-        List<ResearchReportChapter> chapters = chapterRepository.findAllByReportIdOrderByDisplayOrderAsc(report.getId());
-        ResearchReportChapter refChapter = chapters.stream()
-                .filter(ch -> ch.getType() == ReportChapterType.REFERENCES)
-                .findFirst()
-                .orElseGet(() -> {
-                    ResearchReportChapter created = new ResearchReportChapter();
-                    created.setReport(report);
-                    created.setType(ReportChapterType.REFERENCES);
-                    created.setTitle("References");
-                    created.setRequired(true);
-                    created.setSystemDefined(true);
-                    created.setDisplayOrder(chOrderValue(chapters));
-                    return chapterRepository.save(created);
-                });
+    private ResearchReportSection refreshExistingReferencesSectionOnly(ResearchReport report, User user) {
+        ResearchReportChapter refChapter = resolveOrCreateCanonicalReferencesChapter(report, false);
+        if (refChapter == null) {
+            return null;
+        }
+        Optional<ResearchReportSection> existingSection = sectionRepository.findAllByChapterIdOrderByDisplayOrderAsc(refChapter.getId()).stream()
+                .filter(sec -> sec.getType() == ReportSectionType.REFERENCES
+                        || sec.resolveSemanticPurpose() == SectionSemanticPurpose.REFERENCES)
+                .findFirst();
+        if (existingSection.isEmpty()) {
+            return null;
+        }
+        return formatReferencesSectionContent(report, existingSection.get(), user);
+    }
 
+    private ResearchReportSection refreshReportReferencesInternal(ResearchReport report, User user) {
+        ResearchReportChapter refChapter = resolveOrCreateCanonicalReferencesChapter(report, true);
         ResearchReportSection refSection = sectionRepository.findAllByChapterIdOrderByDisplayOrderAsc(refChapter.getId()).stream()
-                .filter(sec -> sec.getType() == ReportSectionType.REFERENCES)
+                .filter(sec -> sec.getType() == ReportSectionType.REFERENCES
+                        || sec.resolveSemanticPurpose() == SectionSemanticPurpose.REFERENCES)
                 .findFirst()
                 .orElseGet(() -> {
                     ResearchReportSection created = new ResearchReportSection();
                     created.setChapter(refChapter);
                     created.setType(ReportSectionType.REFERENCES);
+                    created.setSemanticPurpose(SectionSemanticPurpose.REFERENCES);
+                    created.setGenerationPolicy(SectionGenerationPolicy.DETERMINISTIC);
                     created.setHeading("References");
                     created.setRequired(true);
                     created.setSystemDefined(true);
@@ -3091,6 +3317,10 @@ public class AnalysisWorkflowService {
                     created.setOrigin(ContentOrigin.USER);
                     return sectionRepository.save(created);
                 });
+        return formatReferencesSectionContent(report, refSection, user);
+    }
+
+    private ResearchReportSection formatReferencesSectionContent(ResearchReport report, ResearchReportSection refSection, User user) {
 
         Map<UUID, ReferenceEntry> referencesMap = new LinkedHashMap<>();
         List<ResearchReportCitation> citations = citationRepository.findAllBySectionChapterReportIdOrderByCitationOrdinalAsc(report.getId());

@@ -22,6 +22,12 @@ public class ResearchReport {
     private ResearchProject project;
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "template_id")
     private ResearchReportTemplate template;
+    @Enumerated(EnumType.STRING) @Column(name = "active_template_source", nullable = false, length = 40)
+    private TemplateSource activeTemplateSource = TemplateSource.SKILITE_DEFAULT;
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "active_guideline_id")
+    private AcademicDocumentGuideline activeGuideline;
+    @Column(name = "active_template_version", nullable = false)
+    private int activeTemplateVersion = 1;
     @Column(nullable = false, length = 255)
     private String title;
     @Enumerated(EnumType.STRING) @Column(nullable = false, length = 60)
@@ -56,6 +62,18 @@ public class ResearchReport {
     private OffsetDateTime createdAt;
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
-    @PrePersist void onCreate() { if (id == null) id = UUID.randomUUID(); OffsetDateTime now = OffsetDateTime.now(); if (createdAt == null) createdAt = now; updatedAt = now; if (type == null) type = ResearchReportType.FINAL_YEAR_PROJECT; if (status == null) status = ResearchReportStatus.DRAFT; if (citationStyle == null) citationStyle = CitationStyle.APA_7; if (origin == null) origin = ContentOrigin.USER; if (revisionNumber < 1) revisionNumber = 1; }
+    @PrePersist void onCreate() {
+        if (id == null) id = UUID.randomUUID();
+        OffsetDateTime now = OffsetDateTime.now();
+        if (createdAt == null) createdAt = now;
+        updatedAt = now;
+        if (activeTemplateSource == null) activeTemplateSource = TemplateSource.SKILITE_DEFAULT;
+        if (activeTemplateVersion < 1) activeTemplateVersion = 1;
+        if (type == null) type = ResearchReportType.FINAL_YEAR_PROJECT;
+        if (status == null) status = ResearchReportStatus.DRAFT;
+        if (citationStyle == null) citationStyle = CitationStyle.APA_7;
+        if (origin == null) origin = ContentOrigin.USER;
+        if (revisionNumber < 1) revisionNumber = 1;
+    }
     @PreUpdate void onUpdate() { updatedAt = OffsetDateTime.now(); }
 }

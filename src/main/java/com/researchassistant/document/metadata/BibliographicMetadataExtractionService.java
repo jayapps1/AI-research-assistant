@@ -140,7 +140,7 @@ public class BibliographicMetadataExtractionService {
             String xmp = xmpText(pdf);
             String doi = firstNonBlank(findDoi(info == null ? null : info.getSubject()), findDoi(xmp));
             String title = info == null ? null : cleanMetadataValue(info.getTitle());
-            String authors = info == null ? null : cleanMetadataValue(info.getAuthor());
+            String authors = info == null ? null : cleanAuthors(info.getAuthor());
             String keywords = info == null ? null : cleanMetadataValue(info.getKeywords());
             Integer year = parseYear(firstNonBlank(
                     info == null ? null : value(info.getCreationDate()),
@@ -172,7 +172,7 @@ public class BibliographicMetadataExtractionService {
         try (XWPFDocument docx = new XWPFDocument(new ByteArrayInputStream(bytes))) {
             var core = docx.getProperties().getCoreProperties();
             String title = cleanMetadataValue(core.getTitle());
-            String authors = cleanMetadataValue(core.getCreator());
+            String authors = cleanAuthors(core.getCreator());
             String keywords = cleanMetadataValue(core.getKeywords());
             String subject = cleanMetadataValue(core.getSubject());
             String doi = findDoi(subject);
@@ -530,13 +530,23 @@ public class BibliographicMetadataExtractionService {
         for (String p : normalized.split(",")) {
             String trimmed = p.replaceAll("[0-9*^]+", "").trim();
             if (trimmed.length() >= 3 && trimmed.chars().anyMatch(Character::isLetter)
+                    && !looksLikeInvalidAuthorToken(trimmed)
                     && !trimmed.toLowerCase(Locale.ROOT).contains("university")
                     && !trimmed.toLowerCase(Locale.ROOT).contains("institute")
                     && !trimmed.toLowerCase(Locale.ROOT).contains("department")) {
                 list.add(trimmed);
             }
         }
-        return list.isEmpty() ? null : String.join(", ", list);
+        return list.isEmpty() ? null : String.join("; ", list);
+    }
+
+    private boolean looksLikeInvalidAuthorToken(String value) {
+        if (value == null || value.isBlank()) return true;
+        String lower = value.toLowerCase(Locale.ROOT);
+        if (lower.contains("doi") || lower.contains("issn") || lower.contains("isbn")) return true;
+        if (lower.matches(".*\\b(abstract|keywords|copyright|journal|volume|issue|pages?|algorithm|optimization|deployment|coverage|wireless|students)\\b.*")) return true;
+        String[] words = lower.split("\\s+");
+        return words.length > 6 && (lower.contains(" of ") || lower.contains(" in ") || lower.contains(" using ") || lower.contains(" for "));
     }
 
     private void apply(DocumentVersion version, BibliographicMetadata metadata) {

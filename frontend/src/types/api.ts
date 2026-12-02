@@ -151,6 +151,8 @@ export interface Workspace {
 
 export type AcademicWorkspaceType = 'ACADEMIC_RESEARCH' | 'ACADEMIC_PROJECT' | 'COURSEWORK';
 
+export type TemplateSource = 'SKILITE_DEFAULT' | 'UPLOADED_INSTITUTION' | 'CUSTOM_BLANK';
+
 export type AcademicProjectType =
   | 'SOFTWARE_SYSTEM_DEVELOPMENT'
   | 'ENGINEERING_PROJECT'
@@ -185,6 +187,9 @@ export interface ResearchProject {
   keywords?: string;
   reportTemplateId?: UUID;
   reportTemplateName?: string;
+  activeTemplateSource?: TemplateSource;
+  activeGuidelineId?: UUID | null;
+  activeTemplateVersion?: number;
   citationStyle?: string;
   citationStyleLocked?: boolean;
   citationPresentation?: string;
@@ -955,6 +960,9 @@ export interface ReportStructureResponse {
   citationStyle: string;
   includeUncitedReferences: boolean;
   literatureMatrixInclusion: LiteratureMatrixInclusion;
+  activeTemplateSource?: TemplateSource;
+  activeGuidelineId?: UUID | null;
+  activeTemplateVersion?: number;
   chapters: ChapterStructureResponse[];
 }
 

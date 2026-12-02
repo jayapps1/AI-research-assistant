@@ -179,6 +179,9 @@ public class AcademicSectionPromptService {
         sb.append("- Do not repeat the project title in every paragraph.\n");
         sb.append("- Do not invent artificial subheadings like 'Contextual Foundation and Domain Background' unless requested by the template or user.\n");
         sb.append("- Use Markdown subheadings (### or ####) and lists only when genuine internal structure is helpful.\n");
+        sb.append("- When a new figure is academically justified, return the section as either normal prose with one ```academic_figure``` JSON block or as JSON with a top-level blocks array containing paragraph and figure blocks. A figure block must include figureType, title, caption, definitionType or definitionFormat, Mermaid definition, and evidenceIds where source-grounded.\n");
+        sb.append("- Never hardcode final figure numbers. Refer to generated figures using 'the figure' or a structured figure reference token; the document engine resolves Figure 2.1-style labels.\n");
+        sb.append("- Every generated figure must have an introductory paragraph before it and an explanatory paragraph immediately after it. Do not output unexplained diagrams.\n");
 
         SectionGenerationPolicy policy = context.generationPolicy() != null
                 ? context.generationPolicy()
@@ -399,23 +402,23 @@ public class AcademicSectionPromptService {
             case LITERATURE_REVIEW -> """
                     INTEGRATED FIGURE POLICY - OPTIONAL:
                     Add a figure only if it materially improves academic synthesis and the relationships are supported by the retrieved literature. Allowed figure types: CONCEPTUAL_SYNTHESIS, THEMATIC_RELATIONSHIP, THEORETICAL_MODEL. Surround the figure with cited prose explaining that it synthesizes the reviewed literature. Do not copy source figures. Do not invent unsupported relationships.
-                    If a figure is justified, insert it exactly where it belongs using one fenced block:
+                    If a figure is justified, insert it exactly where it belongs after an introductory paragraph and before an explanatory paragraph using one fenced block:
                     ```academic_figure
-                    {"figureType":"CONCEPTUAL_SYNTHESIS","title":"Short title","caption":"Academic caption without figure number","definition":"flowchart LR\\nA[Supported concept] --> B[Supported relationship]","evidenceIds":["E1","E2"]}
+                    {"figureType":"CONCEPTUAL_SYNTHESIS","title":"Short title","caption":"Academic caption without figure number","definitionType":"MERMAID","definition":"flowchart LR\\nA[Supported concept] --> B[Supported relationship]","evidenceIds":["E1","E2"],"description":"One academically meaningful sentence explaining how the relationship supports this section."}
                     ```
-                    Do not write literal figure numbers such as Figure 2.1; use the phrase "the figure" before the academic_figure block.
+                    Do not write literal figure numbers such as Figure 2.1; use the phrase "the figure" before the academic_figure block. If no relationship is strongly supported by the retrieved evidence, do not create a figure.
                     """;
             case THEORETICAL_FRAMEWORK, CONCEPTUAL_FRAMEWORK -> """
                     INTEGRATED FIGURE POLICY - OPTIONAL:
-                    A theoretical or conceptual model may be generated when it clarifies constructs, variables, or relationships supported by the section evidence/context. Use an original Mermaid-style definition in an academic_figure block. Never hardcode figure numbers in prose; numbering is resolved by the document engine.
+                    A theoretical or conceptual model may be generated when it clarifies constructs, variables, or relationships supported by the section evidence/context. Use an original Mermaid-style definition in an academic_figure block or structured blocks JSON. Never hardcode figure numbers in prose; numbering is resolved by the document engine. Explain the figure immediately after it.
                     """;
             case METHODOLOGY, POPULATION_SAMPLING, DATA_COLLECTION_METHOD -> """
                     INTEGRATED FIGURE POLICY - OPTIONAL:
-                    A research process, sampling workflow, or data-collection flowchart may be generated only when it clarifies the actual proposed method. Mark proposed steps as proposed when fieldwork is not completed. Use an academic_figure block with FLOWCHART or RESEARCH_WORKFLOW. Do not create result charts.
+                    A research process, sampling workflow, or data-collection flowchart may be generated only when it clarifies the actual proposed method. Mark proposed steps as proposed when fieldwork is not completed. Use an academic_figure block with FLOWCHART or RESEARCH_WORKFLOW. Do not create result charts. Explain the figure immediately after it.
                     """;
             case SYSTEM_REQUIREMENTS, SYSTEM_DESIGN, RELATED_SYSTEMS -> """
                     INTEGRATED FIGURE POLICY - RECOMMENDED WHEN USEFUL:
-                    Create a use-case, context, architecture, ERD, DFD, sequence, or activity figure only when it helps explain the system design in this exact section. Use an academic_figure block and keep the structured definition editable. Do not create a separate diagram workspace or standalone diagram product.
+                    Create a use-case, context, architecture, ERD, DFD, sequence, or activity figure only when it helps explain the system design in this exact section and the elements are present in accepted project information. Use an academic_figure block and keep the structured definition editable. Do not invent databases, APIs, microservices, security services, modules, or infrastructure not present in the project context. Explain the figure immediately after it.
                     """;
             case IMPLEMENTATION -> """
                     INTEGRATED FIGURE POLICY - OPTIONAL:

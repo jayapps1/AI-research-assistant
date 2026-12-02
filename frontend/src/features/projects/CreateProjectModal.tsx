@@ -16,6 +16,7 @@ import type {
   AcademicWorkspaceType,
   ExtractedAcademicTemplate,
   ResearchProject,
+  TemplateSource,
 } from '../../types/api';
 import { TemplateReviewModal } from '../templates/TemplateReviewModal';
 import {
@@ -243,6 +244,13 @@ export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreate
     }
   };
 
+  const resolvedActiveTemplateSource: TemplateSource =
+    templateSource === 'UPLOAD_GUIDELINE' && uploadedGuideline
+      ? 'UPLOADED_INSTITUTION'
+      : templateSource === 'BLANK'
+      ? 'CUSTOM_BLANK'
+      : 'SKILITE_DEFAULT';
+
   const createMutation = useMutation({
     mutationFn: (values: ProjectFormValues) =>
       projectApi.create(values.workspaceId, {
@@ -264,13 +272,15 @@ export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreate
         researchAim: values.workspaceType === 'ACADEMIC_RESEARCH' ? clean(values.researchAim) : undefined,
         studyArea: values.workspaceType === 'ACADEMIC_RESEARCH' ? clean(values.studyArea) : undefined,
         researchType: values.workspaceType === 'ACADEMIC_RESEARCH' ? clean(values.researchType) : undefined,
-        reportTemplateId: values.reportTemplateId || undefined,
+        reportTemplateId: templateSource === 'BUILTIN' ? (values.reportTemplateId || undefined) : undefined,
+        activeTemplateSource: resolvedActiveTemplateSource,
         citationStyle: values.citationStyle || undefined,
         keywords: values.workspaceType === 'ACADEMIC_RESEARCH' ? clean(values.keywords) : undefined,
       }),
     onSuccess: async (newProject, variables) => {
-      if (uploadedGuideline && approvedTemplate) {
+      if (templateSource === 'UPLOAD_GUIDELINE' && uploadedGuideline && approvedTemplate) {
         try {
+          await academicTemplateApi.updateGuideline(uploadedGuideline.id, approvedTemplate);
           await academicTemplateApi.approveAndApply(uploadedGuideline.id, {
             targetProjectId: newProject.id,
             applyToProject: true,
@@ -280,11 +290,25 @@ export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreate
           console.warn('Failed to apply approved guideline structure:', err);
         }
       }
+      queryClient.setQueryData(['project', newProject.id], newProject);
+      queryClient.invalidateQueries({ queryKey: ['project', newProject.id] });
+      queryClient.invalidateQueries({ queryKey: ['reports', newProject.id] });
+      queryClient.invalidateQueries({ queryKey: ['report-structure'] });
+      queryClient.invalidateQueries({ queryKey: ['report-chapters'] });
+      queryClient.invalidateQueries({ queryKey: ['chapters'] });
+      queryClient.invalidateQueries({ queryKey: ['report-sections'] });
+      queryClient.invalidateQueries({ queryKey: ['report-sections-all'] });
+      queryClient.invalidateQueries({ queryKey: ['report-final-document'] });
+      queryClient.invalidateQueries({ queryKey: ['report-preview'] });
+      queryClient.invalidateQueries({ queryKey: ['report-dynamic-toc'] });
       queryClient.invalidateQueries({ queryKey: ['projects', variables.workspaceId] });
+      queryClient.invalidateQueries({ queryKey: ['projects'] });
       queryClient.invalidateQueries({ queryKey: ['projects', 'mine'] });
+      queryClient.invalidateQueries({ queryKey: ['projects', 'mine', 'conversation-move'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard', variables.workspaceId] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['workspace-dashboard', variables.workspaceId] });
+      queryClient.invalidateQueries({ queryKey: ['project-dashboard', newProject.id] });
       queryClient.invalidateQueries({ queryKey: ['usage', variables.workspaceId] });
       queryClient.invalidateQueries({ queryKey: ['billing', variables.workspaceId] });
       queryClient.invalidateQueries({ queryKey: ['billing', variables.workspaceId, 'usage'] });

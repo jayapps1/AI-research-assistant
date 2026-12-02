@@ -18,6 +18,7 @@ spring:
 
   flyway:
     enabled: true
+    ignore-migration-patterns: "*:missing"
 
   servlet:
     multipart:

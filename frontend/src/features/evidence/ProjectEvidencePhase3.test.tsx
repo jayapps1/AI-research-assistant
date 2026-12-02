@@ -31,23 +31,23 @@ describe('Phase 3 Project Evidence & Figures Frontend Components', () => {
   const mockEvidenceItem1: ProjectEvidenceItem = {
     id: 'ev-1',
     projectId: 'proj-1',
+    workspaceId: 'ws-1',
     reportId: 'rep-1',
     sectionId: 'sec-4-1',
     sectionHeading: '4.1 System Implementation & Screenshots',
     evidenceType: 'SCREENSHOT',
-    figureNumber: 1,
     figureLabel: 'Figure 4.1',
     caption: 'Authentication Dashboard with Dual-Role Selection',
     description: 'Displays the login screen with biometric and password auth tabs.',
-    source: 'Author system deployment',
     storageObjectId: 'obj-1',
     originalFilename: 'login_screen.png',
-    contentType: 'image/png',
+    mimeType: 'image/png',
     fileSizeBytes: 204800,
     downloadUrl: '/api/v1/storage/objects/obj-1',
+    renderedCaption: 'Figure 4.1: Authentication Dashboard with Dual-Role Selection',
     displayOrder: 1,
-    aiAnalysisStatus: 'COMPLETED',
-    aiVisualAnalysis: {
+    aiAnalysisStatus: 'ANALYZED',
+    aiVisualAnalysis: JSON.stringify({
       visibleTitle: 'Authentication Dashboard',
       captionSuggestion: 'Authentication Dashboard with Dual-Role Selection',
       visibleSummary: 'Web application interface showing role switcher, OAuth buttons, and login form.',
@@ -55,7 +55,7 @@ describe('Phase 3 Project Evidence & Figures Frontend Components', () => {
       observableWorkflow: 'User authenticates using email credentials or SSO.',
       detectedText: ['Sign in', 'Research Portal', 'Enter your email'],
       methodologyRelevance: 'Demonstrates role-based access control implemented in Chapter 3.',
-    },
+    }),
     createdAt: '2026-10-02T10:00:00Z',
     updatedAt: '2026-10-02T10:00:00Z',
   };
@@ -63,22 +63,22 @@ describe('Phase 3 Project Evidence & Figures Frontend Components', () => {
   const mockEvidenceItem2: ProjectEvidenceItem = {
     id: 'ev-2',
     projectId: 'proj-1',
+    workspaceId: 'ws-1',
     reportId: 'rep-1',
     sectionId: 'sec-4-2',
     sectionHeading: '4.2 Performance & Benchmark Results',
     evidenceType: 'CHART',
-    figureNumber: 2,
     figureLabel: 'Figure 4.2',
     caption: 'Latency Comparison across Vector Retrieval Algorithms',
     description: 'Bar chart comparing cosine similarity against HNSW indexing.',
-    source: 'Experimental benchmark results',
     storageObjectId: 'obj-2',
     originalFilename: 'latency_benchmark.png',
-    contentType: 'image/png',
+    mimeType: 'image/png',
     fileSizeBytes: 153600,
     downloadUrl: '/api/v1/storage/objects/obj-2',
+    renderedCaption: 'Figure 4.2: Latency Comparison across Vector Retrieval Algorithms',
     displayOrder: 2,
-    aiAnalysisStatus: 'PENDING',
+    aiAnalysisStatus: 'NOT_ANALYZED',
     createdAt: '2026-10-02T10:05:00Z',
     updatedAt: '2026-10-02T10:05:00Z',
   };
@@ -128,14 +128,11 @@ describe('Phase 3 Project Evidence & Figures Frontend Components', () => {
       };
 
       const mockAnalysisResult: ProjectImageAnalysisResult = {
-        visibleTitle: 'System Architecture Diagram',
-        captionSuggestion: 'High-Level Microservice Architecture',
         visibleSummary: 'Architectural block diagram showing client layer, Spring Boot API, and PostgreSQL.',
         observableComponents: ['Client UI', 'Spring Boot Gateway', 'PostgreSQL DB'],
         observableWorkflow: 'Client makes HTTPS requests routed to backend services.',
-        detectedText: ['Client', 'API Gateway', 'PostgreSQL'],
-        methodologyRelevance: 'Validates architectural design formulated in methodology.',
-        status: 'COMPLETED',
+        sectionRelevance: 'Validates architectural design formulated in methodology.',
+        status: 'ANALYZED',
       };
 
       (projectEvidenceApi.upload as any).mockResolvedValue(mockUploadResponse);

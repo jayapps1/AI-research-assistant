@@ -6,6 +6,7 @@ import com.researchassistant.analysis.entity.ResearchReport;
 import com.researchassistant.analysis.entity.ResearchReportSection;
 import com.researchassistant.analysis.entity.SectionRequirementLevel;
 import com.researchassistant.analysis.entity.SectionSemanticPurpose;
+import com.researchassistant.analysis.entity.TemplateSource;
 import com.researchassistant.analysis.repository.AcademicDocumentGuidelineRepository;
 import com.researchassistant.analysis.repository.ResearchReportRepository;
 import com.researchassistant.analysis.repository.ResearchReportSectionRepository;
@@ -37,7 +38,7 @@ public class ReportStructureValidationService {
     }
 
     /**
-     * Validates whether current project sections fulfill the template requirements.
+     * Validates whether current project sections fulfill the active template requirements.
      * Required items produce actionable validation warnings without blocking modification.
      */
     @Transactional(readOnly = true)
@@ -60,17 +61,34 @@ public class ReportStructureValidationService {
         int requiredSectionsCount = 0;
         int presentRequiredCount = 0;
 
-        // 1. Check against approved guideline if one exists
-        Optional<AcademicDocumentGuideline> guidelineOpt = guidelineRepository.findFirstByProjectIdAndStatusOrderByVersionDesc(projectId, "APPROVED");
+        TemplateSource activeSource = report.getActiveTemplateSource() != null
+                ? report.getActiveTemplateSource()
+                : (report.getProject() != null && report.getProject().getActiveTemplateSource() != null
+                        ? report.getProject().getActiveTemplateSource()
+                        : TemplateSource.SKILITE_DEFAULT);
+
+        // 1. Check against the active approved guideline ONLY when uploaded template is active (or legacy fallback)
+        Optional<AcademicDocumentGuideline> guidelineOpt = Optional.empty();
+        if (activeSource == TemplateSource.UPLOADED_INSTITUTION) {
+            AcademicDocumentGuideline activeGuideline = report.getActiveGuideline() != null
+                    ? report.getActiveGuideline()
+                    : (report.getProject() != null ? report.getProject().getActiveGuideline() : null);
+            guidelineOpt = activeGuideline != null
+                    ? Optional.of(activeGuideline)
+                    : guidelineRepository.findFirstByProjectIdAndStatusOrderByVersionDesc(projectId, "APPROVED");
+        } else if (activeSource == TemplateSource.SKILITE_DEFAULT && report.getTemplate() == null) {
+            guidelineOpt = guidelineRepository.findFirstByProjectIdAndStatusOrderByVersionDesc(projectId, "APPROVED");
+        }
+
         if (guidelineOpt.isPresent()) {
             ExtractedAcademicTemplate template = parseTemplate(guidelineOpt.get());
             if (template != null) {
-                // Check front matter
                 for (TemplateSectionDefinitionDto fm : template.frontMatter()) {
                     if (fm.requirementLevel() == SectionRequirementLevel.REQUIRED) {
                         requiredSectionsCount++;
                         boolean present = presentHeadings.contains(fm.heading().toLowerCase(Locale.ROOT).trim())
-                                || (fm.semanticPurpose() != null && presentPurposes.contains(fm.semanticPurpose()));
+                                || (fm.semanticPurpose() != null && fm.semanticPurpose() != SectionSemanticPurpose.CUSTOM
+                                        && presentPurposes.contains(fm.semanticPurpose()));
                         if (present) {
                             presentRequiredCount++;
                         } else {
@@ -85,22 +103,22 @@ public class ReportStructureValidationService {
                     }
                 }
 
-                // Check chapters
                 for (TemplateChapterDefinitionDto ch : template.chapters()) {
                     for (TemplateSectionDefinitionDto sec : ch.sections()) {
                         if (sec.requirementLevel() == SectionRequirementLevel.REQUIRED) {
                             requiredSectionsCount++;
                             boolean present = presentHeadings.contains(sec.heading().toLowerCase(Locale.ROOT).trim())
-                                    || (sec.semanticPurpose() != null && presentPurposes.contains(sec.semanticPurpose()));
+                                    || (sec.semanticPurpose() != null && sec.semanticPurpose() != SectionSemanticPurpose.CUSTOM
+                                            && presentPurposes.contains(sec.semanticPurpose()));
                             if (present) {
                                 presentRequiredCount++;
                             } else {
                                 warnings.add(new ValidationWarning(
-                                    "MISSING_REQUIRED_SECTION",
-                                    "Required section '" + sec.heading() + "' (" + (sec.sectionNumber() != null ? sec.sectionNumber() : "") + ") is missing from " + ch.title() + ".",
-                                    sec.heading(),
-                                    ch.title(),
-                                    sec.requirementLevel()
+                                        "MISSING_REQUIRED_SECTION",
+                                        "Required section '" + sec.heading() + "' (" + (sec.sectionNumber() != null ? sec.sectionNumber() : "") + ") is missing from " + ch.title() + ".",
+                                        sec.heading(),
+                                        ch.title(),
+                                        sec.requirementLevel()
                                 ));
                             }
                         }
@@ -108,7 +126,6 @@ public class ReportStructureValidationService {
                 }
             }
         } else {
-            // General validation from current section requirement levels
             for (ResearchReportSection sec : currentSections) {
                 if (sec.getRequirementLevel() == SectionRequirementLevel.REQUIRED) {
                     requiredSectionsCount++;

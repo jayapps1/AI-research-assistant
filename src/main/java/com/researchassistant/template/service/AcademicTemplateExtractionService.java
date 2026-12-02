@@ -69,12 +69,14 @@ public class AcademicTemplateExtractionService {
     );
 
     private static final Pattern MARGIN_PATTERN = Pattern.compile(
-            "(?i)(?:margin[s]?|left|right|top|bottom)[^.\\n]{0,30}\\b(\\d(?:\\.\\d)?)\\s*(?:inch(?:es)?|in|\"|cm)\\b"
+            "(?i)(?:margin[s]?|left|right|top|bottom)[^.\\n]{0,30}\\b(\\d(?:\\.\\d)?)\\s*(inch(?:es)?|in|\"|cm)\\b"
     );
 
     private static final Pattern CHAPTER_HEADER_PATTERN = Pattern.compile(
-            "(?i)^\\s*(?:chapter\\s+(?:one|two|three|four|five|six|seven|eight|nine|ten|\\d+)|ch\\.?\\s*\\d+)[\\s:.-]*(.*)$"
+            "(?i)^\\s*(?:chapter\\s+|ch\\.\\s*)(one|two|three|four|five|six|seven|eight|nine|ten|\\d+)(?![\\p{L}\\d])[\\s:.\\u2013\\u2014-]*(.*)$"
     );
+
+    private static final Pattern TOC_TITLE_PATTERN = Pattern.compile("(?i)^\\s*(?:table\\s+of\\s+)?contents\\s*$");
 
     private static final Pattern SECTION_HEADER_PATTERN = Pattern.compile(
             "^\\s*(\\d+\\.\\d+(?:\\.\\d+)?)\\s+([^\\n\\r]{3,100})$"
@@ -281,8 +283,10 @@ public class AcademicTemplateExtractionService {
         TemplateMarginsDto margins = TemplateMarginsDto.defaultUnspecified();
         Matcher marginMatcher = MARGIN_PATTERN.matcher(text);
         if (marginMatcher.find()) {
-            String val = marginMatcher.group(1) + " inches";
-            margins = new TemplateMarginsDto(val, "1.0 inch", "1.0 inch", "1.0 inch");
+            String unit = marginMatcher.group(2) == null ? "inches" : marginMatcher.group(2).toLowerCase(Locale.ROOT);
+            String val = marginMatcher.group(1) + " " + (unit.equals("in") || unit.equals("\"") || unit.startsWith("inch") ? "inches" : unit);
+            // Only the detected value is recorded; unmentioned sides stay NOT_SPECIFIED (no invented institution rule).
+            margins = new TemplateMarginsDto(val, NOT_SPECIFIED, NOT_SPECIFIED, NOT_SPECIFIED);
         }
 
         String numberingStyle = text.contains("1.1") || text.contains("1.1.1") ? "Decimal (1.1, 1.1.1)" : NOT_SPECIFIED;
@@ -290,17 +294,7 @@ public class AcademicTemplateExtractionService {
         String chapterBreak = text.toLowerCase(Locale.ROOT).contains("new page") || text.toLowerCase(Locale.ROOT).contains("fresh page")
                 ? "Each chapter starts on a new page" : NOT_SPECIFIED;
 
-        return new TemplateFormattingRulesDto(
-                font,
-                bodySize,
-                h1Size,
-                h2Size,
-                spacing,
-                margins,
-                numberingStyle,
-                pageNumbering,
-                chapterBreak
-        );
+        return com.researchassistant.template.formatting.TemplateFormattingValidator.annotateExtracted(new TemplateFormattingRulesDto(font, bodySize, h1Size, h2Size, spacing, margins, numberingStyle, pageNumbering, chapterBreak));
     }
 
     private List<TemplateSectionDefinitionDto> detectFrontMatter(String text) {
@@ -369,88 +363,199 @@ public class AcademicTemplateExtractionService {
     }
 
     private List<TemplateChapterDefinitionDto> detectChaptersAndSections(String text, List<UncertainItemDto> uncertainItems) {
-        List<TemplateChapterDefinitionDto> chapters = new ArrayList<>();
-        String[] lines = text.split("\r?\n");
+        String[] lines = text.split("\\r?\\n");
 
-        TemplateChapterDefinitionDto currentChapter = null;
-        List<TemplateSectionDefinitionDto> currentSections = new ArrayList<>();
-        int currentChapterNum = 0;
+        // Pass 1: the document body. The table of contents (dot-leader lines / "Contents" block) is skipped so
+        // it can never be mistaken for a chapter body, and chapter identity comes from the chapter heading itself
+        // (never from how many headings have been seen so far).
+        List<TemplateChapterDefinitionDto> chapters = collectChapters(lines, true);
+        if (chapters.isEmpty()) {
+            // Pass 2: documents that only contain a numbered outline (no "Chapter N" headings at all).
+            chapters = collectChapters(lines, false);
+        }
+        return chapters;
+    }
 
-        for (String rawLine : lines) {
-            String line = rawLine.trim();
+    private List<TemplateChapterDefinitionDto> collectChapters(String[] lines, boolean skipTableOfContents) {
+        List<ChapterBuilder> builders = new ArrayList<>();
+        ChapterBuilder current = null;
+        boolean inToc = false;
+
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i].trim();
             if (line.isEmpty()) continue;
 
-            Matcher chMatcher = CHAPTER_HEADER_PATTERN.matcher(line);
-            if (chMatcher.find()) {
-                if (currentChapter != null) {
-                    chapters.add(new TemplateChapterDefinitionDto(
-                            currentChapter.chapterNumber(),
-                            currentChapter.title(),
-                            currentChapter.type(),
-                            true,
-                            List.copyOf(currentSections)
-                    ));
-                    currentSections.clear();
+            if (skipTableOfContents) {
+                if (TOC_TITLE_PATTERN.matcher(line).matches()) {
+                    inToc = true;
+                    continue;
                 }
+                if (TemplateHeadingNormalizer.hasLeaderAndPage(line)) {
+                    continue; // table-of-contents entry, never a body heading
+                }
+            }
 
-                currentChapterNum++;
-                String titleSuffix = chMatcher.group(1).trim();
-                String chapterTitle = resolveChapterTitle(currentChapterNum, titleSuffix);
-                ReportChapterType chType = resolveChapterType(currentChapterNum, chapterTitle);
-
-                currentChapter = new TemplateChapterDefinitionDto(
-                        currentChapterNum,
-                        chapterTitle,
-                        chType,
-                        true,
-                        List.of()
-                );
+            Matcher chMatcher = CHAPTER_HEADER_PATTERN.matcher(line);
+            if (chMatcher.find() && isChapterHeaderSuffix(chMatcher.group(2))) {
+                inToc = false;
+                int chapterNumber = parseChapterNumber(chMatcher.group(1));
+                String titleSuffix = chMatcher.group(2) == null ? "" : chMatcher.group(2).trim();
+                if (titleSuffix.isEmpty()) {
+                    // "Chapter 1" followed by the chapter title on the next non-empty line.
+                    int next = nextNonEmptyLine(lines, i + 1);
+                    if (next >= 0 && isChapterTitleLine(lines[next].trim(), skipTableOfContents)) {
+                        titleSuffix = lines[next].trim();
+                        i = next;
+                    }
+                }
+                String chapterTitle = resolveChapterTitle(chapterNumber, titleSuffix);
+                current = new ChapterBuilder(chapterNumber, chapterTitle, resolveChapterType(chapterNumber, chapterTitle));
+                builders.add(current);
                 continue;
             }
+
+            if (inToc) continue;
 
             Matcher secMatcher = SECTION_HEADER_PATTERN.matcher(line);
             if (secMatcher.find()) {
                 String secNum = secMatcher.group(1).trim();
-                String heading = secMatcher.group(2).trim();
+                String heading = TemplateHeadingNormalizer.cleanHeading(secMatcher.group(2).trim());
 
-                // If no chapter encountered yet, initialize Chapter 1
-                if (currentChapter == null) {
-                    currentChapterNum = 1;
-                    currentChapter = new TemplateChapterDefinitionDto(
-                            1, "CHAPTER ONE — INTRODUCTION", ReportChapterType.INTRODUCTION, true, List.of()
-                    );
+                if (current == null) {
+                    current = new ChapterBuilder(1, "CHAPTER ONE — INTRODUCTION", ReportChapterType.INTRODUCTION);
+                    builders.add(current);
                 }
-
-                SectionSemanticPurpose purpose = resolveSectionSemanticPurpose(heading);
-                SectionGenerationPolicy policy = purpose.defaultPolicy();
-                SectionRequirementLevel reqLevel = isSectionOptional(heading)
-                        ? SectionRequirementLevel.OPTIONAL
-                        : (isSectionRecommended(heading) ? SectionRequirementLevel.RECOMMENDED : SectionRequirementLevel.REQUIRED);
-
-                TemplateSectionDefinitionDto secDto = new TemplateSectionDefinitionDto(
-                        secNum,
-                        heading,
-                        reqLevel,
-                        purpose,
-                        policy,
-                        "Institutional guideline requirement for " + heading,
-                        List.of()
-                );
-                currentSections.add(secDto);
+                current.addSection(secNum, buildSectionDto(secNum, heading));
             }
         }
 
-        if (currentChapter != null) {
-            chapters.add(new TemplateChapterDefinitionDto(
-                    currentChapter.chapterNumber(),
-                    currentChapter.title(),
-                    currentChapter.type(),
-                    true,
-                    List.copyOf(currentSections)
-            ));
+        List<TemplateChapterDefinitionDto> chapters = new ArrayList<>();
+        for (ChapterBuilder builder : builders) {
+            chapters.add(builder.build());
+        }
+        return chapters;
+    }
+
+    private TemplateSectionDefinitionDto buildSectionDto(String secNum, String heading) {
+        SectionSemanticPurpose purpose = resolveSectionSemanticPurpose(heading);
+        SectionGenerationPolicy policy = purpose.defaultPolicy();
+        SectionRequirementLevel reqLevel = isSectionOptional(heading)
+                ? SectionRequirementLevel.OPTIONAL
+                : (isSectionRecommended(heading) ? SectionRequirementLevel.RECOMMENDED : SectionRequirementLevel.REQUIRED);
+        return new TemplateSectionDefinitionDto(
+                secNum,
+                heading,
+                reqLevel,
+                purpose,
+                policy,
+                "Institutional guideline requirement for " + heading,
+                List.of()
+        );
+    }
+
+    private boolean isChapterHeaderSuffix(String suffix) {
+        return suffix == null || suffix.trim().length() <= 90;
+    }
+
+    private int nextNonEmptyLine(String[] lines, int from) {
+        for (int j = from; j < lines.length; j++) {
+            if (!lines[j].trim().isEmpty()) return j;
+        }
+        return -1;
+    }
+
+    private boolean isChapterTitleLine(String candidate, boolean skipTableOfContents) {
+        if (candidate.isEmpty() || candidate.length() > 80) return false;
+        if (candidate.endsWith(".") || candidate.endsWith(":")) return false;
+        if (CHAPTER_HEADER_PATTERN.matcher(candidate).find()) return false;
+        if (SECTION_HEADER_PATTERN.matcher(candidate).find()) return false;
+        if (candidate.matches("^\\d+$")) return false;
+        return !(skipTableOfContents && TemplateHeadingNormalizer.hasLeaderAndPage(candidate));
+    }
+
+    private int parseChapterNumber(String token) {
+        if (token == null) return 1;
+        String t = token.trim().toLowerCase(Locale.ROOT);
+        return switch (t) {
+            case "one" -> 1;
+            case "two" -> 2;
+            case "three" -> 3;
+            case "four" -> 4;
+            case "five" -> 5;
+            case "six" -> 6;
+            case "seven" -> 7;
+            case "eight" -> 8;
+            case "nine" -> 9;
+            case "ten" -> 10;
+            default -> {
+                try {
+                    yield Math.max(1, Integer.parseInt(t));
+                } catch (NumberFormatException ex) {
+                    yield 1;
+                }
+            }
+        };
+    }
+
+    /**
+     * Mutable accumulator that nests numbered sub-sections (e.g. 1.4.1) under their explicit parent
+     * (1.4) as written in the source document.
+     */
+    private static final class ChapterBuilder {
+        private final int chapterNumber;
+        private final String title;
+        private final ReportChapterType type;
+        private final List<SectionNode> roots = new ArrayList<>();
+        private final Map<String, SectionNode> byNumber = new LinkedHashMap<>();
+
+        ChapterBuilder(int chapterNumber, String title, ReportChapterType type) {
+            this.chapterNumber = chapterNumber;
+            this.title = title;
+            this.type = type;
         }
 
-        return chapters;
+        void addSection(String number, TemplateSectionDefinitionDto dto) {
+            if (byNumber.containsKey(number)) {
+                return; // same numbered heading repeated within one chapter (e.g. running headers)
+            }
+            SectionNode node = new SectionNode(dto);
+            byNumber.put(number, node);
+            int lastDot = number.lastIndexOf('.');
+            SectionNode parent = lastDot > 0 ? byNumber.get(number.substring(0, lastDot)) : null;
+            if (parent != null) {
+                parent.children.add(node);
+            } else {
+                roots.add(node);
+            }
+        }
+
+        TemplateChapterDefinitionDto build() {
+            List<TemplateSectionDefinitionDto> sections = new ArrayList<>();
+            for (SectionNode root : roots) {
+                sections.add(root.toDto());
+            }
+            return new TemplateChapterDefinitionDto(chapterNumber, title, type, true, List.copyOf(sections));
+        }
+    }
+
+    private static final class SectionNode {
+        private final TemplateSectionDefinitionDto dto;
+        private final List<SectionNode> children = new ArrayList<>();
+
+        SectionNode(TemplateSectionDefinitionDto dto) {
+            this.dto = dto;
+        }
+
+        TemplateSectionDefinitionDto toDto() {
+            List<TemplateSectionDefinitionDto> subs = new ArrayList<>();
+            for (SectionNode child : children) {
+                subs.add(child.toDto());
+            }
+            return new TemplateSectionDefinitionDto(
+                    dto.sectionNumber(), dto.heading(), dto.requirementLevel(), dto.semanticPurpose(),
+                    dto.generationPolicy(), dto.description(), List.copyOf(subs)
+            );
+        }
     }
 
     private List<TemplateSectionDefinitionDto> detectAppendices(String text) {
