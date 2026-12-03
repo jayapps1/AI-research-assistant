@@ -573,7 +573,7 @@ public class ReportExportService {
             y = pdfLine(cursor, 14, 60, y - 10, "References");
             int number = 1;
             for (ReferenceEntry reference : citedReferences(report).values()) {
-                String text = citationFormattingService.format(reference, report.getCitationStyle(), CitationContext.REFERENCE_LIST, referenceNumbers.getOrDefault(reference.getId(), number++)).text();
+                String text = publicationReference(reference, report.getCitationStyle(), referenceNumbers.getOrDefault(reference.getId(), number++));
                 for (String line : wrap(text, cursor.wrapChars(95))) {
                     y = ensurePage(cursor, y);
                     y = pdfLine(cursor, 11, 70, y, line);
@@ -776,6 +776,8 @@ public class ReportExportService {
         if ("heading".equals(type)) {
             int level = node.path("attrs").path("level").asInt(1);
             y = ensurePage(cursor, y);
+            float keepWithNext = 6 + cursor.advanceFor(14, cursor.sizeFor(14)) + cursor.advanceFor(11, cursor.sizeFor(11));
+            if (y - cursor.bottomY < keepWithNext) { cursor.newPage(); y = cursor.topY; }
             return pdfLine(cursor, level == 1 ? 14 : level == 2 ? 12 : 11, level == 1 ? 60 : level == 2 ? 65 : 70, y - 6, inlineText(node));
         }
         if ("paragraph".equals(type)) {
@@ -886,10 +888,10 @@ public class ReportExportService {
     private String inlineText(JsonNode node) {
         if (node == null || node.isNull()) return "";
         String type = node.path("type").asText("");
-        if ("text".equals(type)) return node.path("text").asText("");
+        if ("text".equals(type)) return ReportRichTextService.cleanCitationStatusText(node.path("text").asText(""));
         if ("hardBreak".equals(type)) return "\n";
         if ("figureReference".equals(type)) return node.path("attrs").path("label").asText("Figure");
-        if ("citation".equals(type)) return node.path("attrs").path("label").asText("[Citation]");
+        if ("citation".equals(type)) return ReportRichTextService.cleanCitationStatusText(node.path("attrs").path("label").asText(""));
         StringBuilder out = new StringBuilder();
         for (JsonNode child : node.path("content")) {
             String text = inlineText(child);
@@ -985,6 +987,7 @@ public class ReportExportService {
         XWPFParagraph p = doc.createParagraph();
         if (pageBreak) p.setPageBreak(true);
         p.setStyle("Heading" + level);
+        p.setKeepNext(true);
         XWPFRun r = p.createRun();
         r.setFontFamily("Times New Roman");
         r.setFontSize(level == 1 ? 14 : 13);
@@ -1046,7 +1049,7 @@ public class ReportExportService {
             XWPFRun r = p.createRun();
             r.setFontFamily("Times New Roman");
             r.setFontSize(12);
-            r.setText(citationFormattingService.format(reference, report.getCitationStyle(), CitationContext.REFERENCE_LIST, referenceNumbers.getOrDefault(reference.getId(), number++)).text());
+            r.setText(publicationReference(reference, report.getCitationStyle(), referenceNumbers.getOrDefault(reference.getId(), number++)));
         }
     }
 
@@ -1077,6 +1080,11 @@ public class ReportExportService {
         }
     }
 
+    private String publicationReference(ReferenceEntry reference, CitationStyle style, int number) {
+        var formatted = citationFormattingService.format(reference, style, CitationContext.REFERENCE_LIST, number);
+        return formatted.metadataComplete() ? formatted.text() : "";
+    }
+
     private Map<UUID, ReferenceEntry> citedReferences(ResearchReport report) {
         Map<UUID, ReferenceEntry> references = new LinkedHashMap<>();
         for (ResearchReportCitation citation : citationRepository.findAllBySectionChapterReportIdOrderByCitationOrdinalAsc(report.getId())) {
@@ -1088,13 +1096,7 @@ public class ReportExportService {
                 references.putIfAbsent(reference.getId(), reference);
             }
         }
-        if (report.isIncludeUncitedReferences()) {
-            for (ProjectReference pr : projectReferenceRepository.findAllByProjectId(report.getProject().getId())) {
-                if (pr.getReference() != null && pr.isAvailableForCitation()) {
-                    references.putIfAbsent(pr.getReference().getId(), pr.getReference());
-                }
-            }
-        }
+
         return references;
     }
 
@@ -1140,9 +1142,9 @@ public class ReportExportService {
             }
         }
         text = replaceInlineCitationTokens(text, section, style, referenceNumbers);
-        text = text.replaceAll("\\[?E\\d+]?\\b", "");
+        text = text.replaceAll("(?i)\\[E\\d+(?:\\s*[,;]\\s*E\\d+)*]|(?<![\\w:-])E\\d+(?![\\w-])", "");
         text = text.replaceAll("(?i)\\[?DOC-\\d{3,}(?:\\s*,\\s*p\\.?\\s*\\d+)?]?", "");
-        return text.replaceAll("[ \\t]{2,}", " ").trim();
+        return ReportRichTextService.cleanCitationStatusText(text).replaceAll("[ \\t]{2,}", " ").trim();
     }
 
     private String replaceInlineCitationTokens(String text, ResearchReportSection section, CitationStyle style, Map<UUID, Integer> referenceNumbers) {
@@ -1162,6 +1164,7 @@ public class ReportExportService {
             }
             UUID projectId = section.getChapter().getReport().getProject().getId();
             ProjectReference projectReference = projectReferenceRepository.findById(referenceOrProjectReferenceId)
+                    .filter(pr -> pr.getProject().getId().equals(projectId))
                     .or(() -> projectReferenceRepository.findByProjectIdAndReferenceId(projectId, referenceOrProjectReferenceId))
                     .orElse(null);
             String replacement = "";

@@ -35,7 +35,15 @@ public class CitationVerificationService {
             GeneratedAnswerDraft draft,
             List<RagQueryEvidence> evidence
     ) {
+        return verify(draft, evidence, true);
+    }
+
+    public CitationVerificationResult verify(GeneratedAnswerDraft draft, List<RagQueryEvidence> evidence, boolean requireCitation) {
         List<String> errors = new ArrayList<>();
+        String prose = draft.answerText() == null ? "" : draft.answerText();
+        if (Pattern.compile("\\[\\d+(?:\\s*[,;-]\\s*\\d+)*]").matcher(prose).find()
+                || Pattern.compile("\\([\\p{L}][^()\\n]{1,100},\\s*(?:19|20)\\d{2}[a-z]?\\)").matcher(prose).find())
+            errors.add("Use supplied evidence bindings rather than AI-authored citation formatting.");
         Map<Integer, RagQueryEvidence> byOrdinal = evidence.stream()
                 .collect(Collectors.toMap(
                         RagQueryEvidence::getEvidenceOrdinal,
@@ -63,7 +71,7 @@ public class CitationVerificationService {
                 errors.add("Citation references an invalid evidence identifier.");
             }
         }
-        if (citedOrdinals.isEmpty()) {
+        if (requireCitation && citedOrdinals.isEmpty()) {
             errors.add("Generated answer did not cite any supplied evidence.");
         }
         Matcher matcher = DOC_REFERENCE.matcher(draft.answerText() == null ? "" : draft.answerText());

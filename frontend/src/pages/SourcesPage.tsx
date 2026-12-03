@@ -27,6 +27,8 @@ interface UploadQueueItem {
   role: AcademicFileRole;
   status: 'QUEUED' | 'UPLOADING' | 'READY' | 'FAILED' | 'QUOTA_EXCEEDED' | 'FILE_TOO_LARGE';
   documentCode?: string;
+  metadataFile?: File;
+  metadataDoi?: string;
   errorMessage?: string | null;
 }
 
@@ -47,6 +49,8 @@ export function SourcesPage() {
   const client = useQueryClient();
   const [page, setPage] = useState(0);
   const [showTrash, setShowTrash] = useState(false);
+  const [metadataFile, setMetadataFile] = useState<File | undefined>();
+  const [metadataDoi, setMetadataDoi] = useState('');
   const [uploadRole, setUploadRole] = useState<AcademicFileRole>('RESEARCH_SOURCE');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>([]);
@@ -145,6 +149,16 @@ export function SourcesPage() {
           attempt++;
           try {
             const result = await documentApi.upload(projectId, currentItem.file, undefined, currentItem.role);
+            if (currentItem.metadataFile || currentItem.metadataDoi) {
+              try {
+                await documentApi.importCitationMetadata(result.id, {
+                  format: currentItem.metadataFile?.name.toLowerCase().endsWith('.ris') ? 'RIS' : 'BIBTEX',
+                  content: await currentItem.metadataFile?.text(), doi: currentItem.metadataDoi || undefined,
+                });
+              } catch (metadataError) {
+                setErrorMessage(`Source uploaded. Citation metadata needs review: ${metadataError instanceof Error ? metadataError.message : 'Import failed'}. Use Edit Source Metadata; do not re-upload the source.`);
+              }
+            }
             const allocatedCode =
               result.documentCode ??
               result.docCode ??
@@ -346,6 +360,11 @@ export function SourcesPage() {
             </div>
           )}
 
+          <details><summary>Citation metadata (optional, for one source)</summary>
+            <p className="muted">Choose metadata before selecting a single research paper. For batches, review each source after upload. Metadata never supplies research content.</p>
+            <Field label="RIS / BibTeX metadata"><Input type="file" accept=".ris,.bib" onChange={e => setMetadataFile(e.target.files?.[0])} /></Field>
+            <Field label="DOI (optional)"><Input value={metadataDoi} onChange={e => setMetadataDoi(e.target.value)} /></Field>
+          </details>
           <div style={{ display: 'flex', gap: 16, alignItems: 'flex-end', flexWrap: 'wrap' }}>
             <div style={{ width: 260 }}>
               <Field label="Academic File Role">
@@ -373,6 +392,8 @@ export function SourcesPage() {
                         id: `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
                         file,
                         role: uploadRole,
+                        metadataFile: event.target.files?.length === 1 ? metadataFile : undefined,
+                        metadataDoi: event.target.files?.length === 1 ? metadataDoi : undefined,
                         status: file.size > MAX_DOCUMENT_FILE_SIZE_BYTES ? 'FILE_TOO_LARGE' : 'QUEUED',
                         errorMessage: file.size > MAX_DOCUMENT_FILE_SIZE_BYTES ? 'This file exceeds the 50 MB limit.' : null,
                       }));

@@ -67,7 +67,8 @@ export const CitationNode = Node.create({
     return {
       referenceId: { default: null },
       citationKey: { default: null },
-      label: { default: '[Citation]' },
+      label: { default: '' },
+      metadataReviewRequired: { default: false },
     };
   },
 
@@ -98,7 +99,7 @@ export const CitationNode = Node.create({
         style:
           'display: inline-flex; align-items: center; padding: 1px 6px; margin: 0 2px; font-weight: 600; font-size: 0.85em; border-radius: 4px; background: rgba(59, 130, 246, 0.12); color: #2563eb; border: 1px solid rgba(59, 130, 246, 0.3); cursor: pointer; user-select: none;',
       }),
-      HTMLAttributes.label || '[Citation]',
+      /citation metadata needs review/i.test(HTMLAttributes.label || '') ? '?' : HTMLAttributes.label || '?',
     ];
   },
 });
@@ -657,7 +658,6 @@ export function ReportRichEditor({
   const marginBottomPx = lengthToPx(profile.margins.bottom, PAGE_MARGIN_BOTTOM_PX);
   const marginLeftPx = lengthToPx(profile.margins.left, PAGE_MARGIN_LEFT_PX);
   const pageBodyHeightPx = PAGE_HEIGHT_PX - marginTopPx - marginBottomPx;
-  const chapterBreaksEnabled = !/none|continuous|same/i.test(profile.chapterBreak || '');
   const cssVars = {
     '--wp-page-width': A4_PAGE_WIDTH_CSS,
     '--wp-page-height': A4_PAGE_HEIGHT_CSS,
@@ -829,34 +829,6 @@ export function ReportRichEditor({
         const marginTop = Number.parseFloat(style.marginTop || '0') || 0;
         const marginBottom = Number.parseFloat(style.marginBottom || '0') || 0;
         const nodeHeight = element.getBoundingClientRect().height / zoomScale + marginTop + marginBottom;
-        const isChapterHeading =
-          node.type.name === 'heading' &&
-          Number(node.attrs.level || 0) === 1 &&
-          /^(chapter|ch\.?\s+\d+|chapter\s+(one|two|three|four|five|six|seven|eight|nine|ten))/i.test(node.textContent.trim());
-
-        if (isChapterHeading && chapterBreaksEnabled && usedHeight > 0) {
-          const fillHeight = Math.max(
-            PAGE_GAP_PX + marginTopPx + marginBottomPx,
-            pageBodyHeightPx - usedHeight + PAGE_GAP_PX + marginTopPx + marginBottomPx,
-          );
-          calculatedPage += 1;
-          decorations.push(
-            Decoration.widget(
-              offset,
-              () => {
-                const separator = document.createElement('div');
-                separator.className = 'pagination-soft-break chapter-soft-break';
-                separator.contentEditable = 'false';
-                separator.setAttribute('aria-hidden', 'true');
-                separator.style.height = `${Math.round(fillHeight)}px`;
-                return separator;
-              },
-              { side: -1 },
-            ),
-          );
-          usedHeight = 0;
-        }
-
         if (node.type.name === 'pageBreak' || node.type.name === 'sectionBreak') {
           const fillHeight = Math.max(
             PAGE_GAP_PX + marginTopPx + marginBottomPx,
@@ -907,15 +879,19 @@ export function ReportRichEditor({
       animationFrame = window.requestAnimationFrame(updatePagination);
     };
 
+    const onDocumentTransaction = ({ transaction }: { transaction: { docChanged: boolean } }) => {
+      if (transaction.docChanged) schedule();
+    };
     schedule();
-    editor.on('update', schedule);
+    // Hydration suppresses autosave/update events, but its canonical break nodes still need pagination.
+    editor.on('transaction', onDocumentTransaction);
     window.addEventListener('resize', schedule);
     return () => {
       window.cancelAnimationFrame(animationFrame);
-      editor.off('update', schedule);
+      editor.off('transaction', onDocumentTransaction);
       window.removeEventListener('resize', schedule);
     };
-  }, [chapterBreaksEnabled, editor, marginBottomPx, marginTopPx, pageBodyHeightPx, zoomScale]);
+  }, [editor, marginBottomPx, marginTopPx, pageBodyHeightPx, zoomScale]);
 
   useEffect(() => {
     if (zoomMode === 'fit-width') {

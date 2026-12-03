@@ -17,6 +17,9 @@ import org.springframework.stereotype.Component;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import com.researchassistant.analysis.service.ReportRichTextService.DocumentRole;
+import com.researchassistant.template.formatting.ReportFormattingProfile;
+import com.researchassistant.template.formatting.FormattingRuleSupport;
 
 @Component
 public class ReportDocumentCompiler {
@@ -98,7 +101,13 @@ public class ReportDocumentCompiler {
         List<ReportRichTextService.DocumentPart> parts = new ArrayList<>();
 
         if (effectiveScope.includeCoverPage()) {
-            parts.add(markdownPart("Title Page", 1, titlePageRenderer.renderMarkdown(titlePageRenderer.resolveData(report))));
+            boolean visibleTitleLabel = chapters.stream().filter(c -> c.getType() == ReportChapterType.PRELIMINARY)
+                    .flatMap(c -> sectionRepository.findAllByChapterIdOrderByDisplayOrderAsc(c.getId()).stream())
+                    .filter(s -> s.resolveSemanticPurpose() == SectionSemanticPurpose.TITLE_PAGE)
+                    .map(s -> Objects.toString(s.getTemplateGuidance(), "").toLowerCase(Locale.ROOT))
+                    .anyMatch(g -> g.matches("(?s).*(?:show|include|display|render|print)\\s+(?:the\\s+)?(?:literal\\s+)?heading\\s*[:'\" ]*title page.*"));
+            parts.add(markdownPart("Title Page", 1, titlePageRenderer.renderMarkdown(titlePageRenderer.resolveData(report)))
+                    .layout(DocumentRole.TITLE_PAGE, false, !visibleTitleLabel));
         }
 
         if (effectiveScope.includeFrontMatter()) {
@@ -107,16 +116,16 @@ public class ReportDocumentCompiler {
         String tocMarkdown = renderTableOfContents(chapters, report, effectiveScope, includedSectionIds);
         int tocEntries = countTocEntries(chapters, effectiveScope, includedSectionIds);
         if (effectiveScope.includeToc()) {
-            parts.add(markdownPart("Table of Contents", 1, tocMarkdown));
+            parts.add(markdownPart("Table of Contents", 1, tocMarkdown).layout(DocumentRole.TOC, true, false));
         }
 
         List<DocumentStructureExtractors.FigureEntry> figures = structureExtractors.extractFigures(scopedSections);
         List<DocumentStructureExtractors.TableEntry> tables = structureExtractors.extractTables(scopedSections);
         if (effectiveScope.includeListOfFigures()) {
-            parts.add(markdownPart("List of Figures", 1, structureExtractors.renderListOfFiguresMarkdown(figures)));
+            parts.add(markdownPart("List of Figures", 1, structureExtractors.renderListOfFiguresMarkdown(figures)).layout(DocumentRole.LIST_OF_FIGURES, true, false));
         }
         if (effectiveScope.includeListOfTables()) {
-            parts.add(markdownPart("List of Tables", 1, structureExtractors.renderListOfTablesMarkdown(tables)));
+            parts.add(markdownPart("List of Tables", 1, structureExtractors.renderListOfTablesMarkdown(tables)).layout(DocumentRole.LIST_OF_TABLES, true, false));
         }
 
         int compiledSections = appendBody(report, chapters, parts, sectionRevisions, referenceNumbers, effectiveScope, includedSectionIds);
@@ -127,7 +136,7 @@ public class ReportDocumentCompiler {
 
         String contentJson = richTextService.assembleDocumentJson(parts);
         String plainText = richTextService.plainTextFromDocumentJson(contentJson);
-        String markdown = richTextService.documentJsonToMarkdown(contentJson);
+        String markdown = richTextService.documentJsonToRenderedMarkdown(contentJson);
         CompiledAcademicDocument compiled = new CompiledAcademicDocument(
                 report.getId(),
                 report.getProject().getId(),
@@ -182,6 +191,9 @@ public class ReportDocumentCompiler {
                     continue;
                 }
                 appendSectionPart(section, 1, parts, sectionRevisions, report.getCitationStyle(), referenceNumbers);
+                int last = parts.size() - 1;
+                if (section.getParentSection() == null) parts.set(last, parts.get(last).layout(DocumentRole.FRONT_MATTER,
+                        startsNewPage(section.getTemplateGuidance(), true), false));
             }
         }
     }
@@ -192,6 +204,8 @@ public class ReportDocumentCompiler {
         int count = 0;
         boolean coursework = isCourseworkReport(report);
         DocumentNumberingPolicy numbering = DocumentNumberingPolicy.fromReport(report);
+        ReportFormattingProfile profile = ReportFormattingProfile.forReport(report);
+        boolean firstChapter = true;
         for (ResearchReportChapter chapter : chapters) {
             if (chapter.getType() == ReportChapterType.PRELIMINARY
                     || chapter.getType() == ReportChapterType.REFERENCES
@@ -201,9 +215,11 @@ public class ReportDocumentCompiler {
             if (!includeChapter(chapter, scope, includedSectionIds)) {
                 continue;
             }
-            if (!coursework) {
-                parts.add(new ReportRichTextService.DocumentPart(numbering.chapterHeading(chapter.getChapterNumber(), chapter.getTitle()), 1, null, null));
-            }
+            boolean newPage = firstChapter || (!coursework || !"DEFAULT_FALLBACK".equals(profile.ruleSources().get(ReportFormattingProfile.KEY_CHAPTER_BREAK)))
+                    && !FormattingRuleSupport.BREAK_CONTINUOUS.equals(profile.chapterBreak());
+            parts.add(new ReportRichTextService.DocumentPart(coursework ? null : numbering.chapterHeading(chapter.getChapterNumber(), chapter.getTitle()), 1, null, null)
+                    .layout(DocumentRole.CHAPTER, newPage, coursework));
+            firstChapter = false;
             for (ResearchReportSection section : sectionRepository.findAllByChapterIdAndParentSectionIsNullOrderByDisplayOrderAsc(chapter.getId())) {
                 count += appendSectionTree(section, coursework ? 1 : 2, parts, sectionRevisions, report.getCitationStyle(), referenceNumbers, scope, includedSectionIds, false);
             }
@@ -230,7 +246,7 @@ public class ReportDocumentCompiler {
             if (!includeChapter(chapter, scope, includedSectionIds)) {
                 continue;
             }
-            parts.add(new ReportRichTextService.DocumentPart(chapter.getTitle(), 1, null, null));
+            parts.add(new ReportRichTextService.DocumentPart(chapter.getTitle(), 1, null, null).layout(DocumentRole.APPENDIX, true, false));
             if ("APPENDIX".equalsIgnoreCase(report.getLiteratureMatrixInclusion())) {
                 literatureMatrixRepository.findFirstByProjectIdOrderByCreatedAtDesc(report.getProject().getId())
                         .ifPresent(matrix -> {
@@ -239,8 +255,14 @@ public class ReportDocumentCompiler {
                             }
                         });
             }
+            boolean firstAppendix = true;
             for (ResearchReportSection section : sectionRepository.findAllByChapterIdAndParentSectionIsNullOrderByDisplayOrderAsc(chapter.getId())) {
+                int start = parts.size();
                 count += appendSectionTree(section, 2, parts, sectionRevisions, report.getCitationStyle(), referenceNumbers, scope, includedSectionIds, false);
+                if (parts.size() > start) {
+                    parts.set(start, parts.get(start).layout(DocumentRole.APPENDIX, startsNewPage(section.getTemplateGuidance(), !firstAppendix), false));
+                    firstAppendix = false;
+                }
             }
         }
         return count;
@@ -280,15 +302,36 @@ public class ReportDocumentCompiler {
         parts.add(new ReportRichTextService.DocumentPart(heading, level, contentJson, plainText));
     }
 
+    public String renderSectionContentJson(ResearchReportSection section) {
+        return contentJsonForSection(section, section.getChapter().getReport().getCitationStyle(), citationNumberMap(section.getChapter().getReport()));
+    }
+
     private String contentJsonForSection(ResearchReportSection section, CitationStyle style, Map<UUID, Integer> referenceNumbers) {
         if (section.getContentJson() != null
                 && !section.getContentJson().isBlank()
                 && richTextService.isValidDocumentJson(section.getContentJson())
                 && !richTextService.plainTextFromDocumentJson(section.getContentJson()).isBlank()) {
-            return richTextService.resolveFigureLabels(section.getContentJson(), figureRenderDataForSection(section));
+            String resolved = richTextService.resolveFigureLabels(section.getContentJson(), figureRenderDataForSection(section));
+            try {
+                var document = objectMapper.readTree(resolved);
+                refreshCitationLabels(document, section, style, referenceNumbers);
+                return objectMapper.writeValueAsString(document);
+            } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+                throw new IllegalStateException("Could not render section citations", exception);
+            }
         }
         String renderedMarkdown = exportText(section, style, referenceNumbers);
         return richTextService.markdownToDocumentJson(renderedMarkdown, figureRenderDataForSection(section));
+    }
+
+    private void refreshCitationLabels(com.fasterxml.jackson.databind.JsonNode node, ResearchReportSection section,
+            CitationStyle style, Map<UUID, Integer> numbers) {
+        if ("citation".equals(node.path("type").asText()) && node instanceof com.fasterxml.jackson.databind.node.ObjectNode object) {
+            String referenceId = node.path("attrs").path("referenceId").asText("");
+            String label = replaceInlineCitationTokens("[[citation:" + referenceId + "]]", section, style, numbers);
+            object.withObject("/attrs").put("label", label).put("metadataReviewRequired", label.isBlank());
+        }
+        node.path("content").forEach(child -> refreshCitationLabels(child, section, style, numbers));
     }
 
     private Map<UUID, ReportRichTextService.FigureRenderData> figureRenderDataForSection(ResearchReportSection section) {
@@ -314,7 +357,8 @@ public class ReportDocumentCompiler {
         StringBuilder markdown = new StringBuilder();
         int number = 1;
         for (ReferenceEntry reference : references.values()) {
-            String text = citationFormattingService.format(reference, report.getCitationStyle(), CitationContext.REFERENCE_LIST, number++).text();
+            var formatted = citationFormattingService.format(reference, report.getCitationStyle(), CitationContext.REFERENCE_LIST, number++);
+            String text = formatted.metadataComplete() ? formatted.text() : "";
             if (text != null && !text.isBlank()) {
                 markdown.append(text.trim()).append("\n\n");
             }
@@ -322,7 +366,7 @@ public class ReportDocumentCompiler {
         if (markdown.isEmpty()) {
             markdown.append("*No cited references have been added to this report.*");
         }
-        parts.add(markdownPart("References", 1, markdown.toString().trim()));
+        parts.add(markdownPart("References", 1, markdown.toString().trim()).layout(DocumentRole.REFERENCES, true, false));
         return references.size();
     }
 
@@ -401,6 +445,14 @@ public class ReportDocumentCompiler {
         return new ReportRichTextService.DocumentPart(heading, level, json, richTextService.plainTextFromDocumentJson(json));
     }
 
+    /** Per-node guidance comes from the active canonical template; absence means a neutral rendering fallback. */
+    private boolean startsNewPage(String guidance, boolean fallback) {
+        String rule = Objects.toString(guidance, "").toLowerCase(Locale.ROOT).replace('_', ' ').replace('-', ' ');
+        if (rule.matches("(?s).*(?:same page|continuous|no page break).*")) return false;
+        if (rule.matches("(?s).*(?:new page|fresh page|separate page|own page|next page).*")) return true;
+        return fallback;
+    }
+
     private boolean hasContent(ResearchReportSection section) {
         if (section.getContentJson() != null
                 && richTextService.isValidDocumentJson(section.getContentJson())
@@ -444,7 +496,7 @@ public class ReportDocumentCompiler {
             }
         }
         return replaceInlineCitationTokens(text, section, style, referenceNumbers)
-                .replaceAll("\\[?E\\d+]?\\b", "")
+                .replaceAll("(?i)\\[E\\d+(?:\\s*[,;]\\s*E\\d+)*]|(?<![\\w:-])E\\d+(?![\\w-])", "")
                 .replaceAll("(?i)\\[?DOC-\\d{3,}(?:\\s*,\\s*p\\.?\\s*\\d+)?]?", "")
                 .replaceAll("[ \\t]{2,}", " ")
                 .trim();
@@ -467,6 +519,7 @@ public class ReportDocumentCompiler {
             }
             UUID projectId = section.getChapter().getReport().getProject().getId();
             ProjectReference projectReference = projectReferenceRepository.findById(referenceOrProjectReferenceId)
+                    .filter(pr -> pr.getProject().getId().equals(projectId))
                     .or(() -> projectReferenceRepository.findByProjectIdAndReferenceId(projectId, referenceOrProjectReferenceId))
                     .orElse(null);
             String replacement = "";
@@ -502,13 +555,7 @@ public class ReportDocumentCompiler {
                 references.putIfAbsent(reference.getId(), reference);
             }
         }
-        if (referenceScope == ReferenceScope.ALL_PROJECT_REFERENCES || report.isIncludeUncitedReferences()) {
-            for (ProjectReference pr : projectReferenceRepository.findAllByProjectId(report.getProject().getId())) {
-                if (pr.getStatus() == ProjectReferenceStatus.ACTIVE && pr.isAvailableForCitation() && pr.getReference() != null) {
-                    references.putIfAbsent(pr.getReference().getId(), pr.getReference());
-                }
-            }
-        }
+
         return references;
     }
 

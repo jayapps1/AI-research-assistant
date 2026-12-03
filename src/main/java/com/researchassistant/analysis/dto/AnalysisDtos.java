@@ -38,8 +38,27 @@ public final class AnalysisDtos {
             String safetyPolicy,
             List<com.researchassistant.rag.dto.response.CitationResponse> citations,
             com.researchassistant.rag.dto.response.RetrievalSummaryResponse retrievalSummary,
-            OffsetDateTime savedAt
-    ) {}
+            OffsetDateTime savedAt,
+            UUID previewQueryId
+    ) {
+        public GeneratedDraftResponse(String draftText, List<UUID> sourceIds, String safetyPolicy,
+                List<com.researchassistant.rag.dto.response.CitationResponse> citations,
+                com.researchassistant.rag.dto.response.RetrievalSummaryResponse retrievalSummary, OffsetDateTime savedAt) {
+            this(draftText, sourceIds, safetyPolicy, citations, retrievalSummary, savedAt, null);
+        }
+    }
+    public record SaveGeneratedPreviewRequest(@NotNull UUID queryId, @NotNull @jakarta.validation.constraints.Min(0) Integer expectedRevision) {}
+    public record SectionGenerationChild(UUID id, String sectionNumber, String title, SectionSemanticPurpose semanticPurpose,
+                                         SectionGenerationPolicy generationPolicy, boolean hasChildren, boolean hasContent) {}
+    public record SectionGenerationCapabilities(SectionSemanticPurpose semanticPurpose, SectionGenerationPolicy generationPolicy,
+                                                boolean requiresSourceRetrieval, List<String> generationBasis,
+                                                String hierarchyRole, List<SectionGenerationChild> children,
+                                                boolean parentIntroductionAllowed, int eligibleSubsectionCount,
+                                                boolean objectiveRepairAvailable, int revisionNumber, String contentReviewMessage) {}
+    public record SubsectionDraftResponse(UUID sectionId, String title, int expectedRevision, GeneratedDraftResponse draft,
+                                         String errorCode, String errorMessage) {}
+    public record RepairSectionHierarchyRequest(@NotNull @jakarta.validation.constraints.Min(0) Integer expectedRevision) {}
+    public record HierarchyRepairResponse(UUID recoverySnapshotId, List<SectionResponse> sections) {}
 
     public record CreateDiscussionRequest(String title, @NotBlank String discussionText, String relationToLiterature,
                                           String implications, String limitations, @Positive Integer displayOrder,
@@ -270,11 +289,14 @@ public final class AnalysisDtos {
                                   SectionSemanticPurpose semanticPurpose,
                                   SectionGenerationPolicy generationPolicy) {
         public static SectionResponse from(ResearchReportSection section) {
+            return from(section, section.getContentJson(), section.getPlainText());
+        }
+        public static SectionResponse from(ResearchReportSection section, String contentJson, String plainText) {
             return new SectionResponse(section.getId(), section.getChapter().getId(),
                     section.getParentSection() != null ? section.getParentSection().getId() : null,
                     section.getSectionNumber(),
                     section.getType(), section.getHeading(),
-                    section.getContent(), section.getContentJson(), section.getPlainText(), section.getStatus(),
+                    com.researchassistant.analysis.service.ReportRichTextService.cleanCitationStatusText(section.getContent()), contentJson, plainText, section.getStatus(),
                     section.getDisplayOrder(), section.getOrigin(), section.getSourceArtifactType(),
                     section.getSourceArtifactId(), section.getSourceRevisionNumber(), section.isSourceOutOfDate(),
                     section.isManuallyEdited(), section.isRequired(), section.isSystemDefined(), section.isAiEnabled(),
@@ -339,7 +361,7 @@ public final class AnalysisDtos {
             ResearchReport report = version.getReport();
             return new FinalDocumentResponse(version.getId(), report.getId(), version.getProject().getId(),
                     version.getVersionNumber(), version.getTitle(), version.getStatus(), version.getCitationStyle(),
-                    version.getContentJson(), version.getPlainText(), version.getSourceReportRevisionNumber(),
+                    com.researchassistant.analysis.service.ReportRichTextService.cleanCitationStatusText(version.getContentJson()), com.researchassistant.analysis.service.ReportRichTextService.cleanCitationStatusText(version.getPlainText()), version.getSourceReportRevisionNumber(),
                     report.getRevisionNumber(), version.getSourceReportRevisionNumber() != report.getRevisionNumber(),
                     version.getSectionRevisionSnapshotJson(), version.getReferencesSnapshotJson(),
                     version.getTemplateSnapshotJson(), version.getUpdatedAt(),

@@ -10,5 +10,7 @@ export default defineConfig({
     setupFiles: './src/test/setup.ts',
     globals: true,
     testTimeout: 10000,
+    // jsdom and editor imports are memory-heavy; bound contention without relaxing test deadlines.
+    maxWorkers: 2,
   },
 })

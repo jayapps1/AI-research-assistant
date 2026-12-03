@@ -5208,6 +5208,34 @@ th.sticky-col {
     break-after: page;
   }
 
+  /* Screen pagination decorations are visual only; canonical nodes supply print boundaries. */
+  .pagination-soft-break,
+  .document-pages-layer,
+  .document-ruler {
+    display: none !important;
+  }
+
+  .paginated-editor-scale,
+  .editable-page-layer,
+  .editable-page-layer .ProseMirror {
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    transform: none !important;
+    padding: 0 !important;
+  }
+
+  .report-page-break,
+  .report-section-break {
+    height: 0 !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    break-after: page;
+    page-break-after: always;
+  }
+
   .ProseMirror {
     font-family: "Times New Roman", Times, serif !important;
     font-size: 12pt !important;

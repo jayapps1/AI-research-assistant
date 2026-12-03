@@ -51,7 +51,7 @@ public class CitationFormattingService {
                 text = context == CitationContext.IN_TEXT_NARRATIVE ? author + " (" + year + ")" : "(" + author + ", " + year + ")";
             }
         }
-        return new FormattedCitation(text, warnings, warnings.isEmpty());
+        return new FormattedCitation(text, warnings, !incomplete);
     }
 
     private String authorYearReference(ReferenceEntry ref, List<ReferenceAuthor> authors, CitationStyle style, boolean incomplete) {
@@ -157,7 +157,7 @@ public class CitationFormattingService {
         if (ref.getPublicationYear() == null) warnings.add("Missing publication year.");
         if (cleanTitleForOutput(ref.getTitle()) == null) warnings.add("Missing title.");
         if (looksLikeFilenameTitle(ref.getTitle())) warnings.add("Reference title appears to be a filename or internal placeholder.");
-        if (ref.getType() == ReferenceType.JOURNAL_ARTICLE && ref.getContainerTitle() == null) warnings.add("Missing journal/container title.");
+        if (ref.getType() == ReferenceType.JOURNAL_ARTICLE && (blank(ref.getContainerTitle()) || "Source details pending".equalsIgnoreCase(ref.getContainerTitle()))) warnings.add("Missing journal/container title.");
         return warnings;
     }
 
@@ -230,6 +230,8 @@ public class CitationFormattingService {
                 + (author.getMiddleName() == null ? "" : author.getMiddleName() + " ")
                 + (author.getFamilyName() == null ? "" : author.getFamilyName() + " ")
                 + (author.getLiteralName() == null ? "" : author.getLiteralName())).toLowerCase(Locale.ROOT).trim();
+        if (value.replaceAll("[^a-z]", "").matches("here|unknown|anonymous|pending")) return true;
+        if (value.contains("type equation here") || value.contains("available online") || value.equals("research article")) return true;
         if (value.contains("& and") || value.matches(".*\\band\\s*$")) return true;
         if (value.contains("doi") || value.contains("issn") || value.contains("isbn")) return true;
         if (value.matches(".*\\b(algorithm|optimization|deployment|coverage|wireless|students)\\b.*")) return true;

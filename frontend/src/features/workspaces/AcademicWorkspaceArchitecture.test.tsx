@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { projectApi, reportApi, workspaceApi } from '../../api/endpoints';
 import { clearTokens, setTokens } from '../../api/tokens';
 import { ThemeProvider } from '../../app/ThemeProvider';
@@ -64,11 +64,15 @@ vi.mock('../../api/endpoints', () => ({
   },
 }));
 
+const clients: QueryClient[] = [];
+afterEach(() => { clients.splice(0).forEach(client => client.clear()); });
+
 function renderWithClient(ui: React.ReactElement, initialRoute = '/') {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
 
+  clients.push(queryClient);
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[initialRoute]}>
@@ -238,6 +242,19 @@ describe('Academic Workspace Architecture & Types', () => {
         })
       );
     });
+  });
+
+  it.each(['SOFTWARE_SYSTEM_DEVELOPMENT', 'ENGINEERING_PROJECT', 'RESEARCH_BASED_PROJECT', 'BUSINESS_PROJECT', 'GENERAL_ACADEMIC_PROJECT', 'OTHER'])('shows appropriate brief fields for %s', async (type) => {
+    const user = userEvent.setup();
+    renderWithClient(<CreateProjectModal open onClose={vi.fn()} defaultWorkspaceId="ws-test-1" />);
+    await user.click(screen.getByRole('button', { name: /Academic Project/i }));
+    await user.click(screen.getByRole('button', { name: /Continue/i }));
+    await user.selectOptions(screen.getByLabelText('Project Type'), type);
+    await user.click(screen.getByText('Project Brief (optional)'));
+    expect(screen.getByLabelText('Problem Being Addressed')).toBeVisible();
+    expect(screen.getByLabelText('Proposed Solution')).toBeVisible();
+    if (type === 'SOFTWARE_SYSTEM_DEVELOPMENT') expect(screen.getByLabelText('What are you developing?')).toBeVisible();
+    else expect(screen.queryByLabelText('What are you developing?')).toBeNull();
   });
 
   it('configures Coursework workspace without forced methodology, aim, or hypotheses', async () => {

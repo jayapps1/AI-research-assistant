@@ -86,6 +86,9 @@ import java.util.UUID;
 @Service
 @Transactional
 public class DocumentService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.researchassistant.reference.service.ProjectReferenceRegistryService referenceRegistryService;
+
 
     private static final String PDF = "application/pdf";
     private static final String TEXT = "text/plain";
@@ -424,6 +427,10 @@ public class DocumentService {
                 document.getId(),
                 document.getProject().getId()
         );
+        var canonical = referenceRegistryService.ensureForDocument(document, document.getCurrentVersion(), user);
+        canonical.getReference().setMetadataSource(null);
+        canonical.getReference().setMetadataStatus(ReferenceMetadataStatus.PARTIAL);
+        referenceRegistryService.ensureForDocument(document, document.getCurrentVersion(), user);
         return toDocumentResponse(document);
     }
 

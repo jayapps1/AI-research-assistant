@@ -74,7 +74,61 @@ public record CreateResearchProjectRequest(
         Boolean includeUrl,
 
         TemplateSource activeTemplateSource
+,
+        @jakarta.validation.Valid ProjectBriefDto projectBrief
 ) {
+    public CreateResearchProjectRequest(UUID workspaceId,
+
+        String title,
+
+        String description,
+
+        com.researchassistant.project.entity.AcademicWorkspaceType workspaceType,
+
+        com.researchassistant.project.entity.AcademicProjectType projectType,
+
+        String institution,
+
+        String department,
+
+        String programme,
+
+        String academicYear,
+
+        String supervisor,
+
+        String courseName,
+
+        String courseCode,
+
+        String lecturer,
+
+        LocalDate deadline,
+
+        String researchAim,
+
+        String studyArea,
+
+        String researchType,
+
+        String keywords,
+
+        UUID reportTemplateId,
+
+        com.researchassistant.analysis.entity.CitationStyle citationStyle,
+
+        Boolean citationStyleLocked,
+
+        com.researchassistant.analysis.entity.CitationPresentation citationPresentation,
+
+        String bibliographySort,
+
+        Boolean includeDoi,
+
+        Boolean includeUrl,
+
+        TemplateSource activeTemplateSource) { this(workspaceId, title, description, workspaceType, projectType, institution, department, programme, academicYear, supervisor, courseName, courseCode, lecturer, deadline, researchAim, studyArea, researchType, keywords, reportTemplateId, citationStyle, citationStyleLocked, citationPresentation, bibliographySort, includeDoi, includeUrl, activeTemplateSource, null); }
+
     public CreateResearchProjectRequest(
             UUID workspaceId,
             String title,

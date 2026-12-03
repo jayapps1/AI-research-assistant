@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ReportRichEditor } from './ReportRichEditor';
 
@@ -75,6 +75,46 @@ describe('ReportRichEditor hydration', () => {
     expect(pageBreak).toBeInTheDocument();
     expect(pageBreak?.querySelector('span')).not.toBeInTheDocument();
     expect(pageBreak?.textContent).toBe('');
+  });
+
+  it('hydrates canonical structural breaks unchanged in the final editor and A4 preview', async () => {
+    const contentJson=JSON.stringify({type:'doc',content:[
+      {type:'paragraph',content:[{type:'text',text:'Institutional title page'}]},
+      {type:'pageBreak'},
+      {type:'heading',attrs:{level:1},content:[{type:'text',text:'Table of Contents'}]},
+      {type:'paragraph',content:[{type:'text',text:'Chapter entries flow together'}]},
+      {type:'pageBreak'},
+      {type:'heading',attrs:{level:1},content:[{type:'text',text:'CHAPTER TWO — LITERATURE REVIEW'}]},
+      {type:'heading',attrs:{level:2},content:[{type:'text',text:'2.1 Digital agriculture'}]},
+      {type:'paragraph',content:[{type:'text',text:'Body content flows normally'}]},
+    ]});
+    const save=vi.fn().mockResolvedValue(undefined);
+    const {container,rerender}=render(<ReportRichEditor contentJson={contentJson} hydrationKey="compiled-pages" onSave={save} />);
+    await screen.findByText('Institutional title page');
+    expect(container.querySelectorAll('.report-page-break')).toHaveLength(2);
+    expect(container.querySelectorAll('.chapter-soft-break')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button',{name:/^save$/i}));
+    await waitFor(()=>expect(save).toHaveBeenCalled());
+    const saved=JSON.parse(save.mock.calls.at(-1)?.[0].contentJson);
+    expect(saved.content.map((node:{type:string})=>node.type)).toEqual(JSON.parse(contentJson).content.map((node:{type:string})=>node.type));
+    rerender(<ReportRichEditor contentJson={contentJson} hydrationKey="compiled-preview" readOnly />);
+    await screen.findByText('Body content flows normally');
+    expect(container.querySelectorAll('.report-page-break')).toHaveLength(2);
+  });
+
+  it('repaginates canonical breaks when a compiled preview arrives asynchronously without autosaving', async () => {
+    const save=vi.fn();
+    const {container,rerender}=render(<ReportRichEditor contentJson="" hydrationKey="preview-loading" isLoading readOnly onSave={save} />);
+    await act(async()=>new Promise<void>(resolve=>window.requestAnimationFrame(()=>resolve())));
+    expect(container.querySelectorAll('.document-pages-layer .document-page')).toHaveLength(1);
+    const contentJson=JSON.stringify({type:'doc',content:[
+      {type:'paragraph',content:[{type:'text',text:'Title content'}]}, {type:'pageBreak'},
+      {type:'heading',attrs:{level:1},content:[{type:'text',text:'Table of Contents'}]}, {type:'pageBreak'},
+      {type:'heading',attrs:{level:1},content:[{type:'text',text:'CHAPTER ONE — INTRODUCTION'}]},
+    ]});
+    rerender(<ReportRichEditor contentJson={contentJson} hydrationKey="compiled-preview-ready" readOnly onSave={save} />);
+    await waitFor(()=>expect(container.querySelectorAll('.document-pages-layer .document-page')).toHaveLength(3));
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('renders clean centered A4 pages without navigation or artificial page numbers', async () => {

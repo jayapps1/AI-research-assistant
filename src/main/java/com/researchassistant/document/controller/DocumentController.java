@@ -53,6 +53,17 @@ public class DocumentController {
         this.authenticatedUserResolver = authenticatedUserResolver;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.researchassistant.document.metadata.SourceCitationMetadataService citationMetadataService;
+
+    @PostMapping("/documents/{documentId}/citation-metadata")
+    public DocumentResponse importCitationMetadata(Authentication authentication, @PathVariable UUID documentId,
+            @RequestBody com.researchassistant.document.metadata.SourceCitationMetadataService.ImportMetadataRequest request) {
+        User user = authenticatedUserResolver.requireActiveUser(authentication);
+        citationMetadataService.apply(documentId, user, request);
+        return documentService.getDocument(documentId, user);
+    }
+
     @PostMapping(
             value = "/projects/{projectId}/documents",
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE

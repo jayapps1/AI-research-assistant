@@ -130,7 +130,12 @@ public class ReferenceLibraryService {
             entry.setMetadataReviewStatus(ReferenceMetadataStatus.VERIFIED.name());
             entry.setVerifiedAt(OffsetDateTime.now());
         }
-        if (request.authors() != null) { authorRepository.deleteAll(authorRepository.findAllByReferenceIdOrderByDisplayOrderAsc(entry.getId())); saveAuthors(entry, request.authors()); }
+        if (request.authors() != null) {
+            authorRepository.deleteAll(authorRepository.findAllByReferenceIdOrderByDisplayOrderAsc(entry.getId()));
+            // Hibernate otherwise schedules inserts before deletes, colliding with the author-order unique key.
+            authorRepository.flush();
+            saveAuthors(entry, request.authors());
+        }
         if (request.availableForCitation() != null) {
             pr.setAvailableForCitation(request.availableForCitation());
         }

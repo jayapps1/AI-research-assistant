@@ -1,12 +1,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { billingApi, workspaceApi } from '../api/endpoints';
 import { publicApi } from '../api/public';
 import { clearTokens, setTokens } from '../api/tokens';
 import { WorkspaceProvider } from '../features/workspaces/WorkspaceProvider';
 import { BillingPage } from './BillingPage';
+
+const clients: QueryClient[] = [];
+afterEach(() => { clients.splice(0).forEach(client => client.clear()); });
 
 function renderBillingPage(workspace: { id: string; name: string } | null) {
   clearTokens();
@@ -22,6 +25,7 @@ function renderBillingPage(workspace: { id: string; name: string } | null) {
 
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
+  clients.push(queryClient);
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
@@ -36,6 +40,11 @@ function renderBillingPage(workspace: { id: string; name: string } | null) {
 describe('BillingPage Component', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    // Every enabled query must be mocked; credit queries previously escaped to the real API.
+    vi.spyOn(billingApi, 'aiCredits').mockResolvedValue({ availableCredits: 0 } as never);
+    vi.spyOn(billingApi, 'aiCreditPacks').mockResolvedValue([]);
+    vi.spyOn(billingApi, 'aiCreditLedger').mockResolvedValue({ content: [], totalPages: 0 } as never);
+    vi.spyOn(workspaceApi, 'ensurePersonal').mockImplementation(() => new Promise(() => {}));
   });
 
   it('renders clean empty state when no workspace is selected', async () => {

@@ -163,6 +163,21 @@ public class AcademicSectionGenerationService {
         this.generatedFigureService = generatedFigureService;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.researchassistant.rag.repository.GroundedAnswerRepository rawAnswerRepository;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.researchassistant.rag.repository.AnswerCitationRepository answerCitationRepository;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.researchassistant.rag.citation.UserFacingCitationRenderer citationRenderer;
+
+    private String boundReportText(GroundedAnswerResponse response) {
+        if (rawAnswerRepository == null) return response.answer();
+        return transactionTemplate.execute(tx -> rawAnswerRepository.findByQueryId(response.queryId())
+                .map(raw -> citationRenderer.renderBindings(raw.getAnswerText(),
+                        answerCitationRepository.findAllByAnswerIdOrderByCitationOrdinalAsc(raw.getId())))
+                .orElse(response.answer()));
+    }
+
     public record AcademicSectionGenerationContext(
             UUID workspaceId,
             AcademicWorkspaceType workspaceType,
@@ -199,8 +214,24 @@ public class AcademicSectionGenerationService {
      * Central generation execution method.
      */
     public GeneratedDraftResponse generate(AcademicSectionGenerationContext context, User user) {
-        if (context.projectId() != null) {
-            authorizationService.requireProjectEditor(context.projectId(), user);
+        ResearchProject project = context.projectId() == null ? null : transactionTemplate.execute(tx ->
+                authorizationService.requireProjectEditor(context.projectId(), user).project());
+        if (context.targetSectionId() != null) {
+            transactionTemplate.executeWithoutResult(tx -> {
+                var target = sectionRepository.findWithChapterReportProjectById(context.targetSectionId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Report section not found."));
+                if (!target.getChapter().getReport().getProject().getId().equals(context.projectId()))
+                    throw new IllegalArgumentException("Section does not belong to the selected project.");
+            });
+        }
+        var hierarchy = context.targetSectionId() == null ? new SectionGenerationHierarchy.View(List.of(), List.of(), false)
+                : transactionTemplate.execute(tx -> hierarchyFor(sectionRepository.findWithChapterReportProjectById(context.targetSectionId()).orElseThrow()));
+        hierarchy.requireGenerationAllowed();
+        if (project != null && project.getAcademicProjectType() == AcademicProjectType.OTHER
+                && (project.getDescription() == null || project.getDescription().trim().length() < 30)
+                && (project.getProjectBrief() == null || project.getProjectBrief().getProposedSolution() == null
+                    || project.getProjectBrief().getProposedSolution().trim().length() < 30)) {
+            throw new IllegalArgumentException("Describe the nature of this project in its overview or brief before generation.");
         }
 
         SectionGenerationPolicy policy = context.generationPolicy() != null
@@ -247,8 +278,8 @@ public class AcademicSectionGenerationService {
         }
 
         AcademicSectionPromptService.SectionGenerationContext promptContext = new AcademicSectionPromptService.SectionGenerationContext(
-                context.workspaceType(),
-                context.projectType(),
+                project == null ? context.workspaceType() : project.getWorkspaceType(),
+                project == null ? context.projectType() : project.getAcademicProjectType(),
                 "REPORT",
                 context.chapterTitle(),
                 context.targetSectionId(),
@@ -270,15 +301,20 @@ public class AcademicSectionGenerationService {
                 context.analysisRunsCount(),
                 context.templateRequirements(),
                 context.customInstructions(),
-                context.selectedSourceScope(),
+                promptService.requiresSourceRetrieval(purpose, policy) ? context.selectedSourceScope() : "NONE",
                 figureContexts
         );
 
-        String prompt = promptService.build(promptContext);
+        String prompt = promptService.build(promptContext, hierarchy.container()) + hierarchy.contract() + persistentBrief(project) + approvedContext(context);
         String retrievalQuery = promptService.buildRetrievalQuery(promptContext);
+        if (project != null && project.getProjectBrief() != null) {
+            var brief = project.getProjectBrief();
+            retrievalQuery += " " + java.util.Objects.toString(brief.getProblemBeingAddressed(), "")
+                    + " " + java.util.Objects.toString(brief.getProjectContext(), "");
+        }
 
         // 4. Source Scope selection
-        Set<UUID> documentIds = resolveDocumentScope(context, policy);
+        Set<UUID> documentIds = promptService.requiresSourceRetrieval(promptContext) ? resolveDocumentScope(context, policy) : Set.of();
 
         SubmitRagQueryRequest ragRequest = new SubmitRagQueryRequest(
                 prompt,
@@ -296,6 +332,8 @@ public class AcademicSectionGenerationService {
                         ragRequest,
                         "Generate " + context.sectionTitle()
                 )
+                : !promptService.requiresSourceRetrieval(promptContext)
+                ? ragQueryService.submitProjectContext(context.projectId(), user, ragRequest, "Generate " + context.sectionTitle())
                 : ragQueryService.submitForProject(
                         context.projectId(),
                         user,
@@ -309,12 +347,13 @@ public class AcademicSectionGenerationService {
 
         if ("PREVIEW".equals(mode) || context.targetSectionId() == null) {
             return new GeneratedDraftResponse(
-                    answer.answer(),
+                    richTextService.documentJsonToRenderedMarkdown(richTextService.markdownToDocumentJson(normalizeGeneratedBody(context.targetSectionId(), context.sectionTitle(), boundReportText(answer)))),
                     answer.citations() != null ? answer.citations().stream().map(CitationResponse::documentId).distinct().toList() : List.of(),
                     "PREVIEW",
                     answer.citations(),
                     answer.retrievalSummary(),
-                    OffsetDateTime.now()
+                    OffsetDateTime.now(),
+                    answer.queryId()
             );
         } else if ("APPEND".equals(mode)) {
             return persistGeneratedSectionAppend(context.targetSectionId(), answer, user);
@@ -323,11 +362,108 @@ public class AcademicSectionGenerationService {
         }
     }
 
+    public com.researchassistant.analysis.dto.AnalysisDtos.SectionGenerationCapabilities capabilities(UUID sectionId, User user) {
+        return transactionTemplate.execute(tx -> {
+            var section = sectionRepository.findWithChapterReportProjectById(sectionId).orElseThrow(() -> new ResourceNotFoundException("Report section not found."));
+            authorizationService.requireProjectEditor(section.getChapter().getReport().getProject().getId(), user);
+            var hierarchy = hierarchyFor(section);
+            var children = hierarchy.children().stream().map(child -> new com.researchassistant.analysis.dto.AnalysisDtos.SectionGenerationChild(child.getId(), child.getSectionNumber(), child.getHeading(),
+                    child.resolveSemanticPurpose(), child.resolveGenerationPolicy(), sectionRepository.countByParentSectionId(child.getId()) > 0, SectionGenerationHierarchy.hasBody(child))).toList();
+            boolean repair = !SectionGenerationHierarchy.objectiveRepairPlan(section, hierarchy, richTextService).isEmpty()
+                    && citationRepository.findAllBySectionIdOrderByCitationOrdinalAsc(sectionId).isEmpty()
+                    && hierarchy.children().stream().allMatch(child -> sectionRepository.countByParentSectionId(child.getId()) == 0);
+            return new com.researchassistant.analysis.dto.AnalysisDtos.SectionGenerationCapabilities(section.resolveSemanticPurpose(), section.resolveGenerationPolicy(),
+                    promptService.requiresSourceRetrieval(section.resolveSemanticPurpose(), section.resolveGenerationPolicy()), promptService.generationBasis(section.resolveSemanticPurpose()),
+                    hierarchy.container() ? "STRUCTURAL_CONTAINER" : "LEAF", children, hierarchy.container() && hierarchy.introductionAllowed(), eligibleSubsections(section).size(), repair, section.getRevisionNumber(),
+                    hierarchy.container() && SectionGenerationHierarchy.hasBody(section) && !repair ? "Existing parent content is preserved. Review it manually before moving or replacing subsection content." : null);
+        });
+    }
+
+    private SectionGenerationHierarchy.View hierarchyFor(ResearchReportSection section) {
+        return SectionGenerationHierarchy.inspect(section, sectionRepository::findAllByParentSectionIdOrderByDisplayOrderAsc);
+    }
+
+    public List<com.researchassistant.analysis.dto.AnalysisDtos.SectionGenerationChild> eligibleSubsections(UUID parentId, User user) {
+        return transactionTemplate.execute(tx -> {
+            var parent = sectionRepository.findWithChapterReportProjectById(parentId).orElseThrow(() -> new ResourceNotFoundException("Report section not found."));
+            authorizationService.requireProjectEditor(parent.getChapter().getReport().getProject().getId(), user);
+            if (!parent.isAiEnabled() || parent.resolveGenerationPolicy() == SectionGenerationPolicy.DETERMINISTIC)
+                throw new IllegalArgumentException("AI subsection generation is disabled for this section.");
+            var hierarchy = hierarchyFor(parent); // validate actual relationships before traversing
+            if (SectionGenerationHierarchy.hasBody(parent) && !hierarchy.introductionAllowed())
+                throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
+                        "Review or repair existing parent content before generating its subsections. The parent body will not be deleted automatically.");
+            return eligibleSubsections(parent).stream().map(child -> new com.researchassistant.analysis.dto.AnalysisDtos.SectionGenerationChild(child.getId(), child.getSectionNumber(), child.getHeading(), child.resolveSemanticPurpose(), child.resolveGenerationPolicy(), false, false)).toList();
+        });
+    }
+
+    private List<ResearchReportSection> eligibleSubsections(ResearchReportSection parent) {
+        if (!parent.isAiEnabled() || parent.resolveGenerationPolicy() == SectionGenerationPolicy.DETERMINISTIC) return List.of();
+        var eligible = new ArrayList<ResearchReportSection>();
+        for (var child : sectionRepository.findAllByParentSectionIdOrderByDisplayOrderAsc(parent.getId())) {
+            if (sectionRepository.countByParentSectionId(child.getId()) > 0) eligible.addAll(eligibleSubsections(child));
+            else if (child.isAiEnabled() && child.resolveGenerationPolicy() != SectionGenerationPolicy.DETERMINISTIC
+                    && !SectionGenerationHierarchy.hasBody(child) && !child.isManuallyEdited()) eligible.add(child);
+        }
+        return eligible;
+    }
+
+    private String normalizeGeneratedBody(UUID sectionId, String heading, String raw) {
+        String normalized = markdownRenderer.normalizeSectionMarkdown(heading, raw);
+        if (sectionId != null) transactionTemplate.executeWithoutResult(tx -> {
+            var section = sectionRepository.findWithChapterReportProjectById(sectionId).orElseThrow(() -> new ResourceNotFoundException("Report section not found."));
+            SectionGenerationHierarchy.validateBody(section, hierarchyFor(section), normalized);
+        });
+        return normalized;
+    }
+
+    public GeneratedDraftResponse savePreview(UUID sectionId, User user, com.researchassistant.analysis.dto.AnalysisDtos.SaveGeneratedPreviewRequest request) {
+        return transactionTemplate.execute(tx -> {
+            var section = sectionRepository.findByIdForUpdate(sectionId).orElseThrow(() -> new ResourceNotFoundException("Report section not found."));
+            var projectId = section.getChapter().getReport().getProject().getId();
+            authorizationService.requireProjectEditor(projectId, user);
+            if (section.resolveGenerationPolicy() == SectionGenerationPolicy.DETERMINISTIC) throw new IllegalArgumentException("Deterministic sections cannot accept an AI preview.");
+            if (section.getRevisionNumber() != request.expectedRevision()) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT, "Section changed since preview. Reopen the assistant before saving.");
+            var stored = rawAnswerRepository.findByQueryId(request.queryId()).orElseThrow(() -> new ResourceNotFoundException("Generated preview not found."));
+            if (!stored.getQuery().getConversation().getProject().getId().equals(projectId)) throw new IllegalArgumentException("Preview belongs to a different project.");
+            if (stored.getStatus() != com.researchassistant.rag.entity.GroundedAnswerStatus.VERIFIED) throw new IllegalArgumentException("Only a successfully generated preview can be saved.");
+            var answer = ragQueryService.get(request.queryId(), user); // authorizes ownership; retrieval only, never AI
+            return persistGeneratedSection(sectionId, answer, user, true);
+        });
+    }
+
+    private String persistentBrief(ResearchProject project) {
+        if (project == null) return "";
+        StringBuilder out = new StringBuilder("\nPERSISTENT PROJECT UNDERSTANDING (planned context, not scholarly or completion evidence):\n");
+        out.append("Title: ").append(project.getTitle()).append("\nOverview: ").append(project.getDescription()).append("\n");
+        var brief = com.researchassistant.project.dto.ProjectBriefDto.from(project.getProjectBrief());
+        if (brief != null) out.append(brief).append("\n");
+        return out.toString();
+    }
+
+    private String approvedContext(AcademicSectionGenerationContext context) {
+        if (context.reportId() == null) return "";
+        return transactionTemplate.execute(tx -> {
+            StringBuilder out = new StringBuilder("\nAPPROVED SECTION CLAIM AWARENESS: Preserve established facts; avoid repeating these claims/statistics/definitions verbatim. Reusing a source is permitted.\n");
+            sectionRepository.findAllByReportIdOrderByChapterDisplayOrderAscDisplayOrderAsc(context.reportId()).stream()
+                    .filter(s -> s.getChapter().getReport().getProject().getId().equals(context.projectId()))
+                    .filter(s -> s.getStatus() == ReportSectionStatus.ACCEPTED)
+                    .filter(s -> !s.getId().equals(context.targetSectionId()))
+                    .limit(8).forEach(s -> {
+                        String text = s.getPlainText() != null ? s.getPlainText() : s.getContent();
+                        if (text != null) out.append(s.getHeading()).append(": ").append(text.substring(0, Math.min(1100, text.length()))).append("\n");
+                    });
+            return out.toString();
+        });
+    }
+
     private void validateEvidenceGating(UUID projectId, SectionSemanticPurpose purpose) {
         long evidenceCount = evidenceRepository != null ? evidenceRepository.countByProjectId(projectId) : 0;
         if (purpose == SectionSemanticPurpose.TESTING) {
             long runs = runRepository.countByProjectId(projectId);
-            if (runs == 0 && evidenceCount == 0) {
+            long tests = evidenceRepository == null ? 0 : evidenceRepository.findAllByProjectIdAndEvidenceTypeOrderByDisplayOrderAscCreatedAtAsc(
+                    projectId, com.researchassistant.evidence.entity.EvidenceType.TEST_RESULT).size();
+            if (runs == 0 && tests == 0) {
                 throw new InsufficientProjectEvidenceException(
                         "Testing section generation requires actual test execution records, analysis runs, or project test evidence. Please record test runs or upload test evidence before generating this section."
                 );
@@ -359,6 +495,10 @@ public class AcademicSectionGenerationService {
     }
 
     private Set<UUID> resolveDocumentScope(AcademicSectionGenerationContext context, SectionGenerationPolicy policy) {
+        if ("SELECTED_DOCUMENTS".equals(context.selectedSourceScope())
+                && (context.selectedDocumentIds() == null || context.selectedDocumentIds().isEmpty())) {
+            throw new IllegalArgumentException("Select at least one research source for selected-source generation.");
+        }
         Set<UUID> documentIds;
         if (policy == SectionGenerationPolicy.SOURCE_GROUNDED_AI) {
             documentIds = context.selectedDocumentIds() == null
@@ -385,14 +525,19 @@ public class AcademicSectionGenerationService {
     }
 
     private GeneratedDraftResponse persistGeneratedSection(UUID sectionId, GroundedAnswerResponse answer, User user) {
+        return persistGeneratedSection(sectionId, answer, user, false);
+    }
+
+    private GeneratedDraftResponse persistGeneratedSection(UUID sectionId, GroundedAnswerResponse answer, User user, boolean preserveReviewedDraft) {
         return transactionTemplate.execute(status -> {
             ResearchReportSection managedSection = sectionRepository.findByIdForUpdate(sectionId)
                     .orElseThrow(() -> new ResourceNotFoundException("Report section not found."));
-            String normalizedMarkdown = markdownRenderer.normalizeSectionMarkdown(managedSection.getHeading(), answer.answer());
+            String normalizedMarkdown = markdownRenderer.normalizeSectionMarkdown(managedSection.getHeading(), boundReportText(answer));
+            SectionGenerationHierarchy.validateBody(managedSection, hierarchyFor(managedSection), normalizedMarkdown);
             Map<UUID, ReportRichTextService.FigureRenderData> figureRenderData = figureRenderDataForSection(managedSection);
             boolean figureOpportunityDetected = containsStructuredFigureRequest(normalizedMarkdown);
             int generatedFigureCount = 0;
-            if (generatedFigureService != null) {
+            if (generatedFigureService != null && !preserveReviewedDraft) {
                 AcademicGeneratedFigureService.FigureProcessingResult processed =
                         generatedFigureService.process(managedSection, normalizedMarkdown, user);
                 normalizedMarkdown = processed.markdown();
@@ -400,6 +545,7 @@ public class AcademicSectionGenerationService {
                 figureRenderData.putAll(processed.figures());
                 generatedFigureCount = processed.figures().size();
             }
+            checkRedundancy(managedSection, normalizedMarkdown);
             managedSection.setContent(normalizedMarkdown);
             managedSection.setContentJson(richTextService.markdownToDocumentJson(normalizedMarkdown, figureRenderData));
             managedSection.setPlainText(richTextService.plainTextFromDocumentJson(managedSection.getContentJson()));
@@ -409,16 +555,14 @@ public class AcademicSectionGenerationService {
             managedSection.setSourceOutOfDate(false);
             managedSection.setRevisionNumber(managedSection.getRevisionNumber() + 1);
             sectionRepository.save(managedSection);
-            if (managedSection.resolveGenerationPolicy() == SectionGenerationPolicy.SOURCE_GROUNDED_AI) {
-                persistSectionCitations(managedSection, answer, user);
-            }
+            persistSectionCitations(managedSection, answer, user);
             String headingLower = managedSection.getHeading() != null ? managedSection.getHeading().toLowerCase(Locale.ROOT) : "";
             boolean isLiteratureReview = managedSection.getType() == ReportSectionType.LITERATURE_REVIEW
                     || headingLower.contains("literature review")
                     || headingLower.contains("related systems")
                     || headingLower.contains("previous studies")
                     || headingLower.contains("conceptual review");
-            if (isLiteratureReview) {
+            if (isLiteratureReview && !preserveReviewedDraft) {
                 cleanLiteratureReviewAndExtractMatrix(managedSection.getChapter().getReport(), user);
                 managedSection = sectionRepository.findByIdForUpdate(sectionId)
                         .orElseThrow(() -> new ResourceNotFoundException("Report section not found."));
@@ -443,7 +587,8 @@ public class AcademicSectionGenerationService {
             ResearchReportSection managedSection = sectionRepository.findByIdForUpdate(sectionId)
                     .orElseThrow(() -> new ResourceNotFoundException("Report section not found."));
             String existing = managedSection.getContent() != null ? managedSection.getContent() : "";
-            String normalizedNew = markdownRenderer.normalizeSectionMarkdown(managedSection.getHeading(), answer.answer());
+            String normalizedNew = markdownRenderer.normalizeSectionMarkdown(managedSection.getHeading(), boundReportText(answer));
+            SectionGenerationHierarchy.validateBody(managedSection, hierarchyFor(managedSection), normalizedNew);
             Map<UUID, ReportRichTextService.FigureRenderData> figureRenderData = figureRenderDataForSection(managedSection);
             boolean figureOpportunityDetected = containsStructuredFigureRequest(normalizedNew);
             int generatedFigureCount = 0;
@@ -455,7 +600,9 @@ public class AcademicSectionGenerationService {
                 figureRenderData.putAll(processed.figures());
                 generatedFigureCount = processed.figures().size();
             }
+            checkRedundancy(managedSection, normalizedNew);
             String appended = existing.isBlank() ? normalizedNew : existing + "\n\n" + normalizedNew;
+            SectionGenerationHierarchy.validateBody(managedSection, hierarchyFor(managedSection), appended);
             managedSection.setContent(appended);
             managedSection.setContentJson(richTextService.markdownToDocumentJson(appended, figureRenderData));
             managedSection.setPlainText(richTextService.plainTextFromDocumentJson(managedSection.getContentJson()));
@@ -464,8 +611,8 @@ public class AcademicSectionGenerationService {
             managedSection.setUpdatedBy(user);
             managedSection.setRevisionNumber(managedSection.getRevisionNumber() + 1);
             sectionRepository.save(managedSection);
-            if (managedSection.resolveGenerationPolicy() == SectionGenerationPolicy.SOURCE_GROUNDED_AI) {
-                persistSectionCitations(managedSection, answer, user);
+            if (!answer.citations().isEmpty()) {
+                persistSectionCitations(managedSection, answer, user, true);
             }
             log.info("Section generation figure diagnostics: sectionType={} figurePolicy={} figureOpportunityDetected={} generatedFigureCount={} persistedFigureCount={} renderedFigureCount={}",
                     managedSection.getType(), managedSection.resolveGenerationPolicy(), figureOpportunityDetected,
@@ -480,6 +627,15 @@ public class AcademicSectionGenerationService {
                     managedSection.getUpdatedAt()
             );
         });
+    }
+
+    private void checkRedundancy(ResearchReportSection target, String proposed) {
+        for (var other : sectionRepository.findAllByChapterReportId(target.getChapter().getReport().getId())) {
+            if (!other.getId().equals(target.getId()) && other.getStatus() == ReportSectionStatus.ACCEPTED
+                    && SectionRedundancy.substantialOverlap(proposed, other.getPlainText() != null ? other.getPlainText() : other.getContent())) {
+                throw new IllegalStateException("Draft substantially duplicates accepted section '" + other.getHeading() + "'. Revise or regenerate with a narrower focus.");
+            }
+        }
     }
 
     private Map<UUID, ReportRichTextService.FigureRenderData> figureRenderDataForSection(ResearchReportSection section) {
@@ -510,11 +666,20 @@ public class AcademicSectionGenerationService {
     }
 
     private void persistSectionCitations(ResearchReportSection section, GroundedAnswerResponse answer, User user) {
-        citationRepository.deleteAllBySectionId(section.getId());
-        citationRepository.flush();
+        persistSectionCitations(section, answer, user, false);
+    }
+
+    private void persistSectionCitations(ResearchReportSection section, GroundedAnswerResponse answer, User user, boolean append) {
+        int firstOrdinal = append ? citationRepository.findAllBySectionIdOrderByCitationOrdinalAsc(section.getId()).stream()
+                .mapToInt(ResearchReportCitation::getCitationOrdinal).max().orElse(0) + 1 : 1;
+        if (!append) {
+            citationRepository.deleteAllBySectionId(section.getId());
+            citationRepository.flush();
+        }
+        if (answer.citations().isEmpty()) return;
         List<RagQueryEvidence> evidence = ragEvidenceRepository.findWithTraceByQueryIdOrderByEvidenceOrdinalAsc(answer.queryId());
         List<ResearchReportCitation> citations = new ArrayList<>();
-        int ordinal = 1;
+        int ordinal = firstOrdinal;
         for (CitationResponse renderedCitation : answer.citations()) {
             RagQueryEvidence matched = evidence.stream()
                     .filter(item -> item.getDocumentId().equals(renderedCitation.documentId()))

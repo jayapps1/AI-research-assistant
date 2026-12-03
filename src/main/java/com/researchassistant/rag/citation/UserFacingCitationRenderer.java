@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
 @Service
 public class UserFacingCitationRenderer {
 
-    private static final Pattern RAW_EVIDENCE_MARKER = Pattern.compile("\\[?E\\d+]?\\b");
+    private static final Pattern RAW_EVIDENCE_MARKER = Pattern.compile("(?i)\\[E\\d+(?:\\s*[,;]\\s*E\\d+)*]|(?<![\\w:-])E\\d+(?![\\w-])");
     private static final Pattern RAW_DOCUMENT_PROVENANCE = Pattern.compile("\\[?DOC-\\d{3,}(?:\\s*,\\s*p\\.?\\s*\\d+)?]?", Pattern.CASE_INSENSITIVE);
 
     private final ReferenceSourceLinkRepository sourceLinkRepository;
@@ -52,7 +52,7 @@ public class UserFacingCitationRenderer {
         CitationStyle safeStyle = style == null ? CitationStyle.APA_7 : style;
         CitationPresentation safePresentation = presentation == null ? CitationPresentation.PARENTHETICAL : presentation;
 
-        String rendered = rawText;
+        String rendered = normalizeMarkers(rawText);
         Map<UUID, Integer> referenceNumbers = referenceNumbers(citations);
         for (AnswerCitation citation : citations) {
             RagQueryEvidence evidence = citation.getEvidence();
@@ -62,7 +62,41 @@ public class UserFacingCitationRenderer {
             rendered = rendered.replaceAll("\\[E" + evidence.getEvidenceOrdinal() + "]", java.util.regex.Matcher.quoteReplacement(replacement));
             rendered = rendered.replaceAll("\\bE" + evidence.getEvidenceOrdinal() + "\\b", java.util.regex.Matcher.quoteReplacement(replacement));
         }
-        return stripInternalProvenance(rendered);
+        return stripInternalProvenance(rendered).replaceAll("(\\[\\d+])(?:\\s*\\1)+", "$1")
+                .replaceAll("(\\([^()]+,\\s*(?:19|20)\\d{2}\\))(?:\\s*\\1)+", "$1");
+    }
+
+    /** Preserve canonical bindings in the report model; presentation belongs to the document renderer. */
+    public String renderBindings(String rawText, List<AnswerCitation> citations) {
+        if (rawText == null) return "";
+        String text = normalizeMarkers(rawText);
+        Map<UUID, Integer> numbers = referenceNumbers(citations);
+        for (AnswerCitation citation : citations) {
+            ReferenceEntry ref = resolveReference(citation);
+            if (ref == null) throw new IllegalStateException("Research source needs a canonical reference before saving a report draft.");
+            var project = citation.getAnswer().getQuery().getConversation().getProject();
+            var metadata = citationFormattingService.format(ref, project.getCitationStyle(), context(project.getCitationStyle(), project.getCitationPresentation()), numbers.get(ref.getId()));
+            if (!metadata.metadataComplete()) {
+                ref.setMetadataStatus(com.researchassistant.reference.entity.ReferenceMetadataStatus.INCOMPLETE);
+                ref.setMetadataReviewStatus(com.researchassistant.reference.entity.ReferenceMetadataStatus.INCOMPLETE.name());
+            }
+            String label = formatCitation(ref, project.getCitationStyle(), project.getCitationPresentation(), numbers.get(ref.getId()));
+            String encoded = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(label.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            String token = "[[citation:" + ref.getId() + (label.isBlank() ? "" : ":" + encoded) + "]]";
+            int ordinal = citation.getEvidence().getEvidenceOrdinal();
+            text = text.replaceAll("\\[E" + ordinal + "]|\\bE" + ordinal + "\\b", java.util.regex.Matcher.quoteReplacement(token));
+        }
+        return stripInternalProvenance(text).replaceAll("(\\[\\[citation:[a-fA-F0-9-]{36}(?::[^]]+)?]])(?:\\s*\\1)+", "$1");
+    }
+
+    private String normalizeMarkers(String text) {
+        var groups = Pattern.compile("\\[[^]\\n]*E\\d+[^]\\n]*]", Pattern.CASE_INSENSITIVE).matcher(text);
+        return groups.replaceAll(group -> {
+            var ids = Pattern.compile("E(\\d+)", Pattern.CASE_INSENSITIVE).matcher(group.group());
+            StringBuilder markers = new StringBuilder();
+            while (ids.find()) markers.append("[E").append(ids.group(1)).append("]");
+            return java.util.regex.Matcher.quoteReplacement(markers.toString());
+        });
     }
 
     public RenderedCitation renderCitation(AnswerCitation citation, CitationStyle style, CitationPresentation presentation) {
@@ -90,7 +124,7 @@ public class UserFacingCitationRenderer {
             return null;
         }
         String withoutEvidence = RAW_EVIDENCE_MARKER.matcher(text).replaceAll("");
-        return RAW_DOCUMENT_PROVENANCE.matcher(withoutEvidence).replaceAll("");
+        return com.researchassistant.analysis.service.ReportRichTextService.cleanCitationStatusText(RAW_DOCUMENT_PROVENANCE.matcher(withoutEvidence).replaceAll(""));
     }
 
     private String formatCitation(
@@ -100,13 +134,13 @@ public class UserFacingCitationRenderer {
             Integer citationNumber
     ) {
         if (reference == null) {
-            return "[" + (citationNumber != null ? citationNumber : 1) + "]";
+            return "";
         }
         FormattedCitation formatted = citationFormattingService.format(reference, style, context(style, presentation), citationNumber);
         if (formatted.metadataComplete() || style == CitationStyle.IEEE || style == CitationStyle.VANCOUVER || style == CitationStyle.NUMERIC_APA) {
             return formatted.text();
         }
-        return "[" + (citationNumber != null ? citationNumber : 1) + "]";
+        return "";
     }
 
     private ReferenceEntry resolveReference(AnswerCitation citation) {

@@ -161,7 +161,19 @@ export type AcademicProjectType =
   | 'GENERAL_ACADEMIC_PROJECT'
   | 'OTHER';
 
+export interface ProjectBrief {
+  developmentType?: 'WEB_APPLICATION' | 'MOBILE_APPLICATION' | 'DESKTOP_APPLICATION' | 'API_BACKEND' | 'AI_ML_SYSTEM' | 'IOT_SYSTEM' | 'NETWORK_SECURITY_SYSTEM' | 'OTHER';
+  problemBeingAddressed?: string;
+  proposedSolution?: string;
+  targetUsers?: string;
+  coreFeatures?: string;
+  scope?: string;
+  projectContext?: string;
+  expectedOutput?: string;
+}
+
 export interface ResearchProject {
+  projectBrief?: ProjectBrief;
   id: UUID;
   workspaceId?: UUID;
   title: string;
@@ -1280,4 +1292,32 @@ export interface ListOfTablesItem {
   sectionHeading?: string | null;
   pageNumber: number;
   metadataJson?: string | null;
+}
+
+export interface GeneratedDraftResponse {
+  draftText: string;
+  sourceIds: string[];
+  safetyPolicy: string;
+  citations: Array<{ number: number; documentId: string; documentTitle?: string; formattedCitation?: string; metadataComplete: boolean; metadataWarning?: string }>;
+  retrievalSummary?: { documentCount: number; evidenceCount: number; retrievalMode: string };
+  savedAt: string;
+  previewQueryId?: string;
+}
+export interface SectionGenerationCapabilities {
+  semanticPurpose: string;
+  generationPolicy: string;
+  requiresSourceRetrieval: boolean;
+  generationBasis: string[];
+  hierarchyRole?: 'LEAF' | 'STRUCTURAL_CONTAINER';
+  children?: Array<{ id: string; sectionNumber?: string; title: string; semanticPurpose: string; generationPolicy: string; hasChildren: boolean; hasContent: boolean }>;
+  parentIntroductionAllowed?: boolean;
+  eligibleSubsectionCount?: number;
+  objectiveRepairAvailable?: boolean;
+  revisionNumber?: number;
+  contentReviewMessage?: string;
+}
+
+export interface SubsectionDraftResponse {
+  sectionId: string; title: string; expectedRevision: number; draft?: GeneratedDraftResponse;
+  errorCode?: string; errorMessage?: string;
 }

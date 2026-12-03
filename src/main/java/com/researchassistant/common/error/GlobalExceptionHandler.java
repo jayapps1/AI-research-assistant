@@ -737,6 +737,14 @@ public class GlobalExceptionHandler {
     /**
      * Fallback handler for unhandled runtime exceptions.
      */
+    @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+    public ResponseEntity<ApiErrorResponse> handleResponseStatus(org.springframework.web.server.ResponseStatusException exception, HttpServletRequest request) {
+        HttpStatus status = HttpStatus.resolve(exception.getStatusCode().value());
+        if (status == null) status = HttpStatus.INTERNAL_SERVER_ERROR;
+        log.warn("API request rejected [code={}, correlationId={}, uri={}]", status.name(), MDC.get("requestId"), request.getRequestURI());
+        return buildResponse(status, status.name(), exception.getReason() == null ? status.getReasonPhrase() : exception.getReason(), request.getRequestURI(), Map.of());
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiErrorResponse> handleGeneralException(
             Exception exception,

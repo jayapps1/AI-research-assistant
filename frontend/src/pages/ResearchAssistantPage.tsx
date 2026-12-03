@@ -862,7 +862,7 @@ export function ResearchAssistantPage() {
 
               {/* Custom Instructions */}
               <div style={{ marginTop: 16 }}>
-                <Field label="Custom Instructions (Optional)">
+                <Field label="Temporary generation instructions (optional)">
                   <Textarea
                     rows={3}
                     maxLength={CUSTOM_INSTRUCTIONS_MAX + 1}

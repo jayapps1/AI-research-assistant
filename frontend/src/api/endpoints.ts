@@ -116,6 +116,7 @@ export const projectApi = {
     description?: string;
     workspaceType?: AcademicWorkspaceType;
     projectType?: AcademicProjectType;
+    projectBrief?: import('../types/api').ProjectBrief;
     institution?: string;
     department?: string;
     programme?: string;
@@ -138,6 +139,8 @@ export const projectApi = {
   get: (projectId: string) => api.get<ResearchProject>(`/projects/${projectId}`).then((r) => r.data),
   update: (projectId: string, body: Record<string, unknown>) =>
     api.patch<ResearchProject>(`/projects/${projectId}`, body).then((r) => r.data),
+  updateBrief: (projectId: string, body: import('../types/api').ProjectBrief) =>
+    api.patch<ResearchProject>(`/projects/${projectId}/brief`, body).then(r => r.data),
   archive: (projectId: string) => api.post<ResearchProject>(`/projects/${projectId}/archive`).then((r) => r.data),
   hold: (projectId: string) => api.post<ResearchProject>(`/projects/${projectId}/hold`).then((r) => r.data),
   activate: (projectId: string) => api.post<ResearchProject>(`/projects/${projectId}/activate`).then((r) => r.data),
@@ -189,6 +192,8 @@ export const documentApi = {
     keywords: string;
   }>) =>
     api.patch<DocumentItem>(`/documents/${documentId}`, body).then((r) => r.data),
+  importCitationMetadata: (documentId: string, body: { format?: 'RIS' | 'BIBTEX'; content?: string; doi?: string }) =>
+    api.post<DocumentItem>(`/documents/${documentId}/citation-metadata`, body).then(r => r.data),
   upload: (projectId: string, file: File, title?: string, role?: AcademicFileRole) => {
     const body = new FormData();
     body.append('file', file);
@@ -417,10 +422,14 @@ export const reportApi = {
   updateSettings: (reportId: string, body: UpdateReportSettingsRequest) => api.patch<Record<string, unknown>>(`/reports/${reportId}/settings`, body).then((r) => r.data),
   literatureMatrix: (projectId: string) => api.get<LiteratureMatrixResponse>(`/projects/${projectId}/literature-matrix`).then((r) => r.data),
   saveLiteratureMatrix: (projectId: string, body: SaveLiteratureMatrixRequest) => api.post<LiteratureMatrixResponse>(`/projects/${projectId}/literature-matrix`, body).then((r) => r.data),
+  generationCapabilities: (sectionId: string) => api.get<import('../types/api').SectionGenerationCapabilities>(`/report-sections/${sectionId}/generation-capabilities`).then(r => r.data),
+  generateSubsections: (sectionId: string, body: GenerateSectionRequest) => api.post<import('../types/api').SubsectionDraftResponse[]>(`/report-sections/${sectionId}/generate-subsections`, body).then(r => r.data),
+  repairObjectiveHierarchy: (sectionId: string, expectedRevision: number) => api.post<{ recoverySnapshotId: string }>(`/report-sections/${sectionId}/repair-objective-hierarchy`, { expectedRevision }).then(r => r.data),
+  saveGeneratedPreview: (sectionId: string, queryId: string, expectedRevision: number) => api.post<import('../types/api').GeneratedDraftResponse>(`/report-sections/${sectionId}/generated-preview`, { queryId, expectedRevision }).then(r => r.data),
   generateSection: (
     sectionId: string,
     body?: GenerateSectionRequest,
-  ) => api.post<Record<string, unknown>>(`/report-sections/${sectionId}/generate`, body ?? {}).then((r) => r.data),
+  ) => api.post<import('../types/api').GeneratedDraftResponse>(`/report-sections/${sectionId}/generate`, body ?? {}).then((r) => r.data),
   generateSectionForReport: (
     reportId: string,
     body?: GenerateSectionRequest,

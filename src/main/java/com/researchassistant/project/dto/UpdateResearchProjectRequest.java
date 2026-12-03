@@ -68,7 +68,59 @@ public record UpdateResearchProjectRequest(
         Boolean includeUrl,
 
         com.researchassistant.project.entity.ResearchProjectStatus status
+,
+        @jakarta.validation.Valid ProjectBriefDto projectBrief
 ) {
+    public UpdateResearchProjectRequest(String title,
+
+        String description,
+
+        com.researchassistant.project.entity.AcademicWorkspaceType workspaceType,
+
+        com.researchassistant.project.entity.AcademicProjectType projectType,
+
+        String institution,
+
+        String department,
+
+        String programme,
+
+        String academicYear,
+
+        String supervisor,
+
+        String courseName,
+
+        String courseCode,
+
+        String lecturer,
+
+        LocalDate deadline,
+
+        String researchAim,
+
+        String studyArea,
+
+        String researchType,
+
+        String keywords,
+
+        java.util.UUID reportTemplateId,
+
+        com.researchassistant.analysis.entity.CitationStyle citationStyle,
+
+        Boolean citationStyleLocked,
+
+        com.researchassistant.analysis.entity.CitationPresentation citationPresentation,
+
+        String bibliographySort,
+
+        Boolean includeDoi,
+
+        Boolean includeUrl,
+
+        com.researchassistant.project.entity.ResearchProjectStatus status) { this(title, description, workspaceType, projectType, institution, department, programme, academicYear, supervisor, courseName, courseCode, lecturer, deadline, researchAim, studyArea, researchType, keywords, reportTemplateId, citationStyle, citationStyleLocked, citationPresentation, bibliographySort, includeDoi, includeUrl, status, null); }
+
     public UpdateResearchProjectRequest(String title, String description) {
         this(
                 title,

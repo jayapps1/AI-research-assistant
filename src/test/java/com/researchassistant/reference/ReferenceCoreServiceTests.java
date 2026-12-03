@@ -14,6 +14,21 @@ import static org.mockito.Mockito.*;
 class ReferenceCoreServiceTests {
 
     @Test
+    void canonicalReferenceRendersConsistentlyAcrossRequiredStyles() {
+        var authors = mock(ReferenceAuthorRepository.class);
+        var ref = new ReferenceEntry(); ref.setId(UUID.randomUUID()); ref.setTitle("Agricultural market access");
+        ref.setType(ReferenceType.JOURNAL_ARTICLE); ref.setPublicationYear(2018); ref.setContainerTitle("Agricultural Systems");
+        ref.setMetadataStatus(ReferenceMetadataStatus.COMPLETE);
+        when(authors.findAllByReferenceIdAndRoleOrderByDisplayOrderAsc(ref.getId(),AuthorRole.AUTHOR)).thenReturn(List.of(author("Ridolfi","A",null,1),author("Smith","B",null,2),author("Jones","C",null,3)));
+        var format = new CitationFormattingService(authors);
+        assertThat(format.format(ref,CitationStyle.APA_7,CitationContext.IN_TEXT_PARENTHETICAL,4).text()).isEqualTo("(Ridolfi et al., 2018)");
+        assertThat(format.format(ref,CitationStyle.HARVARD,CitationContext.IN_TEXT_PARENTHETICAL,4).text()).isEqualTo("(Ridolfi et al., 2018)");
+        assertThat(format.format(ref,CitationStyle.IEEE,CitationContext.NUMERIC,4).text()).isEqualTo("[4]");
+        when(authors.findAllByReferenceIdAndRoleOrderByDisplayOrderAsc(ref.getId(),AuthorRole.AUTHOR)).thenReturn(List.of(author("here.",null,null,1)));
+        assertThat(format.format(ref,CitationStyle.APA_7,CitationContext.IN_TEXT_PARENTHETICAL,4).metadataComplete()).isFalse();
+    }
+
+    @Test
     void doiNormalizationHandlesCommonPrefixes() {
         ReferenceNormalizationService service = new ReferenceNormalizationService();
 

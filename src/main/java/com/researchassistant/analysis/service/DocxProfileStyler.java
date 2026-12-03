@@ -66,6 +66,7 @@ final class DocxProfileStyler {
     }
 
     private static void restyle(XWPFParagraph paragraph, ReportFormattingProfile profile) {
+        if (paragraph.getStyle() != null && paragraph.getStyle().matches("Heading[1-6]")) paragraph.setKeepNext(true);
         if (Math.abs(paragraph.getSpacingBetween() - TOKEN_SPACING) < 1e-6) {
             paragraph.setSpacingBetween(profile.lineSpacing());
         }

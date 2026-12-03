@@ -121,6 +121,9 @@ public class ResearchProjectService {
         project.setWorkspace(workspace);
         project.setTitle(normalizeRequiredTitle(request.title()));
         project.setDescription(normalizeOptionalText(request.description()));
+        if (request.projectBrief() != null && workspaceType != AcademicWorkspaceType.ACADEMIC_PROJECT)
+            throw new InvalidProjectOperationException("Project brief applies only to Academic Project workspaces.");
+        project.setProjectBrief(request.projectBrief() == null ? null : request.projectBrief().toValue());
         project.setWorkspaceType(workspaceType);
         project.setAcademicProjectType(workspaceType == AcademicWorkspaceType.ACADEMIC_PROJECT
                 ? request.projectType()
@@ -303,6 +306,16 @@ public class ResearchProjectService {
                 .orElseThrow(() -> new ResourceNotFoundException("Research project not found."));
     }
 
+    public ResearchProjectResponse updateProjectBrief(UUID projectId, User user, com.researchassistant.project.dto.ProjectBriefDto brief) {
+        var context = authorizationService.requireProjectEditor(projectId, user);
+        if (context.project().getWorkspaceType() != AcademicWorkspaceType.ACADEMIC_PROJECT)
+            throw new InvalidProjectOperationException("Project brief applies only to Academic Project workspaces.");
+        context.project().setProjectBrief(brief.toValue());
+        auditService.record(user.getId(), SecurityAuditEventType.RESEARCH_PROJECT_UPDATED);
+        cacheInvalidationService.evictProjectMetadata(projectId);
+        return toProjectResponse(context.project(), context.projectMembership().orElse(null));
+    }
+
     public ResearchProjectResponse updateProject(
             UUID projectId,
             User currentUser,
@@ -332,6 +345,10 @@ public class ResearchProjectService {
         }
         if (request.projectType() != null) {
             project.setAcademicProjectType(request.projectType());
+        }
+        if (request.projectBrief() != null) {
+            if (project.getWorkspaceType() != AcademicWorkspaceType.ACADEMIC_PROJECT) throw new InvalidProjectOperationException("Project brief applies only to Academic Project workspaces.");
+            project.setProjectBrief(request.projectBrief().toValue());
         }
         if (request.institution() != null) {
             project.setInstitution(normalizeOptionalText(request.institution()));
@@ -892,7 +909,8 @@ public class ResearchProjectService {
                         ? null
                         : currentUserMembership.getRole(),
                 project.getCreatedAt(),
-                project.getUpdatedAt()
+                project.getUpdatedAt(),
+                com.researchassistant.project.dto.ProjectBriefDto.from(project.getProjectBrief())
         );
     }
 

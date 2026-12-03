@@ -209,11 +209,9 @@ public record ReportFormattingProfile(
         }
         try {
             AcademicDocumentGuideline guideline = report.getActiveGuideline();
-            if (report.getActiveTemplateSource() == TemplateSource.UPLOADED_INSTITUTION && guideline != null) {
-                TemplateFormattingRulesDto rules = rulesOf(guideline);
-                if (rules != null) {
-                    return fromRules(rules);
-                }
+            if (report.getActiveTemplateSource() == TemplateSource.UPLOADED_INSTITUTION) {
+                // Missing uploaded rules use neutral fallbacks, never the superseded Skilite template.
+                return fromRules(guideline == null ? null : rulesOf(guideline));
             }
             ResearchReportTemplate template = report.getTemplate();
             if (template != null) {

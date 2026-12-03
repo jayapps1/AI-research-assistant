@@ -1,0 +1,2 @@
+package com.researchassistant.project.entity;
+public enum DevelopmentType { WEB_APPLICATION, MOBILE_APPLICATION, DESKTOP_APPLICATION, API_BACKEND, AI_ML_SYSTEM, IOT_SYSTEM, NETWORK_SECURITY_SYSTEM, OTHER }

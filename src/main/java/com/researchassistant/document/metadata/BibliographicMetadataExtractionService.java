@@ -199,6 +199,19 @@ public class BibliographicMetadataExtractionService {
     }
 
     private BibliographicMetadata extractFrontMatter(DocumentVersion version) {
+        BibliographicMetadata metadata = extractFrontMatterContent(version);
+        var pages = pageRepository.findAllByDocumentVersionIdOrderByPageNumber(version.getId());
+        String imprint = pages.stream().skip(Math.max(0, pages.size() - 3))
+                .map(page -> page.getTextContent() == null ? "" : page.getTextContent()).collect(java.util.stream.Collectors.joining("\n"));
+        var published = Pattern.compile("(?im)^Published (?:online|in print edition)[^\\n]{0,80}?\\b((?:19|20)\\d{2})\\b").matcher(imprint);
+        if (published.find()) {
+            Integer year = parseYear(published.group(1));
+            metadata = metadata.merge(new BibliographicMetadata(null, null, year, null, null, null, null, null, null, null, null, null, null, null, null, "PUBLISHER_IMPRINT", 0.98d));
+        }
+        return metadata;
+    }
+
+    private BibliographicMetadata extractFrontMatterContent(DocumentVersion version) {
         String text = pageRepository.findAllByDocumentVersionIdOrderByPageNumber(version.getId()).stream()
                 .filter(page -> page.getPageNumber() <= 5)
                 .map(page -> page.getTextContent() == null ? "" : page.getTextContent())
@@ -230,7 +243,7 @@ public class BibliographicMetadataExtractionService {
         String issn = findIssn(text);
         String journal = findJournal(lines, title);
         String conference = findConference(lines);
-        Integer year = parseYear(text);
+        Integer year = extractAcademicYear(text, lines);
         String volume = firstMatch(text, VOLUME_PATTERN);
         String issue = firstMatch(text, ISSUE_PATTERN);
         String pages = firstMatch(text, PAGES_PATTERN);
@@ -281,7 +294,7 @@ public class BibliographicMetadataExtractionService {
                 return new BibliographicMetadata(
                         title,
                         authors,
-                        year != null ? year : Year.now().getValue(),
+                        year,
                         journal,
                         null,
                         null,
@@ -445,7 +458,7 @@ public class BibliographicMetadataExtractionService {
             return Integer.parseInt(doiYear.group(1));
         }
 
-        return parseYear(text);
+        return null;
     }
 
     private String extractAcademicJournal(List<String> lines) {
@@ -472,9 +485,11 @@ public class BibliographicMetadataExtractionService {
         if (lower.startsWith("issn") || lower.startsWith("isbn")) return true;
         if (lower.startsWith("article number:") || lower.startsWith("article no:")) return true;
         if (lower.startsWith("copyright") || lower.contains("all rights reserved") || lower.contains("author(s) retain")) return true;
+        if (lower.contains("the authors") && lower.contains("published by")) return true;
         if (lower.startsWith("available online") || lower.startsWith("received") || lower.startsWith("revised") || lower.startsWith("accepted") || lower.startsWith("published:")) return true;
         if (lower.startsWith("contents lists") || lower.startsWith("journal homepage:")) return true;
         if (lower.matches("^(research article|review article|full length research paper|original article|review|editorial|short communication)$")) return true;
+        if (lower.matches("^[a-z-]+/[0-9.]+/.*")) return true; // wrapped licence URL, not article title
         if (lower.startsWith("http://") || lower.startsWith("https://")) return true;
         if (lower.matches("^[0-9a-z.-]+/[©@].*")) return true;
         if (lower.matches(".*(elsevier ltd|academic journals|springer|mdpi|wiley|nature publishing).*")) return true;
@@ -522,7 +537,7 @@ public class BibliographicMetadataExtractionService {
                 .replaceAll(";", ",")
                 .replaceAll("\\s*\\b[a-z0-9]{1,2}\\s*\\*\\s*", "")
                 .replaceAll("\\s*\\*\\s*", "")
-                .replaceAll("\\s*\\b[a-d]\\b(?=[,\\s]|$)", "")
+                .replaceAll("\\s*\\b[a-z]\\b(?=[,\\s]|$)", "")
                 .replaceAll("\\s*\\b\\d{1,2}\\b(?=[,\\s]|$)", "")
                 .replaceAll("\\s+", " ")
                 .trim();
@@ -551,7 +566,8 @@ public class BibliographicMetadataExtractionService {
 
     private void apply(DocumentVersion version, BibliographicMetadata metadata) {
         Document document = version.getDocument();
-        if (document.getBibliographicMetadataStatus() == ReferenceMetadataStatus.VERIFIED) {
+        if (document.getBibliographicMetadataStatus() == ReferenceMetadataStatus.VERIFIED
+                || java.util.Set.of("USER_CONFIRMED", "DOI", "RIS", "BIBTEX").contains(String.valueOf(document.getBibliographicMetadataSource()))) {
             referenceRegistryService.ensureForDocument(document, version, version.getUploadedBy());
             return;
         }
@@ -580,7 +596,8 @@ public class BibliographicMetadataExtractionService {
 
     private void markIncomplete(DocumentVersion version, Exception exception) {
         Document document = version.getDocument();
-        if (document.getBibliographicMetadataStatus() == ReferenceMetadataStatus.VERIFIED) {
+        if (document.getBibliographicMetadataStatus() == ReferenceMetadataStatus.VERIFIED
+                || java.util.Set.of("USER_CONFIRMED", "DOI", "RIS", "BIBTEX").contains(String.valueOf(document.getBibliographicMetadataSource()))) {
             return;
         }
         document.setBibliographicMetadataStatus(ReferenceMetadataStatus.INCOMPLETE);
@@ -726,14 +743,21 @@ public class BibliographicMetadataExtractionService {
     }
 
     private boolean looksLikeAuthors(String line) {
-        if (!present(line) || line.length() > 220) return false;
+        if (!present(line) || line.length() > 300 || line.matches(".*(?:19|20)\\d{2}.*")) return false;
         String lower = line.toLowerCase(Locale.ROOT);
         if (lower.contains("abstract") || lower.contains("doi") || lower.contains("journal") || lower.contains("university")) return false;
-        if (line.contains(";") || line.contains(",") || lower.contains(" and ") || line.contains("&")) {
-            return line.chars().filter(Character::isLetter).count() >= 6;
+        for (String candidate : line.split(";|,|(?i)\\band\\b|&")) {
+            String clean = candidate.replaceAll("[*^0-9]", "").replaceFirst("\\s+[a-z]{1,2}$", "").trim();
+            String[] words = clean.split("\\s+");
+            if (words.length < 2 || words.length > 8) continue;
+            boolean names = true;
+            for (String word : words) {
+                if (word.isBlank()) continue;
+                if (!Character.isUpperCase(word.codePointAt(0)) && !List.of("de", "da", "van", "von", "del").contains(word)) { names = false; break; }
+            }
+            if (names) return true;
         }
-        String[] parts = line.split("\\s+");
-        return parts.length >= 2 && parts.length <= 8 && line.chars().filter(Character::isLetter).count() >= 6;
+        return false;
     }
 
     private boolean canReplaceTitle(String currentBibliographicTitle, String storageTitle, String candidate) {

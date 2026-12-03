@@ -1,3 +1,5 @@
+import { ProjectBriefFields } from './ProjectBriefFields';
+import type { ProjectBrief } from '../../types/api';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -161,6 +163,7 @@ function clean(value?: string) {
 }
 
 export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreated }: CreateProjectModalProps) {
+  const [projectBrief, setProjectBrief] = useState<ProjectBrief>({});
   const formId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const navigate = useNavigate();
@@ -198,6 +201,7 @@ export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreate
   useEffect(() => {
     if (open) {
       setStep(1);
+      setProjectBrief({});
       form.reset(defaultValues(targetWorkspaceId));
     }
   }, [open, targetWorkspaceId, form]);
@@ -260,6 +264,7 @@ export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreate
         projectType: values.workspaceType === 'ACADEMIC_PROJECT'
           ? (clean(values.projectType) as AcademicProjectType | undefined)
           : undefined,
+        projectBrief: values.workspaceType === 'ACADEMIC_PROJECT' ? projectBrief : undefined,
         institution: clean(values.institution),
         department: clean(values.department),
         programme: clean(values.programme),
@@ -502,7 +507,8 @@ export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreate
               />
             </Field>
 
-            <Field label={workspaceType === 'COURSEWORK' ? 'Description / Instructions' : 'Description'} error={form.formState.errors.description?.message}>
+            {workspaceType === 'ACADEMIC_PROJECT' && <ProjectBriefFields value={projectBrief} onChange={setProjectBrief} software={form.watch('projectType') === 'SOFTWARE_SYSTEM_DEVELOPMENT'} />}
+            <Field label={workspaceType === 'COURSEWORK' ? 'Description / Instructions' : 'Description / General project overview'} error={form.formState.errors.description?.message}>
               <Textarea
                 placeholder={workspaceType === 'COURSEWORK' ? 'Brief instructions, scope, grading notes, or assignment context.' : 'Brief overview, context, or expected output.'}
                 rows={2}

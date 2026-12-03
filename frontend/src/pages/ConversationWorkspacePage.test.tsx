@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConversationSidebarSection } from '../features/conversations/ConversationSidebarSection';
 import type { ConversationDetail, SubmitConversationResponse } from '../types/api';
 import { ConversationWorkspacePage } from './ConversationWorkspacePage';
@@ -47,13 +47,18 @@ const conversationApiMock = vi.mocked(conversationApi);
 const documentApiMock = vi.mocked(documentApi);
 const projectApiMock = vi.mocked(projectApi);
 
+const persistedDetails = new Map<string, ConversationDetail>();
+const clients: QueryClient[] = [];
+afterEach(() => { clients.splice(0).forEach(client => client.clear()); });
+
 describe('ConversationWorkspacePage', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    persistedDetails.clear();
     projectApiMock.mine.mockResolvedValue(pageResponse([]));
     documentApiMock.list.mockResolvedValue(pageResponse([]));
     conversationApiMock.listProject.mockResolvedValue(pageResponse([]));
-    conversationApiMock.get.mockImplementation(async (id) => conversationDetail(id));
+    conversationApiMock.get.mockImplementation(async (id) => persistedDetails.get(id) ?? conversationDetail(id));
   });
 
   it('starts a new search and displays the persisted response', async () => {
@@ -324,6 +329,7 @@ function renderConversation(initialEntry: string) {
 
 function renderWithQuery(ui: React.ReactElement) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  clients.push(queryClient);
   return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
 }
 
@@ -365,7 +371,7 @@ function projectConversationDetail(id: string, projectId: string): ConversationD
 }
 
 function submitResponse(id: string, userContent: string, assistantContent: string, projectId?: string): SubmitConversationResponse {
-  return {
+  const response: SubmitConversationResponse = {
     conversation: projectId ? projectSummary(id, projectId, 'Farmer-to-Buyer Agricultural Marketplace', userContent) : summary(id, userContent, 'ACTIVE'),
     userMessage: message(`user-${userContent}`, 'USER', userContent, 1),
     assistantMessage: message(`assistant-${assistantContent}`, 'ASSISTANT', assistantContent, 2),
@@ -379,6 +385,13 @@ function submitResponse(id: string, userContent: string, assistantContent: strin
       ragQueryId: projectId ? 'rq-1' : null,
     },
   };
+  // Navigation refetch must represent the same persisted backend response as the create request.
+  persistedDetails.set(id, {
+    conversation: response.conversation,
+    messages: response.assistantMessage ? [response.userMessage, response.assistantMessage] : [response.userMessage],
+    latestRun: response.run,
+  });
+  return response;
 }
 
 function summary(id: string, title: string, status: 'ACTIVE' | 'ARCHIVED' | 'TRASHED') {

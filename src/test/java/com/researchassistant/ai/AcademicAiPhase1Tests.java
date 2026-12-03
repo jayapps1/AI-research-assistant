@@ -382,6 +382,13 @@ class AcademicAiPhase1Tests {
             SecurityAuditService auditService = mock(SecurityAuditService.class);
 
             UUID projectId = UUID.randomUUID();
+            var project = new com.researchassistant.project.entity.ResearchProject();
+            var authorizationContext = mock(com.researchassistant.project.service.ProjectAuthorizationContext.class);
+            when(authorizationContext.project()).thenReturn(project);
+            when(authorizationService.requireProjectEditor(projectId, null)).thenReturn(authorizationContext);
+            var target = mock(com.researchassistant.analysis.entity.ResearchReportSection.class, org.mockito.Mockito.RETURNS_DEEP_STUBS);
+            when(target.getChapter().getReport().getProject().getId()).thenReturn(projectId);
+            when(sectionRepository.findWithChapterReportProjectById(any())).thenReturn(java.util.Optional.of(target));
             when(runRepository.countByProjectId(projectId)).thenReturn(0L);
 
             AcademicSectionGenerationService service = new AcademicSectionGenerationService(

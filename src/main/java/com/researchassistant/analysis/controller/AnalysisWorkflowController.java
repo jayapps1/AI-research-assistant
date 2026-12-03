@@ -370,6 +370,29 @@ public class AnalysisWorkflowController {
         return service.generateSectionForReport(reportId, user(authentication), request);
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.researchassistant.analysis.service.AcademicSectionGenerationService sectionGenerationService;
+
+    @GetMapping("/report-sections/{sectionId}/generation-capabilities")
+    public SectionGenerationCapabilities generationCapabilities(Authentication authentication, @PathVariable UUID sectionId) {
+        return sectionGenerationService.capabilities(sectionId, user(authentication));
+    }
+
+    @PostMapping("/report-sections/{sectionId}/generated-preview")
+    public GeneratedDraftResponse saveGeneratedPreview(Authentication authentication, @PathVariable UUID sectionId, @Valid @RequestBody SaveGeneratedPreviewRequest request) {
+        return sectionGenerationService.savePreview(sectionId, user(authentication), request);
+    }
+
+    @PostMapping("/report-sections/{sectionId}/generate-subsections")
+    public java.util.List<SubsectionDraftResponse> generateSubsections(Authentication authentication, @PathVariable UUID sectionId, @RequestBody(required = false) GenerateSectionRequest request) {
+        return service.generateSubsections(sectionId, user(authentication), request);
+    }
+
+    @PostMapping("/report-sections/{sectionId}/repair-objective-hierarchy")
+    public HierarchyRepairResponse repairObjectiveHierarchy(Authentication authentication, @PathVariable UUID sectionId, @Valid @RequestBody RepairSectionHierarchyRequest request) {
+        return service.repairObjectiveHierarchy(sectionId, user(authentication), request);
+    }
+
     @PostMapping("/report-sections/{sectionId}/generate")
     public GeneratedDraftResponse generateSection(Authentication authentication, @PathVariable UUID sectionId, @RequestBody(required = false) GenerateSectionRequest request) {
         return service.generateSection(sectionId, user(authentication), request);

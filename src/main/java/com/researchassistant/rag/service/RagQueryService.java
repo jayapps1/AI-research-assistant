@@ -179,6 +179,16 @@ public class RagQueryService {
         return submit(conversation.getId(), user, request);
     }
 
+    @Transactional(noRollbackFor = {com.researchassistant.ai.exception.AiGenerationException.class, RagVerificationException.class, RagCapabilityUnavailableException.class})
+    public GroundedAnswerResponse submitProjectContext(UUID projectId, User user, SubmitRagQueryRequest request, String title) {
+        var context = projectAuthorizationService.requireProjectEditor(projectId, user);
+        RagConversation conversation = new RagConversation();
+        conversation.setProject(context.project()); conversation.setCreatedBy(user);
+        conversation.setTitle(title); conversation.setStatus(RagConversationStatus.ACTIVE);
+        conversation = conversationRepository.save(conversation);
+        return submitInternal(conversation.getId(), user, request, true);
+    }
+
     @Transactional(noRollbackFor = {
             com.researchassistant.ai.exception.AiGenerationException.class,
             RagVerificationException.class,
@@ -267,6 +277,10 @@ public class RagQueryService {
             User user,
             SubmitRagQueryRequest request
     ) {
+        return submitInternal(conversationId, user, request, false);
+    }
+
+    private GroundedAnswerResponse submitInternal(UUID conversationId, User user, SubmitRagQueryRequest request, boolean projectContext) {
         String question = request.question().trim();
         RagConversation conversation =
                 authorizationService.requireOwnConversation(conversationId, user);
@@ -287,17 +301,25 @@ public class RagQueryService {
                 retrievalQuestion,
                 scopeType,
                 request.documentIds(),
-                limit
+                limit, projectContext
         );
 
-        if (evidenceBundleService.insufficient(stage.bundle())) {
+        if (!projectContext && evidenceBundleService.insufficient(stage.bundle())) {
             return persistInsufficientEvidence(stage.query());
         }
-        return generateFromEvidence(stage, question, user, null);
+        if (projectContext) {
+            var original = stage.bundle();
+            var bundle = new com.researchassistant.rag.evidence.EvidenceBundle(original.query(), original.scope(), original.items(),
+                    original.lexicalCandidatesCount(), original.semanticCandidatesCount(), original.rerankedCandidatesCount(), original.finalEvidenceCount(),
+                    original.contextBudgetTokens(), original.selectedEvidenceTokens(), original.truncatedEvidenceCount(), "PROJECT_CONTEXT", original.embeddingModel(), original.rerankerName(), original.createdAt());
+            stage = new RetrievalStageResult(stage.query(), bundle);
+        }
+        return generateFromEvidence(stage, question, user, projectContext ? "PROJECT_CONTEXT" : null);
     }
 
     private GroundedAnswerResponse generateFromEvidence(RetrievalStageResult stage, String question, User user, String forcedStrategy) {
-        if (evidenceBundleService.insufficient(stage.bundle())) {
+        boolean projectContext = "PROJECT_CONTEXT".equals(forcedStrategy);
+        if (!projectContext && evidenceBundleService.insufficient(stage.bundle())) {
             return persistInsufficientEvidence(stage.query());
         }
         if (!answerGenerator.available()) {
@@ -381,7 +403,7 @@ public class RagQueryService {
             }
         }
 
-        CitationVerificationResult initialVerification = citationVerificationService.verify(draft, evidenceRepository.findAllByQueryIdOrderByEvidenceOrdinalAsc(stage.query().getId()));
+        CitationVerificationResult initialVerification = citationVerificationService.verify(draft, evidenceRepository.findAllByQueryIdOrderByEvidenceOrdinalAsc(stage.query().getId()), !projectContext);
         if (!initialVerification.verified() && answerGenerator.supportsCitationRepair()) {
             log.warn(
                     "RAG citation verification failed; attempting one repair: correlationId={} requestId={} projectId={} selectedDocumentCount={} evidenceCount={} allowedEvidenceIds={} citationMarkers={} invalidCitationMarkers={} missingCitationOrdinals={} errors={}",
@@ -417,7 +439,7 @@ public class RagQueryService {
         persistGenerationUsage(stage.query(), draft);
         GroundedAnswerResponse response;
         try {
-            response = verifyAndPersistAnswer(stage.query().getId(), draft);
+            response = verifyAndPersistAnswer(stage.query().getId(), draft, !projectContext);
         } catch (RuntimeException e) {
             if (creditService != null && reservation != null) {
                 creditService.releaseReservation(reservation);
@@ -448,6 +470,11 @@ public class RagQueryService {
             java.util.Set<java.util.UUID> documentIds,
             int limit
     ) {
+        return retrieveAndPersistEvidence(conversation, user, question, retrievalQuestion, scopeType, documentIds, limit, false);
+    }
+
+    private RetrievalStageResult retrieveAndPersistEvidence(RagConversation conversation, User user, String question,
+            String retrievalQuestion, RetrievalScopeType scopeType, java.util.Set<UUID> documentIds, int limit, boolean projectContextOnly) {
         RagQuery query = new RagQuery();
         query.setConversation(conversation);
         query.setCreatedBy(user);
@@ -457,17 +484,15 @@ public class RagQueryService {
         query.setRequestedEvidenceLimit(limit);
         query = queryRepository.save(query);
 
-        RetrievalScope scope = scopeService.resolve(
-                user,
-                conversation.getProject().getId(),
-                scopeType,
-                documentIds
-        );
+        RetrievalScope scope = projectContextOnly
+                ? new RetrievalScope(conversation.getProject().getWorkspace().getId(), conversation.getProject().getId(), scopeType,
+                        com.researchassistant.rag.scope.RetrievalVersionPolicy.CURRENT_VERSION_ONLY, List.of(), List.of(), Map.of(), 0, OffsetDateTime.now())
+                : scopeService.resolve(user, conversation.getProject().getId(), scopeType, documentIds);
         persistResolvedDocuments(query, scope);
         query.setStatus(RagQueryStatus.RETRIEVING);
         long started = System.nanoTime();
         RetrievalSearchResponse retrieval =
-                retrievalService.retrieve(scope, retrievalQuestion, limit);
+                projectContextOnly ? new RetrievalSearchResponse(false, false, List.of()) : retrievalService.retrieve(scope, retrievalQuestion, limit);
         long durationMs = (System.nanoTime() - started) / 1_000_000L;
         EvidenceBundle bundle = evidenceBundleService.build(
                 question,
@@ -713,12 +738,16 @@ public class RagQueryService {
             java.util.UUID queryId,
             GeneratedAnswerDraft draft
     ) {
+        return verifyAndPersistAnswer(queryId, draft, true);
+    }
+
+    private GroundedAnswerResponse verifyAndPersistAnswer(UUID queryId, GeneratedAnswerDraft draft, boolean requireCitation) {
         RagQuery query = queryRepository.findWithConversationById(queryId)
                 .orElseThrow();
         List<RagQueryEvidence> evidence =
                 evidenceRepository.findAllByQueryIdOrderByEvidenceOrdinalAsc(queryId);
         CitationVerificationResult verification =
-                citationVerificationService.verify(draft, evidence);
+                citationVerificationService.verify(draft, evidence, requireCitation);
         GroundedAnswer answer = new GroundedAnswer();
         answer.setQuery(query);
         answer.setAnswerText(draft.answerText());

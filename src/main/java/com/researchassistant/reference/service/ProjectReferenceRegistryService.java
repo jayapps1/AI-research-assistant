@@ -125,25 +125,28 @@ public class ProjectReferenceRegistryService {
     }
 
     private void syncReferenceFromDocument(ReferenceEntry reference, Document document) {
-        if (reference.getMetadataStatus() == ReferenceMetadataStatus.VERIFIED) {
+        if (reference.getMetadataStatus() == ReferenceMetadataStatus.VERIFIED
+                || "USER_CONFIRMED".equals(reference.getMetadataSource())
+                || "RIS".equals(reference.getMetadataSource()) || "BIBTEX".equals(reference.getMetadataSource())
+                || "DOI".equals(reference.getMetadataSource())) {
             return;
         }
-        if (canReplaceTitle(reference.getTitle(), document.getBibliographicTitle())) {
+        if (canReplaceTitle(reference.getTitle(), document.getBibliographicTitle()) || (strongMetadata(document) && !isBlank(document.getBibliographicTitle()))) {
             reference.setTitle(document.getBibliographicTitle().trim());
         }
-        if (isBlank(reference.getContainerTitle()) || "Source details pending".equalsIgnoreCase(reference.getContainerTitle())) {
+        if (strongMetadata(document) || isBlank(reference.getContainerTitle()) || "Source details pending".equalsIgnoreCase(reference.getContainerTitle())) {
             reference.setContainerTitle(firstNonBlank(document.getJournal(), document.getConference(), document.getPublisher()));
         }
         if (document.getPublicationYear() != null) {
             reference.setPublicationYear(document.getPublicationYear());
         }
-        if (isBlank(reference.getVolume())) reference.setVolume(blankToNull(document.getVolume()));
-        if (isBlank(reference.getIssue())) reference.setIssue(blankToNull(document.getIssue()));
-        if (isBlank(reference.getPages())) reference.setPages(blankToNull(document.getPages()));
-        if (isBlank(reference.getPublisher()) && !isBlank(document.getPublisher())) reference.setPublisher(document.getPublisher().trim());
-        if (isBlank(reference.getDoi()) && !isBlank(document.getDoi())) reference.setDoi(blankToNull(document.getDoi()));
-        if (isBlank(reference.getNormalizedDoi()) && !isBlank(document.getDoi())) reference.setNormalizedDoi(normalizationService.normalizeDoi(document.getDoi()));
-        if (isBlank(reference.getUrl())) reference.setUrl(blankToNull(document.getUrl()));
+        if ((strongMetadata(document) || isBlank(reference.getVolume()))) reference.setVolume(blankToNull(document.getVolume()));
+        if ((strongMetadata(document) || isBlank(reference.getIssue()))) reference.setIssue(blankToNull(document.getIssue()));
+        if ((strongMetadata(document) || isBlank(reference.getPages()))) reference.setPages(blankToNull(document.getPages()));
+        if ((strongMetadata(document) || isBlank(reference.getPublisher())) && !isBlank(document.getPublisher())) reference.setPublisher(document.getPublisher().trim());
+        if ((strongMetadata(document) || isBlank(reference.getDoi())) && !isBlank(document.getDoi())) reference.setDoi(blankToNull(document.getDoi()));
+        if ((strongMetadata(document) || isBlank(reference.getNormalizedDoi())) && !isBlank(document.getDoi())) reference.setNormalizedDoi(normalizationService.normalizeDoi(document.getDoi()));
+        if ((strongMetadata(document) || isBlank(reference.getUrl()))) reference.setUrl(blankToNull(document.getUrl()));
         reference.setType(resolveType(document.getSourceType()));
         reference.setMetadataStatus(metadataStatus(document));
         reference.setMetadataSource(blankToNull(document.getBibliographicMetadataSource()));
@@ -151,9 +154,13 @@ public class ProjectReferenceRegistryService {
         reference.setMetadataReviewStatus(metadataStatus(document).name());
         entryRepository.save(reference);
 
-        if (!isBlank(document.getAuthors()) && reference.getMetadataStatus() != ReferenceMetadataStatus.VERIFIED) {
+        if (!isBlank(document.getAuthors())) {
             syncAuthors(reference, splitAuthors(document.getAuthors()));
         }
+    }
+
+    private boolean strongMetadata(Document document) {
+        return java.util.Set.of("USER_CONFIRMED", "DOI", "RIS", "BIBTEX").contains(String.valueOf(document.getBibliographicMetadataSource()));
     }
 
     private void syncAuthors(ReferenceEntry reference, List<String> desiredNames) {

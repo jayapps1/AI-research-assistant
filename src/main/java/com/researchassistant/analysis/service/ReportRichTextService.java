@@ -45,6 +45,22 @@ public class ReportRichTextService {
             .extensions(List.of(TablesExtension.create()))
             .build();
 
+    public static String cleanCitationStatusText(String text) {
+        return text == null ? null : text.replaceAll("(?i)(?:\\*\\*|__)?Citation metadata needs review(?:\\*\\*|__)?", "");
+    }
+
+    private void cleanCitationStatusNodes(JsonNode node) {
+        if (node instanceof ObjectNode object) {
+            if (object.has("text")) object.put("text", cleanCitationStatusText(object.path("text").asText()));
+            if ("citation".equals(object.path("type").asText())) {
+                var attrs = object.withObject("/attrs");
+                String label = cleanCitationStatusText(attrs.path("label").asText(""));
+                attrs.put("label", label); attrs.put("metadataReviewRequired", label.isBlank());
+            }
+        }
+        node.path("content").forEach(this::cleanCitationStatusNodes);
+    }
+
     public String markdownToDocumentJson(String markdown) {
         return markdownToDocumentJson(markdown, Map.of());
     }
@@ -52,7 +68,7 @@ public class ReportRichTextService {
     public String markdownToDocumentJson(String markdown, Map<UUID, FigureRenderData> figures) {
         ObjectNode doc = docNode();
         ArrayNode content = doc.putArray("content");
-        String normalized = normalize(markdown);
+        String normalized = normalize(cleanCitationStatusText(markdown));
         if (normalized.isBlank()) {
             content.add(paragraphNode(""));
             return write(doc);
@@ -76,7 +92,7 @@ public class ReportRichTextService {
             JsonNode root = objectMapper.readTree(contentJson);
             StringBuilder out = new StringBuilder();
             appendPlain(root, out);
-            return out.toString().replaceAll("[ \\t]+", " ").replaceAll("\\n{3,}", "\n\n").trim();
+            return cleanCitationStatusText(out.toString()).replaceAll("[ \\t]+", " ").replaceAll("\\n{3,}", "\n\n").trim();
         } catch (Exception ignored) {
             return "";
         }
@@ -85,6 +101,7 @@ public class ReportRichTextService {
     public String documentJsonToMarkdown(String contentJson) {
         try {
             JsonNode root = objectMapper.readTree(contentJson);
+            cleanCitationStatusNodes(root);
             StringBuilder out = new StringBuilder();
             JsonNode content = root.get("content");
             if (content != null && content.isArray()) {
@@ -96,6 +113,25 @@ public class ReportRichTextService {
         } catch (Exception ignored) {
             return "";
         }
+    }
+
+    /** Display/export Markdown uses resolved labels; editable section Markdown keeps canonical bindings. */
+    public String documentJsonToRenderedMarkdown(String contentJson) {
+        try {
+            var root = objectMapper.readTree(contentJson);
+            replaceCitationNodesWithLabels(root);
+            return documentJsonToMarkdown(objectMapper.writeValueAsString(root));
+        } catch (Exception exception) {
+            throw new IllegalArgumentException("Invalid report document JSON", exception);
+        }
+    }
+
+    private void replaceCitationNodesWithLabels(JsonNode node) {
+        if ("citation".equals(node.path("type").asText()) && node instanceof ObjectNode object) {
+            String label = cleanCitationStatusText(node.path("attrs").path("label").asText(""));
+            object.removeAll(); object.put("type", "text"); object.put("text", label);
+        }
+        node.path("content").forEach(this::replaceCitationNodesWithLabels);
     }
 
     public boolean isValidDocumentJson(String contentJson) {
@@ -110,24 +146,25 @@ public class ReportRichTextService {
     public String assembleDocumentJson(List<DocumentPart> parts) {
         ObjectNode doc = docNode();
         ArrayNode content = doc.putArray("content");
+        DocumentRole previousRole = null;
         for (DocumentPart part : parts) {
-            if (part.heading() != null && !part.heading().isBlank()) {
-                content.add(headingNode(part.heading(), part.level()));
-            }
-            if (part.contentJson() == null || part.contentJson().isBlank()) {
-                continue;
-            }
+            ArrayNode body = objectMapper.createArrayNode();
             try {
-                JsonNode parsed = objectMapper.readTree(part.contentJson());
-                JsonNode partContent = parsed.get("content");
-                if (partContent != null && partContent.isArray()) {
-                    for (JsonNode node : partContent) {
-                        content.add(node.deepCopy());
-                    }
+                if (part.contentJson() != null && !part.contentJson().isBlank()) {
+                    JsonNode partContent = objectMapper.readTree(part.contentJson()).path("content");
+                    if (partContent.isArray()) partContent.forEach(node -> body.add(node.deepCopy()));
                 }
             } catch (Exception ignored) {
-                content.add(paragraphNode(part.plainText() == null ? "" : part.plainText()));
+                body.add(paragraphNode(part.plainText() == null ? "" : part.plainText()));
             }
+            // A leading manual break belongs before the node heading, rather than between its heading and body.
+            JsonNode manualBreak = null;
+            while (!body.isEmpty() && "pageBreak".equals(body.get(0).path("type").asText())) manualBreak = body.remove(0);
+            if (manualBreak != null) appendDocumentNode(content, manualBreak);
+            else if (!content.isEmpty() && (part.breakBefore() || previousRole == DocumentRole.TITLE_PAGE)) appendDocumentNode(content, typed("pageBreak"));
+            if (!part.suppressHeading() && part.heading() != null && !part.heading().isBlank()) content.add(headingNode(part.heading(), part.level()));
+            body.forEach(node -> appendDocumentNode(content, node));
+            previousRole = part.role();
         }
         if (content.isEmpty()) {
             content.add(paragraphNode(""));
@@ -135,13 +172,23 @@ public class ReportRichTextService {
         return write(doc);
     }
 
+    private void appendDocumentNode(ArrayNode content, JsonNode node) {
+        if ("pageBreak".equals(node.path("type").asText()) && !content.isEmpty()
+                && "pageBreak".equals(content.get(content.size() - 1).path("type").asText())) {
+            if (node.has("attrs")) content.set(content.size() - 1, node); // retain manual-break metadata
+            return;
+        }
+        content.add(node);
+    }
+
     public String resolveFigureLabels(String contentJson, Map<UUID, FigureRenderData> figures) {
-        if (contentJson == null || contentJson.isBlank() || figures == null || figures.isEmpty()) {
+        if (contentJson == null || contentJson.isBlank()) {
             return contentJson;
         }
         try {
             JsonNode root = objectMapper.readTree(contentJson);
-            updateFigureNodes(root, figures);
+            cleanCitationStatusNodes(root);
+            updateFigureNodes(root, figures == null ? Map.of() : figures);
             return write(root);
         } catch (Exception ignored) {
             return contentJson;
@@ -313,6 +360,7 @@ public class ReportRichTextService {
             out.append(node.get("text").asText());
         }
         String type = text(node.get("type"));
+        if ("citation".equals(type)) out.append(node.path("attrs").path("label").asText(""));
         if ("figure".equals(type)) {
             JsonNode attrs = node.path("attrs");
             String label = attrs.path("figureLabel").asText("Figure");
@@ -537,6 +585,27 @@ public class ReportRichTextService {
         if (value == null || value.isEmpty()) {
             return;
         }
+        Matcher citations = Pattern.compile("\\[\\[citation:([a-fA-F0-9-]{36})(?::([^]]+))?]]").matcher(value);
+        if (citations.find()) {
+            int previous = 0;
+            do {
+                appendTextWithFigureRefs(target, value.substring(previous, citations.start()), marks, figures);
+                ObjectNode citation = typed("citation");
+                ObjectNode attrs = citation.putObject("attrs");
+                attrs.put("referenceId", citations.group(1));
+                String label = "";
+                if (citations.group(2) != null) {
+                    try { label = new String(java.util.Base64.getUrlDecoder().decode(citations.group(2)), java.nio.charset.StandardCharsets.UTF_8); }
+                    catch (IllegalArgumentException ignored) { /* legacy citation keys need metadata rendering */ }
+                }
+                attrs.put("label", cleanCitationStatusText(label));
+                attrs.put("metadataReviewRequired", cleanCitationStatusText(label).isBlank());
+                target.add(citation);
+                previous = citations.end();
+            } while (citations.find());
+            appendTextWithFigureRefs(target, value.substring(previous), marks, figures);
+            return;
+        }
         Matcher matcher = FIGURE_REF_TOKEN.matcher(value);
         int last = 0;
         while (matcher.find()) {
@@ -647,7 +716,16 @@ public class ReportRichTextService {
         }
     }
 
-    public record DocumentPart(String heading, int level, String contentJson, String plainText) {}
+    public enum DocumentRole { TITLE_PAGE, FRONT_MATTER, TOC, LIST_OF_FIGURES, LIST_OF_TABLES, CHAPTER, SECTION, REFERENCES, APPENDIX }
+    public record DocumentPart(String heading, int level, String contentJson, String plainText,
+                               boolean breakBefore, boolean suppressHeading, DocumentRole role) {
+        public DocumentPart(String heading, int level, String contentJson, String plainText) {
+            this(heading, level, contentJson, plainText, false, false, DocumentRole.SECTION);
+        }
+        public DocumentPart layout(DocumentRole role, boolean breakBefore, boolean suppressHeading) {
+            return new DocumentPart(heading, level, contentJson, plainText, breakBefore, suppressHeading, role);
+        }
+    }
     public record FigureRenderData(UUID figureId, String label, String caption, String src, String alt,
                                    String definition, String definitionFormat) {}
 

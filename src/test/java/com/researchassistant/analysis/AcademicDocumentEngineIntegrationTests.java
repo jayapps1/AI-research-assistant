@@ -88,6 +88,8 @@ class AcademicDocumentEngineIntegrationTests extends IntegrationTestSupport {
     @Autowired
     private ReportExportService reportExportService;
 
+    @Autowired private com.researchassistant.analysis.repository.ResearchReportRepository reports;
+
     private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
 
     private User primaryUser;
@@ -107,13 +109,14 @@ class AcademicDocumentEngineIntegrationTests extends IntegrationTestSupport {
         AcademicProjectType projectType = (type == AcademicWorkspaceType.ACADEMIC_PROJECT)
                 ? AcademicProjectType.SOFTWARE_SYSTEM_DEVELOPMENT
                 : null;
-        Map<String, Object> body = Map.of(
+        Map<String, Object> body = new java.util.LinkedHashMap<>(Map.of(
                 "workspaceId", primaryWorkspace.getId().toString(),
                 "title", title,
                 "description", "Academic document workspace",
                 "workspaceType", type.name(),
                 "citationStyle", "APA_7"
-        );
+        ));
+        if (projectType != null) body.put("projectType", projectType.name());
         CreateResearchProjectRequest req = objectMapper.readValue(
                 objectMapper.writeValueAsString(body),
                 CreateResearchProjectRequest.class
@@ -492,7 +495,8 @@ class AcademicDocumentEngineIntegrationTests extends IntegrationTestSupport {
         assertThat(tocResp.semanticPurpose()).isEqualTo(SectionSemanticPurpose.TABLE_OF_CONTENTS);
         assertThat(tocResp.generationPolicy()).isEqualTo(SectionGenerationPolicy.DETERMINISTIC);
         assertThat(tocResp.content()).contains("TABLE OF CONTENTS");
-        assertThat(tocResp.content()).contains("Chapter One: Introduction");
+        assertThat(tocResp.content()).contains(com.researchassistant.analysis.service.DocumentNumberingPolicy.fromReport(
+                reports.findById(report.id()).orElseThrow()).chapterHeading(1, "Introduction"));
         assertThat(tocResp.content()).contains("1.1 Background and Context");
         // Must NEVER contain literature synthesis prose
         assertThat(tocResp.content()).doesNotContain("Overview and Thematic Context");
@@ -561,7 +565,8 @@ class AcademicDocumentEngineIntegrationTests extends IntegrationTestSupport {
 
         FinalDocumentResponse finalDoc = analysisWorkflowService.prepareFinalDocument(report.id(), primaryUser);
 
-        assertThat(finalDoc.plainText()).contains("Title Page");
+        assertThat(finalDoc.plainText()).doesNotContain("Title Page");
+        assertThat(finalDoc.plainText()).contains(report.title().toUpperCase(java.util.Locale.ROOT));
         assertThat(finalDoc.plainText()).contains("Table of Contents");
         assertThat(finalDoc.plainText()).contains("Background content for the queue management system.");
         assertThat(finalDoc.plainText()).contains("Literature review content comparing appointment scheduling systems.");
@@ -764,6 +769,9 @@ class AcademicDocumentEngineIntegrationTests extends IntegrationTestSupport {
 
         // Content must no longer contain the corrupted text
         assertThat(repairedTitleSec.heading()).isNotNull();
+        assertThat(analysisWorkflowService.listSections(prelimChapter.id(), primaryUser).stream()
+                .filter(section -> section.id().equals(titlePageSec.id())).findFirst().orElseThrow().content())
+                .doesNotContain("Overview and Thematic Context", "synthesis of grounded empirical literature");
     }
 
     @Test

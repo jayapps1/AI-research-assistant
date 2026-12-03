@@ -77,6 +77,9 @@ public class ResearchProject {
     @Column(name = "academic_project_type", length = 80)
     private AcademicProjectType academicProjectType;
 
+    @jakarta.persistence.Embedded
+    private ProjectBrief projectBrief;
+
     @Column(name = "institution", length = 255)
     private String institution;
 

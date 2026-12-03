@@ -109,6 +109,12 @@ public class ResearchProjectController {
         return projectService.getProject(projectId, user);
     }
 
+    @PatchMapping("/projects/{projectId}/brief")
+    public ResearchProjectResponse updateProjectBrief(Authentication authentication, @PathVariable UUID projectId,
+            @Valid @RequestBody com.researchassistant.project.dto.ProjectBriefDto request) {
+        return projectService.updateProjectBrief(projectId, authenticatedUserResolver.requireActiveUser(authentication), request);
+    }
+
     @PatchMapping("/projects/{projectId}")
     public ResearchProjectResponse updateProject(
             Authentication authentication,

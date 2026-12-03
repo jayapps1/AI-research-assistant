@@ -1,3 +1,4 @@
+import { AcademicSectionDraftAssistant } from '../features/projects/AcademicSectionDraftAssistant';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, useEffect, useMemo } from 'react';
 import {
@@ -29,7 +30,7 @@ import {
   Edit2,
   Image as ImageIcon,
 } from 'lucide-react';
-import { analysisApi, documentApi, notificationApi, projectApi, reportApi } from '../api/endpoints';
+import { analysisApi, notificationApi, projectApi, reportApi } from '../api/endpoints';
 import { AssistantResponse } from '../components/AssistantResponse';
 import { Breadcrumbs, Button, Card, Input, Badge, Select, Modal } from '../components/ui';
 import { EmptyState, ErrorState } from '../components/states';
@@ -282,11 +283,7 @@ export function ReportPage() {
 
   // AI Draft Modal State
   const [showAiDraftModal, setShowAiDraftModal] = useState(false);
-  const [aiDraftSourceScope, setAiDraftSourceScope] = useState<'ALL_PROJECT_DOCUMENTS' | 'SELECTED_DOCUMENTS' | 'NONE'>('ALL_PROJECT_DOCUMENTS');
-  const [aiDraftSelectedDocIds, setAiDraftSelectedDocIds] = useState<string[]>([]);
-  const [aiDraftInstructions, setAiDraftInstructions] = useState('');
-  const [aiDraftApplyMode, setAiDraftApplyMode] = useState<'PREVIEW' | 'APPEND' | 'REPLACE'>('REPLACE');
-  const [aiDraftConfirmReplace, setAiDraftConfirmReplace] = useState(false);
+
 
   // Edit Title Page Modal State
   const [showEditTitlePageModal, setShowEditTitlePageModal] = useState(false);
@@ -316,12 +313,6 @@ export function ReportPage() {
     queryKey: ['project', projectId],
     queryFn: () => projectApi.get(projectId),
     enabled: Boolean(projectId),
-  });
-
-  const projectDocumentsQuery = useQuery({
-    queryKey: ['project-documents', projectId],
-    queryFn: () => documentApi.list(projectId, 0, 50),
-    enabled: Boolean(projectId) && showAiDraftModal,
   });
 
   const openEditTitlePageModal = () => {
@@ -1820,9 +1811,6 @@ export function ReportPage() {
                           type="button"
                           variant="secondary"
                           onClick={() => {
-                            setAiDraftConfirmReplace(false);
-                            setAiDraftInstructions('');
-                            setAiDraftApplyMode(hasSectionContent ? 'APPEND' : 'REPLACE');
                             setShowAiDraftModal(true);
                           }}
                           disabled={generateSection.isPending || Boolean(isEmpiricalBlocked)}
@@ -1912,16 +1900,7 @@ export function ReportPage() {
                       </div>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.78rem', cursor: 'pointer', whiteSpace: 'nowrap' }}>
-                        <input
-                          type="checkbox"
-                          checked={Boolean(structureQuery.data?.includeUncitedReferences)}
-                          onChange={(e) => {
-                            updateReportSettings.mutate({ includeUncitedReferences: e.target.checked });
-                          }}
-                        />
-                        Include uncited project references
-                      </label>
+                      <span className="muted">Only sources cited in the export scope appear in the bibliography.</span>
                       <Button type="button" variant="secondary" className="btn-compact" onClick={() => window.location.assign(`/app/projects/${projectId}/references`)}>
                         Review Metadata
                       </Button>
@@ -3030,202 +3009,15 @@ export function ReportPage() {
         </div>
       </Modal>
 
-      {/* AI Section Draft Assistant Modal */}
-      <Modal
-        title="AI Section Draft Assistant"
-        open={showAiDraftModal}
-        onClose={() => setShowAiDraftModal(false)}
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', minWidth: '450px', maxWidth: '600px' }}>
-          {/* Target Section Information Card */}
-          <div style={{ padding: '0.75rem', background: 'var(--surface-hover)', borderRadius: '6px', border: '1px solid var(--border)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-              <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--color-muted)' }}>TARGET DESTINATION</span>
-              <div style={{ display: 'flex', gap: '4px' }}>
-                <Badge tone="info">{displayValue(selectedSection?.semanticPurpose || nodeCategory)}</Badge>
-                <Badge>{displayValue(selectedSection?.generationPolicy || 'CONTEXTUAL_AI')}</Badge>
-              </div>
-            </div>
-            <div style={{ fontWeight: 600, fontSize: '0.95rem', color: 'var(--foreground)' }}>
-              {selectedChapter?.title ? `${selectedChapter.title} → ` : ''}
-              {selectedSection?.sectionNumber ? `${selectedSection.sectionNumber} ` : ''}
-              {displayValue(selectedSection?.heading || selectedSection?.type)}
-            </div>
-            <p className="muted" style={{ fontSize: '0.78rem', margin: '4px 0 0' }}>
-              {selectedSection?.generationPolicy === 'SOURCE_GROUNDED_AI'
-                ? 'Comprehensive academic literature synthesis grounded in indexed project sources.'
-                : selectedSection?.generationPolicy === 'PROJECT_EVIDENCE_REQUIRED'
-                  ? 'Grounded in verified project datasets and analysis runs. Results are never fabricated.'
-                  : selectedSection?.generationPolicy === 'USER_AUTHORED_ASSISTED'
-                    ? 'Assists with phrasing and tone using your supplied personal context and project metadata.'
-                    : 'Context-aware generation adhering strictly to chapter hierarchy and project design.'}
-            </p>
-          </div>
-
-          {/* Source Scope Selection (only if not user-authored or non-source) */}
-          {selectedSection?.generationPolicy !== 'USER_AUTHORED_ASSISTED' && (
-            <div>
-              <label style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '6px' }}>Source Retrieval Scope</label>
-              <Select
-                value={aiDraftSourceScope}
-                onChange={(e) => setAiDraftSourceScope(e.target.value as any)}
-                style={{ fontSize: '0.85rem', width: '100%' }}
-              >
-                <option value="ALL_PROJECT_DOCUMENTS">All Indexed Project Sources</option>
-                <option value="SELECTED_DOCUMENTS">Selected Project Sources Only</option>
-                <option value="NONE">No Literature Sources (Project Metadata Only)</option>
-              </Select>
-            </div>
-          )}
-
-          {/* Document Picker if SELECTED_DOCUMENTS is chosen */}
-          {aiDraftSourceScope === 'SELECTED_DOCUMENTS' && (
-            <div style={{ maxHeight: '160px', overflowY: 'auto', border: '1px solid var(--border)', borderRadius: '6px', padding: '6px' }}>
-              <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--color-muted)', display: 'block', marginBottom: '4px' }}>Select Sources to Synthesize:</span>
-              {(pageContent(projectDocumentsQuery.data) ?? []).map((doc: any) => {
-                const isChecked = aiDraftSelectedDocIds.includes(String(doc.id));
-                return (
-                  <label key={String(doc.id)} style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', padding: '3px 0', cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={isChecked}
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setAiDraftSelectedDocIds((prev) => [...prev, String(doc.id)]);
-                        } else {
-                          setAiDraftSelectedDocIds((prev) => prev.filter((id) => id !== String(doc.id)));
-                        }
-                      }}
-                    />
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {doc.filename || doc.title || 'Untitled Document'}
-                    </span>
-                  </label>
-                );
-              })}
-              {(!pageContent(projectDocumentsQuery.data) || pageContent(projectDocumentsQuery.data).length === 0) && (
-                <span className="muted" style={{ fontSize: '0.78rem' }}>No documents uploaded yet.</span>
-              )}
-            </div>
-          )}
-
-          {/* Custom Instructions */}
-          <div>
-            <label style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '6px' }}>
-              Researcher Instructions (Optional)
-            </label>
-            <textarea
-              value={aiDraftInstructions}
-              onChange={(e) => setAiDraftInstructions(e.target.value)}
-              placeholder="e.g. Focus on modern deep learning architectures, emphasize methodology limitations, or specify tone..."
-              rows={3}
-              style={{
-                width: '100%',
-                padding: '8px',
-                borderRadius: '6px',
-                border: '1px solid var(--border)',
-                background: 'var(--surface)',
-                color: 'var(--foreground)',
-                fontSize: '0.85rem',
-                fontFamily: 'inherit',
-                resize: 'vertical',
-              }}
-            />
-          </div>
-
-          {/* Existing Content Notice */}
-          {hasSectionContent && (
-            <div className="alert warning" style={{ fontSize: '0.8rem', padding: '8px 10px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <AlertTriangle size={15} style={{ flexShrink: 0 }} />
-              <div>
-                This section already contains content (~{Number((selectedSection as any)?.wordCount) || selectedSectionContent.split(/\s+/).length} words). Choose whether to preview first, append to the end, or replace.
-              </div>
-            </div>
-          )}
-
-          {/* Replace Confirmation Prompt if user selected REPLACE on existing content */}
-          {aiDraftApplyMode === 'REPLACE' && hasSectionContent && !aiDraftConfirmReplace && (
-            <div style={{ background: 'rgba(239, 68, 68, 0.08)', border: '1px solid var(--color-danger, #ef4444)', borderRadius: '6px', padding: '8px 10px', fontSize: '0.82rem' }}>
-              <span style={{ fontWeight: 600, color: 'var(--color-danger, #ef4444)' }}>Confirmation Required:</span>
-              <p style={{ margin: '2px 0 6px' }}>Replacing existing content will overwrite the editor text (prior revisions remain saved in history).</p>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontWeight: 600 }}>
-                <input
-                  type="checkbox"
-                  checked={aiDraftConfirmReplace}
-                  onChange={(e) => setAiDraftConfirmReplace(e.target.checked)}
-                />
-                I confirm I want to replace existing section content
-              </label>
-            </div>
-          )}
-
-          {/* Modal Actions */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.5rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-            <Button type="button" variant="secondary" onClick={() => setShowAiDraftModal(false)}>
-              Cancel
-            </Button>
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={generateSection.isPending}
-                onClick={() => {
-                  generateSection.mutate({
-                    targetNodeId: String(selectedSection?.id),
-                    targetNodeTitle: selectedSection?.heading ? String(selectedSection.heading) : selectedSection?.type ? String(selectedSection.type) : undefined,
-                    sourceScope: aiDraftSourceScope,
-                    documentIds: aiDraftSourceScope === 'SELECTED_DOCUMENTS' ? aiDraftSelectedDocIds : undefined,
-                    instructions: aiDraftInstructions.trim() || undefined,
-                    applyMode: 'PREVIEW',
-                  });
-                }}
-              >
-                Generate Preview
-              </Button>
-              {hasSectionContent && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={generateSection.isPending}
-                  onClick={() => {
-                    generateSection.mutate({
-                      targetNodeId: String(selectedSection?.id),
-                      targetNodeTitle: selectedSection?.heading ? String(selectedSection.heading) : selectedSection?.type ? String(selectedSection.type) : undefined,
-                      sourceScope: aiDraftSourceScope,
-                      documentIds: aiDraftSourceScope === 'SELECTED_DOCUMENTS' ? aiDraftSelectedDocIds : undefined,
-                      instructions: aiDraftInstructions.trim() || undefined,
-                      applyMode: 'APPEND',
-                    });
-                  }}
-                >
-                  Append Draft
-                </Button>
-              )}
-              <Button
-                type="button"
-                variant="primary"
-                disabled={generateSection.isPending || (hasSectionContent && aiDraftApplyMode === 'REPLACE' && !aiDraftConfirmReplace)}
-                onClick={() => {
-                  if (hasSectionContent && !aiDraftConfirmReplace) {
-                    setAiDraftApplyMode('REPLACE');
-                    return;
-                  }
-                  generateSection.mutate({
-                    targetNodeId: String(selectedSection?.id),
-                    targetNodeTitle: selectedSection?.heading ? String(selectedSection.heading) : selectedSection?.type ? String(selectedSection.type) : undefined,
-                    sourceScope: aiDraftSourceScope,
-                    documentIds: aiDraftSourceScope === 'SELECTED_DOCUMENTS' ? aiDraftSelectedDocIds : undefined,
-                    instructions: aiDraftInstructions.trim() || undefined,
-                    applyMode: 'REPLACE',
-                  });
-                }}
-              >
-                {generateSection.isPending ? 'Generating...' : hasSectionContent ? 'Replace & Save' : 'Generate & Save'}
-              </Button>
-            </div>
-          </div>
-        </div>
-      </Modal>
+      {showAiDraftModal && selectedSection && <AcademicSectionDraftAssistant
+        key={String(selectedSection.id)} section={selectedSection} chapterTitle={String(selectedChapter?.title || '')}
+        projectId={projectId} hasContent={hasSectionContent} onClose={() => setShowAiDraftModal(false)}
+        onSaved={() => {
+          queryClient.invalidateQueries({ queryKey: ['report-sections', chapterId] });
+          queryClient.invalidateQueries({ queryKey: ['report-structure', reportId] });
+          setShowAiDraftModal(false); setSaveStatus('AI draft saved to section.');
+        }}
+      />}
 
       {/* Edit Title Page Details Modal */}
       <Modal
@@ -3650,6 +3442,7 @@ export function ReferencesPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['references', projectId] });
       setEditingRef(null);
+      for (const key of ['report-sections', 'report-final-document', 'report-preview', 'report-structure']) queryClient.invalidateQueries({ queryKey: [key] });
       setRescanStatus('Reference metadata updated successfully.');
       setTimeout(() => setRescanStatus(null), 3500);
     },

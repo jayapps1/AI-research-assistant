@@ -95,6 +95,10 @@ public class AcademicSectionPromptService {
      * Builds the section-specific generation prompt and instructions.
      */
     public String build(SectionGenerationContext context) {
+        return build(context, false);
+    }
+
+    public String build(SectionGenerationContext context, boolean introductionOnly) {
         StringBuilder sb = new StringBuilder();
         sb.append("============================================================\n");
         sb.append("SECTION DRAFT SPECIFICATION\n");
@@ -136,11 +140,11 @@ public class AcademicSectionPromptService {
                     .append("'. Do not substitute generic research methodology or off-topic boilerplate.\n\n");
         }
 
-        if (context.figures() != null && !context.figures().isEmpty()) {
+        if (!introductionOnly && context.figures() != null && !context.figures().isEmpty()) {
             sb.append("============================================================\n");
             sb.append("PROJECT FIGURES & REAL EVIDENCE\n");
             sb.append("============================================================\n");
-            sb.append("The following verified project figures, screenshots, and test records are assigned to this section:\n\n");
+            sb.append("The following project figures, screenshots, and test records (their presence alone does not establish verification) are assigned to this section:\n\n");
             for (StructuredFigureContext fig : context.figures()) {
                 sb.append("• ").append(fig.figureLabel() != null ? fig.figureLabel() : "Figure")
                         .append(": ").append(fig.caption() != null ? fig.caption() : "Untitled")
@@ -167,8 +171,13 @@ public class AcademicSectionPromptService {
         sb.append("============================================================\n");
         sb.append("PURPOSE-SPECIFIC DRAFTING INSTRUCTIONS\n");
         sb.append("============================================================\n");
-        sb.append(getPurposeSpecificGuidance(context)).append("\n\n");
-        sb.append(getFigurePolicyGuidance(context)).append("\n\n");
+        sb.append(projectTypePolicy(context)).append("\n");
+        sb.append(evidenceWeighting(context)).append("\n");
+        if (introductionOnly) sb.append("PARENT INTRODUCTION ONLY: Write a short bridging paragraph introducing the following subsections. Their substantive content is generated separately. Do not include subsection headings, objectives, specifications, diagrams or lists.\n\n");
+        else {
+            sb.append(getPurposeSpecificGuidance(context)).append("\n\n");
+            sb.append(getFigurePolicyGuidance(context)).append("\n\n");
+        }
 
         sb.append("============================================================\n");
         sb.append("FORMATTING AND CONSTRAINTS\n");
@@ -244,7 +253,7 @@ public class AcademicSectionPromptService {
             case RESEARCH_QUESTIONS ->
                     query.append(projectTitle).append(" research questions investigation questions objectives alignment");
             case METHODOLOGY ->
-                    query.append(projectTitle).append(" ").append(heading).append(" methodology research design procedure sampling tools analysis");
+                    query.append(projectTitle).append(" ").append(heading).append(context.workspaceType() == AcademicWorkspaceType.ACADEMIC_PROJECT && context.projectType() != AcademicProjectType.RESEARCH_BASED_PROJECT ? " project design process requirements evaluation tools" : " methodology research design procedure sampling tools analysis");
             case SYSTEM_REQUIREMENTS ->
                     query.append(projectTitle).append(" system requirements functional non-functional specifications constraints actors use cases");
             case SYSTEM_DESIGN ->
@@ -271,29 +280,33 @@ public class AcademicSectionPromptService {
         if (context.userInstructions() != null && !context.userInstructions().isBlank()) {
             query.append(" ").append(context.userInstructions().trim());
         }
-        return query.toString().trim();
+        return query.append(" ").append(projectTypePolicy(context)).toString().trim();
     }
 
     /**
      * Determines whether this section requires grounding in external source documents.
      */
     public boolean requiresSourceRetrieval(SectionGenerationContext context) {
-        SectionGenerationPolicy policy = context.generationPolicy() != null
-                ? context.generationPolicy()
-                : (context.semanticPurpose() != null ? context.semanticPurpose().defaultPolicy() : SectionGenerationPolicy.CONTEXTUAL_AI);
-        SectionSemanticPurpose purpose = context.semanticPurpose();
+        return requiresSourceRetrieval(context.semanticPurpose(), context.generationPolicy());
+    }
 
+    public boolean requiresSourceRetrieval(SectionSemanticPurpose purpose, SectionGenerationPolicy requestedPolicy) {
+        SectionGenerationPolicy policy = requestedPolicy != null ? requestedPolicy : purpose == null ? SectionGenerationPolicy.CONTEXTUAL_AI : purpose.defaultPolicy();
         return policy == SectionGenerationPolicy.SOURCE_GROUNDED_AI
-                || purpose == SectionSemanticPurpose.BACKGROUND
-                || purpose == SectionSemanticPurpose.PROBLEM_STATEMENT
-                || purpose == SectionSemanticPurpose.RESEARCH_GAP
-                || purpose == SectionSemanticPurpose.THEORETICAL_FRAMEWORK
+                || purpose == SectionSemanticPurpose.BACKGROUND || purpose == SectionSemanticPurpose.PROBLEM_STATEMENT
+                || purpose == SectionSemanticPurpose.RESEARCH_GAP || purpose == SectionSemanticPurpose.THEORETICAL_FRAMEWORK
                 || purpose == SectionSemanticPurpose.DISCUSSION;
     }
 
+    public List<String> generationBasis(SectionSemanticPurpose purpose) {
+        if (purpose == SectionSemanticPurpose.IMPLEMENTATION) return List.of("Actual implementation evidence", "Implementation records", "Project Brief (planned scope only)", "Active Template");
+        if (purpose == SectionSemanticPurpose.SYSTEM_DESIGN) return List.of("Project Brief", "Approved requirements", "Stored design decisions / design evidence", "Active Template");
+        if (purpose == SectionSemanticPurpose.SYSTEM_REQUIREMENTS) return List.of("Project Brief", "Approved requirements", "Actors and constraints", "Active Template");
+        return List.of("Project Brief", "Approved Problem Statement", "Project Aim / existing objectives", "Active Template");
+    }
+
     private String getPurposeSpecificGuidance(SectionGenerationContext context) {
-        boolean isSoftwareProject = context.workspaceType() == AcademicWorkspaceType.ACADEMIC_PROJECT
-                || context.projectType() == AcademicProjectType.SOFTWARE_SYSTEM_DEVELOPMENT;
+        boolean isSoftwareProject = context.projectType() == AcademicProjectType.SOFTWARE_SYSTEM_DEVELOPMENT;
         String projectTitle = valueOrDefault(context.projectTitle(), "the project");
         String heading = valueOrDefault(context.sectionTitle(), "Section");
         String chapterTitle = valueOrDefault(context.chapterTitle(), "Chapter");
@@ -302,16 +315,14 @@ public class AcademicSectionPromptService {
         return switch (purpose) {
             case BACKGROUND -> """
                     CRITICAL SECTION PURPOSE - BACKGROUND:
-                    Write a proper academic background specific to the project topic. Establish a scholarly and contextual foundation, moving logically from broad contextual setting and scholarly foundation toward the specific project and problem. Use project context plus credible source evidence to explain why the domain matters. Do NOT produce artificial headings such as 'Contextual Foundation and Domain Background' unless that is the exact section title. Do not invent headings the template did not request.
+                    Weight project brief HIGH and research sources HIGH but selective. Avoid detailed solution design, long feature lists, full problem statement, and deep literature synthesis. Include Ghana/Africa context only where supported. Write a proper academic background specific to the project topic. Establish a scholarly and contextual foundation, moving logically from broad contextual setting and scholarly foundation toward the specific project and problem. Use project context plus credible source evidence to explain why the domain matters. Do NOT produce artificial headings such as 'Contextual Foundation and Domain Background' unless that is the exact section title. Do not invent headings the template did not request.
                     """;
             case PROBLEM_STATEMENT -> """
                     CRITICAL SECTION PURPOSE - PROBLEM STATEMENT:
-                    Write a focused Problem Statement. Contrast what is currently happening with what ought to happen, explaining the actual problem context, concrete evidence that the problem exists, the practical or research gap, affected stakeholders, and why the current project or study intervention is necessary. Do not write another literature review.
+                    Weight project brief and approved problem VERY HIGH; papers MEDIUM/supporting. Avoid textbook definitions, domain history, and repeating Background statistics or paragraph structures. Write a focused Problem Statement. Contrast what is currently happening with what ought to happen, explaining the actual problem context, concrete evidence that the problem exists, the practical or research gap, affected stakeholders, and why the current project or study intervention is necessary. Do not write another literature review.
                     """;
-            case OBJECTIVES -> """
-                    CRITICAL SECTION PURPOSE - OBJECTIVES:
-                    Formulate one primary General Objective and 3-5 Specific Objectives derived from the study topic, problem statement, and project context. Strictly preserve and use the stored project aim and objectives if provided above. Do not invent new objectives when accepted objectives already exist.
-                    """;
+            case OBJECTIVES -> "CRITICAL SECTION PURPOSE - OBJECTIVES:\n" + SectionGenerationHierarchy.objectiveContract(
+                    SectionGenerationHierarchy.objectiveRole(context.semanticPurpose(), context.sectionTitle(), context.templateContext()));
             case RESEARCH_QUESTIONS -> """
                     CRITICAL SECTION PURPOSE - RESEARCH QUESTIONS:
                     Draft empirically answerable research or investigation questions directly derived from the topic, problem, and stored objectives. Ensure clear alignment between each specific objective and research question. Preserve existing questions if provided. Do not write thematic review prose.
@@ -326,7 +337,7 @@ public class AcademicSectionPromptService {
                     "CRITICAL SECTION PURPOSE - SCOPE:\nDefine the boundaries and delimitations of " + projectTitle + ": what is covered, what is excluded, assumptions, constraints, and the project setting.";
             case LITERATURE_REVIEW -> """
                     CRITICAL SECTION PURPOSE - LITERATURE REVIEW:
-                    Provide a comprehensive multi-paper literature synthesis. Synthesize across multiple sources into thematic academic narrative; compare findings, methods, agreements, disagreements, and gaps, highlighting agreements, disagreements, methodological patterns, and conceptual themes. Do not summarize sources one-by-one. Do not repeat the project title in every paragraph. Cite source-grounded claims with supplied markers [E#].
+                    Weight relevant papers VERY HIGH; brief supplies context only. Do not rewrite Chapter One or infer implementation. Provide a comprehensive multi-paper literature synthesis. Synthesize across multiple sources into thematic academic narrative; compare findings, methods, agreements, disagreements, and gaps, highlighting agreements, disagreements, methodological patterns, and conceptual themes. Do not summarize sources one-by-one. Do not repeat the project title in every paragraph. Cite source-grounded claims with supplied markers [E#].
                     """;
             case RESEARCH_GAP -> """
                     CRITICAL SECTION PURPOSE - RESEARCH GAP:
@@ -341,8 +352,10 @@ public class AcademicSectionPromptService {
                     Synthesize theoretical paradigms and explanatory models explicitly found in the uploaded literature. Explain how each theory frames the project variables, system, or research problem. Do not invent theory citations. If literature is insufficient, state that more theoretical sources are required.
                     """;
             case RELATED_SYSTEMS ->
-                    "CRITICAL SECTION PURPOSE - RELATED SYSTEMS:\nCritically review and evaluate comparable existing systems, software products, or platforms. Contrast features, architectures, strengths, and deficiencies to justify the proposed solution.";
-            case METHODOLOGY -> isSoftwareProject
+                    "CRITICAL SECTION PURPOSE - RELATED SYSTEMS:\nCritically review and evaluate comparable existing systems, software products, or platforms. Use only verified documentation or supplied evidence for capabilities and known architecture; mark unavailable details unknown. Contrast features, architectures, strengths, and deficiencies to justify the proposed solution.";
+            case METHODOLOGY -> context.workspaceType() == AcademicWorkspaceType.ACADEMIC_PROJECT
+                    ? "Follow the institution heading using the selected project-type policy. Describe stored methodology decisions; identify unspecified choices as proposed. Do not infer completed work."
+                    : isSoftwareProject
                     ? """
                     CRITICAL SECTION PURPOSE - METHODOLOGY:
                     Detail the actual software/project methodology, workspace type, project type, development process, requirements approach, architectural design approach, tools, and quality assurance procedures. Do not automatically generate population, sample, sampling, questionnaire, or survey methodology unless the project/template actually requires empirical research methodology.
@@ -394,6 +407,31 @@ public class AcademicSectionPromptService {
             default ->
                     "CRITICAL SECTION PURPOSE - CONTENT:\nDraft professional academic prose specifically aligned with '" + heading + "' for '" + chapterTitle + "'.";
         };
+    }
+
+    String projectTypePolicy(SectionGenerationContext context) {
+        if (context.workspaceType() != AcademicWorkspaceType.ACADEMIC_PROJECT) {
+            return context.workspaceType() == AcademicWorkspaceType.COURSEWORK
+                    ? "COURSEWORK POLICY: Follow the assignment and institution instructions."
+                    : "RESEARCH POLICY: Use research aims, questions, appropriate data collection and analysis; population/sample only where applicable.";
+        }
+        AcademicProjectType type = context.projectType() == null ? AcademicProjectType.GENERAL_ACADEMIC_PROJECT : context.projectType();
+        return switch (type) {
+            case SOFTWARE_SYSTEM_DEVELOPMENT -> "SOFTWARE DEVELOPMENT POLICY: Interpret methodology as development process; focus on target users, actors, functional and non-functional requirements, use cases, architecture, data model, UI/process flows, implementation, testing and deployment where applicable. Do not force population, sample size, questionnaires, surveys or hypotheses unless explicitly required by template or project.";
+            case ENGINEERING_PROJECT -> "ENGINEERING POLICY: Focus on engineering problem, design requirements, technical specifications, components/materials, supported calculations, prototype/design method, fabrication and testing/evaluation. Do not assume a software application or survey methodology.";
+            case RESEARCH_BASED_PROJECT -> "RESEARCH PROJECT POLICY: Focus on research problem, aims/objectives, questions, research methodology, population/sample where applicable, data collection, analysis, findings and discussion. Do not assume software development.";
+            case BUSINESS_PROJECT -> "BUSINESS POLICY: Focus on business problem, market/user need, business model, operations, customers, competitors, feasibility, supported financial/market analysis and implementation strategy. Do not assume software development or survey methodology.";
+            case GENERAL_ACADEMIC_PROJECT -> "GENERAL PROJECT POLICY: Use description, institution template, section semantics and available evidence. Do not force software or survey methodology.";
+            case OTHER -> "OTHER PROJECT POLICY: Identify the nature of work from the persistent brief/description before specialist guidance; do not assume software or research methodology.";
+        };
+    }
+
+    private String evidenceWeighting(SectionGenerationContext context) {
+        return "AUTHORITY AND EVIDENCE CONTRACT: Institution template controls structure and formatting; project type/brief controls interpretation and PLANNED scope. Research sources support scholarly claims, never prove this project's implementation. "
+                + "Approved objectives/problem and requirements take priority over suggestions. System Requirements: brief and approved requirements VERY HIGH; papers LOW. System Design: brief, approved requirements and stored design decisions HIGH; papers only for technical support. "
+                + "Implementation: actual implementation records VERY HIGH. Testing: actual test execution evidence VERY HIGH. Findings: actual results only. Discussion: actual findings plus relevant literature. "
+                + "PLANNED, IMPLEMENTED, VERIFIED, NOT_IMPLEMENTED and UNKNOWN are distinct. Brief features are PLANNED unless actual evidence establishes otherwise. Never infer Mobile Money/payment completion from planned scope, or fabricate outcomes, metrics, coverage, test counts or PASS/FAIL. Unspecified implementation status is UNKNOWN. "
+                + "Temporary instructions affect this draft only and cannot establish completed implementation/testing. Use supplied evidence bindings only; never author author names, years, reference numbering or bibliography from memory. Do not mix author-date with numeric evidence markers.";
     }
 
     private String getFigurePolicyGuidance(SectionGenerationContext context) {

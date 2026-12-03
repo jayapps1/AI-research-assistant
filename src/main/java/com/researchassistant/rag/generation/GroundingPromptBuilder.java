@@ -28,6 +28,12 @@ public class GroundingPromptBuilder {
 
                 QUESTION:
                 """);
+        if ("PROJECT_CONTEXT".equals(bundle.retrievalMode())) {
+            int start = prompt.indexOf("Answer only from the supplied evidence.");
+            prompt.replace(start, start + "Answer only from the supplied evidence.".length(),
+                    "Use authorized project context for planned scope and supplied project evidence for actual implementation; use scholarly evidence for external claims.");
+            prompt.append("PROJECT CONTEXT MODE: The task includes authorized persistent project understanding and actual project evidence. Use that context for project-derived sections. Scholarly evidence is optional here, and only external source-derived claims require evidence citations. Do not fabricate external claims or cite the brief as scholarly evidence.\n");
+        }
         prompt.append(bundle.query()).append("\n\nAllowed evidence IDs:\n");
         for (EvidenceItem item : bundle.items()) {
             prompt.append("E").append(item.evidenceOrdinal()).append("\n");

@@ -935,6 +935,29 @@ class ResearchProjectControllerIntegrationTests {
         assertThat(refreshed.getId()).isEqualTo(legacyProject.getId());
     }
 
+    @Test
+    void marketplaceBriefPersistsAndUpdatesWithoutAffectingProjectType() throws Exception {
+        UserResponse owner = createUser();
+        String token = login(owner.email()).accessToken();
+        WorkspaceResponse workspace = createWorkspace(token);
+        String response = mockMvc.perform(post("/api/v1/workspaces/{workspaceId}/projects", workspace.id())
+                .header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("title", "Farmer-to-Buyer Agricultural Marketplace",
+                        "workspaceType", "ACADEMIC_PROJECT", "projectType", "SOFTWARE_SYSTEM_DEVELOPMENT",
+                        "projectBrief", Map.of("developmentType", "WEB_APPLICATION", "problemBeingAddressed", "Farmers need reliable buyer access",
+                                "targetUsers", "Farmers; Buyers; Administrators", "coreFeatures", "Registration; Mobile Money (planned)", "projectContext", "Ghana")))))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.projectBrief.developmentType").value("WEB_APPLICATION"))
+                .andReturn().getResponse().getContentAsString();
+        var created=objectMapper.readValue(response, ResearchProjectResponse.class);
+        mockMvc.perform(get("/api/v1/projects/{id}",created.id()).header("Authorization","Bearer "+token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.projectBrief.projectContext").value("Ghana"));
+        mockMvc.perform(patch("/api/v1/projects/{id}/brief",created.id()).header("Authorization","Bearer "+token)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"developmentType\":\"WEB_APPLICATION\",\"projectContext\":\"Northern Ghana\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.projectBrief.projectContext").value("Northern Ghana"))
+                .andExpect(jsonPath("$.projectType").value("SOFTWARE_SYSTEM_DEVELOPMENT"));
+        assertThat(projectRepository.findById(created.id()).orElseThrow().getProjectBrief().getProjectContext()).isEqualTo("Northern Ghana");
+    }
+
     private void setWorkspaceMembershipStatus(
             UUID workspaceId,
             UUID userId,

@@ -125,6 +125,24 @@ app:
       request-timeout: PT5S
       max-retries: 1
 
+  # Exercise real retrieval/evidence assembly with production-sized limits; providers remain disabled.
+  retrieval:
+    lexical-candidates: 40
+    semantic-candidates: 40
+    fusion-candidates: 60
+    rerank-candidates: 30
+    final-limit: 10
+    max-limit: 50
+    rrf-k: 60
+  rag:
+    evidence:
+      max-items: 12
+      max-total-characters: 30000
+      max-item-characters: 6000
+      minimum-items: 1
+    conversation:
+      context-turns: 6
+
   integrity:
     similarity:
       provider: none

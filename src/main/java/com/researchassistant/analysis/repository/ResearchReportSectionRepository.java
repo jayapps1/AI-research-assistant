@@ -14,6 +14,9 @@ public interface ResearchReportSectionRepository extends JpaRepository<ResearchR
     List<ResearchReportSection> findAllByChapterIdOrderByDisplayOrderAsc(UUID chapterId);
     List<ResearchReportSection> findAllByChapterIdAndParentSectionIsNullOrderByDisplayOrderAsc(UUID chapterId);
     List<ResearchReportSection> findAllByParentSectionIdOrderByDisplayOrderAsc(UUID parentSectionId);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select section from ResearchReportSection section where section.parentSection.id = :parentSectionId order by section.displayOrder asc")
+    List<ResearchReportSection> findChildrenForUpdate(UUID parentSectionId);
     long countByChapterIdAndParentSectionIsNull(UUID chapterId);
     long countByParentSectionId(UUID parentSectionId);
     List<ResearchReportSection> findAllByChapterReportId(UUID reportId);

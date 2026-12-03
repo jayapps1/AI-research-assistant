@@ -1,3 +1,5 @@
+import { ProjectBriefFields } from '../features/projects/ProjectBriefFields';
+import type { ProjectBrief } from '../types/api';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
@@ -1194,6 +1196,7 @@ function EditProjectSetupForm({
   project?: ResearchProject;
   projectId: string;
 }) {
+  const [projectBrief, setProjectBrief] = useState<ProjectBrief>(project?.projectBrief || {});
   const queryClient = useQueryClient();
   const [title, setTitle] = useState(project?.title || '');
   const [description, setDescription] = useState(project?.description || '');
@@ -1236,6 +1239,16 @@ function EditProjectSetupForm({
     },
   });
 
+  const briefMutation = useMutation({
+    mutationFn: () => projectApi.updateBrief(projectId, projectBrief),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['project', projectId] });
+      queryClient.invalidateQueries({ queryKey: ['project-dashboard', projectId] });
+      onClose();
+    },
+    onError: (err: Error) => setError(err.message),
+  });
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
@@ -1247,6 +1260,7 @@ function EditProjectSetupForm({
       description: description.trim() || undefined,
       workspaceType,
       projectType: workspaceType === 'ACADEMIC_PROJECT' ? projectType : undefined,
+      projectBrief: workspaceType === 'ACADEMIC_PROJECT' ? projectBrief : undefined,
       institution: institution.trim() || undefined,
       department: department.trim() || undefined,
       programme: programme.trim() || undefined,
@@ -1259,7 +1273,7 @@ function EditProjectSetupForm({
       researchAim: workspaceType === 'ACADEMIC_RESEARCH' ? researchAim.trim() || undefined : undefined,
       studyArea: workspaceType === 'ACADEMIC_RESEARCH' ? studyArea.trim() || undefined : undefined,
       researchType: workspaceType === 'ACADEMIC_RESEARCH' ? researchType.trim() || undefined : undefined,
-      reportTemplateId: reportTemplateId || undefined,
+      reportTemplateId: project?.activeTemplateSource === 'SKILITE_DEFAULT' ? reportTemplateId || undefined : undefined,
       citationStyle: citationStyle || undefined,
       keywords: workspaceType === 'ACADEMIC_RESEARCH' ? keywords.trim() || undefined : undefined,
     });
@@ -1278,6 +1292,7 @@ function EditProjectSetupForm({
         <Field label={workspaceType === 'COURSEWORK' ? 'Description / Instructions' : 'Description'}>
           <Textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} />
         </Field>
+        {workspaceType === 'ACADEMIC_PROJECT' && <><ProjectBriefFields value={projectBrief} onChange={setProjectBrief} software={projectType === 'SOFTWARE_SYSTEM_DEVELOPMENT'} /><Button type="button" onClick={() => briefMutation.mutate()} disabled={briefMutation.isPending}>Save Project Brief</Button></>}
         {workspaceType === 'ACADEMIC_RESEARCH' ? (
           <>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>

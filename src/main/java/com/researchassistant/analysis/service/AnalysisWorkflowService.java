@@ -805,7 +805,9 @@ public class AnalysisWorkflowService {
             try {
                 ensureFromTemplate(report, user, report.getTemplate().getConfigurationJson());
                 assembled = true;
-            } catch (Exception ignored) {
+            } catch (Exception exception) {
+                org.slf4j.LoggerFactory.getLogger(AnalysisWorkflowService.class)
+                        .warn("Report template assembly failed: reportId={} templateId={}", report.getId(), report.getTemplate().getId(), exception);
                 assembled = false;
             }
         }
@@ -836,7 +838,7 @@ public class AnalysisWorkflowService {
             String rawTitle = chNode.has("title") ? chNode.get("title").asText() : "Chapter " + chOrder;
             ChapterTitleParts titleParts = parseChapterTitle(rawTitle);
             String title = titleParts.title();
-            Integer chapterNumber = chNode.has("chapterNumber") && !chNode.get("chapterNumber").isNull() ? chNode.get("chapterNumber").asInt() : titleParts.chapterNumber();
+            Integer chapterNumber = chNode.has("chapterNumber") && !chNode.get("chapterNumber").isNull() ? Integer.valueOf(chNode.get("chapterNumber").asInt()) : titleParts.chapterNumber();
             ResearchReportChapter chapter = findChapter(existingChapters, type, title)
                     .orElseGet(() -> {
                         ResearchReportChapter created = new ResearchReportChapter();
@@ -1496,7 +1498,8 @@ public class AnalysisWorkflowService {
                 info.add(new ValidationIssue("INFO", "MARKDOWN_WILL_RENDER_AS_WORD_STRUCTURE", "A report section contains Markdown headings that will be rendered as Word heading styles during export.", section.getId()));
             }
             if ((section.getContent() == null || section.getContent().isBlank())
-                    && (section.getContentJson() == null || isBlankDoc(section.getContentJson()))) {
+                    && (section.getContentJson() == null || isBlankDoc(section.getContentJson()))
+                    && sectionRepository.countByParentSectionId(section.getId()) == 0) {
                 if (section.getType() == ReportSectionType.CONCLUSIONS) {
                     errors.add(new ValidationIssue("ERROR", "MISSING_REQUIRED_SECTION", "Conclusion is required before finalization.", section.getId()));
                 } else if (section.getType() == ReportSectionType.LITERATURE_REVIEW) {
@@ -1720,8 +1723,10 @@ public class AnalysisWorkflowService {
         authorizationService.requireProjectViewer(chapter.getReport().getProject().getId(), user);
         return sectionRepository.findAllByChapterIdOrderByDisplayOrderAsc(chapterId).stream()
                 .peek(this::ensureRichSection)
-                .map(SectionResponse::from)
-                .toList();
+                .map(section -> {
+                    String rendered = reportDocumentCompiler.renderSectionContentJson(section);
+                    return SectionResponse.from(section, rendered, richTextService.plainTextFromDocumentJson(rendered));
+                }).toList();
     }
 
     @Transactional
@@ -1892,6 +1897,7 @@ public class AnalysisWorkflowService {
         int ordinal = 1;
         for (UUID referenceOrProjectReferenceId : referencedIds) {
             ProjectReference projectReference = projectReferenceRepository.findById(referenceOrProjectReferenceId)
+                    .filter(pr -> pr.getProject().getId().equals(projectId))
                     .or(() -> projectReferenceRepository.findByProjectIdAndReferenceId(projectId, referenceOrProjectReferenceId))
                     .orElse(null);
             if (projectReference == null
@@ -2287,6 +2293,59 @@ public class AnalysisWorkflowService {
         return generateSection(targetSection.getId(), user, request);
     }
 
+    public List<SubsectionDraftResponse> generateSubsections(UUID sectionId, User user, GenerateSectionRequest request) {
+        var targets = academicSectionGenerationService.eligibleSubsections(sectionId, user);
+        if (targets.isEmpty()) throw new IllegalArgumentException("There are no empty AI-enabled subsections to generate. Existing subsection content is preserved.");
+        var results = new ArrayList<SubsectionDraftResponse>();
+        for (var child : targets) {
+            var target = sectionRepository.findWithChapterReportProjectById(child.id()).orElseThrow(() -> new ResourceNotFoundException("Report section not found."));
+            int revision = target.getRevisionNumber();
+            if (SectionGenerationHierarchy.hasBody(target) || target.isManuallyEdited() || !target.isAiEnabled()
+                    || sectionRepository.countByParentSectionId(target.getId()) > 0) {
+                results.add(new SubsectionDraftResponse(child.id(), child.title(), revision, null, "SUBSECTION_CHANGED", "This subsection changed before generation. Review it separately; existing content is preserved."));
+                continue;
+            }
+            try {
+                var childRequest = new GenerateSectionRequest(request == null ? null : request.documentIds(), null, child.id(), child.title(),
+                        request == null ? null : request.sourceScope(), request == null ? null : request.instructions(), request == null ? null : request.evidenceLimit(), "PREVIEW");
+                results.add(new SubsectionDraftResponse(child.id(), child.title(), revision, generateSection(child.id(), user, childRequest), null, null));
+            } catch (RuntimeException exception) {
+                log.error("Subsection preview failed: sectionId={} requestId={}", child.id(), org.slf4j.MDC.get("requestId"), exception);
+                results.add(new SubsectionDraftResponse(child.id(), child.title(), revision, null, "SUBSECTION_GENERATION_FAILED",
+                        "Unable to generate this subsection. Other successful previews remain available. Request: " + java.util.Objects.toString(org.slf4j.MDC.get("requestId"), "unavailable")));
+            }
+        }
+        return results;
+    }
+
+    @Transactional
+    public HierarchyRepairResponse repairObjectiveHierarchy(UUID sectionId, User user, RepairSectionHierarchyRequest request) {
+        var parent = sectionRepository.findByIdForUpdate(sectionId).orElseThrow(() -> new ResourceNotFoundException("Report section not found."));
+        var report = parent.getChapter().getReport();
+        authorizationService.requireProjectEditor(report.getProject().getId(), user);
+        if (parent.getRevisionNumber() != request.expectedRevision()) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT, "Section changed. Review the current content before repair.");
+        var lockedChildren = sectionRepository.findChildrenForUpdate(parent.getId());
+        var hierarchy = SectionGenerationHierarchy.inspect(parent, id -> id.equals(parent.getId()) ? lockedChildren : sectionRepository.findAllByParentSectionIdOrderByDisplayOrderAsc(id));
+        var plan = SectionGenerationHierarchy.objectiveRepairPlan(parent, hierarchy, richTextService);
+        if (plan.isEmpty() || !citationRepository.findAllBySectionIdOrderByCitationOrdinalAsc(sectionId).isEmpty()
+                || hierarchy.children().stream().anyMatch(child -> sectionRepository.countByParentSectionId(child.getId()) > 0))
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
+                    "Automatic repair is unsafe. Preserve and review edited content, non-empty children, or ambiguous objective blocks manually.");
+        var recovery = prepareFinalDocument(report.getId(), user);
+        var changed = new ArrayList<SectionResponse>();
+        for (var child : hierarchy.children()) {
+            applySectionContent(child, plan.get(child.getId()), null, null);
+            child.setOrigin(ContentOrigin.AI_GENERATED); child.setManuallyEdited(false); child.setUpdatedBy(user);
+            child.setRevisionNumber(child.getRevisionNumber() + 1); sectionRepository.save(child); changed.add(SectionResponse.from(child));
+        }
+        applySectionContent(parent, "", null, null); parent.setManuallyEdited(false); parent.setUpdatedBy(user);
+        parent.setRevisionNumber(parent.getRevisionNumber() + 1); sectionRepository.save(parent); changed.add(SectionResponse.from(parent));
+        report.setRevisionNumber(report.getRevisionNumber() + 1);
+        auditService.record(user.getId(), SecurityAuditEventType.REPORT_SECTION_UPDATED);
+        prepareFinalDocument(report.getId(), user); // keep the recovery version and present the repaired canonical tree as the current draft
+        return new HierarchyRepairResponse(recovery.id(), changed);
+    }
+
     public GeneratedDraftResponse generateSection(UUID sectionId, User user, GenerateSectionRequest request) {
         ResearchReportSection section = sectionRepository.findWithChapterReportProjectById(sectionId).orElseThrow(() -> new ResourceNotFoundException("Report section not found."));
         UUID projectId = section.getChapter().getReport().getProject().getId();
@@ -2299,6 +2358,13 @@ public class AnalysisWorkflowService {
         SectionGenerationPolicy policy = section.resolveGenerationPolicy();
         SectionSemanticPurpose purpose = section.resolveSemanticPurpose();
         ResearchReport report = section.getChapter().getReport();
+
+        if (policy != SectionGenerationPolicy.DETERMINISTIC && sectionRepository.countByParentSectionId(sectionId) > 0) {
+            var hierarchy = SectionGenerationHierarchy.inspect(section, sectionRepository::findAllByParentSectionIdOrderByDisplayOrderAsc);
+            hierarchy.requireGenerationAllowed();
+            if (request == null || !"PARENT_INTRODUCTION".equals(request.generationType()))
+                throw new IllegalArgumentException("This section contains subsections. Choose Generate Subsections or explicitly generate a parent introduction.");
+        }
 
         // 1. Deterministic System Nodes: ZERO AI calls, ZERO credits
         if (policy == SectionGenerationPolicy.DETERMINISTIC) {
@@ -2371,7 +2437,7 @@ public class AnalysisWorkflowService {
                 pContext.findingsCount(),
                 pContext.analysisRunsCount(),
                 section.getTemplateGuidance(),
-                request != null && request.documentIds() != null && !request.documentIds().isEmpty() ? "SELECTED_DOCUMENTS" : "ALL_PROJECT_DOCUMENTS",
+                request != null && request.sourceScope() != null ? request.sourceScope() : request != null && request.documentIds() != null && !request.documentIds().isEmpty() ? "SELECTED_DOCUMENTS" : "ALL_PROJECT_DOCUMENTS",
                 request != null && request.documentIds() != null ? new LinkedHashSet<>(request.documentIds()) : Set.of(),
                 request != null ? request.instructions() : null,
                 request != null ? request.evidenceLimit() : null,
@@ -2557,7 +2623,7 @@ public class AnalysisWorkflowService {
         StringBuilder sb = new StringBuilder();
         sb.append("# TABLE OF CONTENTS\n\n");
         for (ResearchReportChapter chapter : chapters) {
-            sb.append("### ").append(chapter.getTitle()).append("\n\n");
+            sb.append("### ").append(DocumentNumberingPolicy.fromReport(report).chapterHeading(chapter.getChapterNumber(), chapter.getTitle())).append("\n\n");
             List<ResearchReportSection> rootSections = allSections.stream()
                     .filter(s -> s.getChapter().getId().equals(chapter.getId()) && s.getParentSection() == null)
                     .sorted(Comparator.comparingInt(ResearchReportSection::getDisplayOrder))
@@ -3090,13 +3156,7 @@ public class AnalysisWorkflowService {
                 references.putIfAbsent(reference.getId(), reference);
             }
         }
-        if (report.isIncludeUncitedReferences()) {
-            for (ProjectReference pr : projectReferenceRepository.findAllByProjectId(report.getProject().getId())) {
-                if (pr.getStatus() == ProjectReferenceStatus.ACTIVE && pr.isAvailableForCitation() && pr.getReference() != null) {
-                    references.putIfAbsent(pr.getReference().getId(), pr.getReference());
-                }
-            }
-        }
+
         return references;
     }
 
@@ -3142,7 +3202,7 @@ public class AnalysisWorkflowService {
             }
         }
         text = replaceInlineCitationTokens(text, section, style, referenceNumbers);
-        text = text.replaceAll("\\[?E\\d+]?\\b", "");
+        text = text.replaceAll("(?i)\\[E\\d+(?:\\s*[,;]\\s*E\\d+)*]|(?<![\\w:-])E\\d+(?![\\w-])", "");
         text = text.replaceAll("(?i)\\[?DOC-\\d{3,}(?:\\s*,\\s*p\\.?\\s*\\d+)?]?", "");
         return text.replaceAll("[ \\t]{2,}", " ").trim();
     }
@@ -3164,6 +3224,7 @@ public class AnalysisWorkflowService {
             }
             UUID projectId = section.getChapter().getReport().getProject().getId();
             ProjectReference projectReference = projectReferenceRepository.findById(referenceOrProjectReferenceId)
+                    .filter(pr -> pr.getProject().getId().equals(projectId))
                     .or(() -> projectReferenceRepository.findByProjectIdAndReferenceId(projectId, referenceOrProjectReferenceId))
                     .orElse(null);
             String replacement = "";
@@ -3334,13 +3395,7 @@ public class AnalysisWorkflowService {
             }
         }
 
-        if (report.isIncludeUncitedReferences()) {
-            for (ProjectReference pr : projectReferenceRepository.findAllByProjectId(report.getProject().getId())) {
-                if (pr.getStatus() == ProjectReferenceStatus.ACTIVE && pr.isAvailableForCitation() && pr.getReference() != null) {
-                    referencesMap.putIfAbsent(pr.getReference().getId(), pr.getReference());
-                }
-            }
-        }
+
 
         List<ReferenceEntry> references = new ArrayList<>(referencesMap.values());
         CitationStyle style = report.getCitationStyle() != null ? report.getCitationStyle() : CitationStyle.APA_7;
@@ -3357,7 +3412,7 @@ public class AnalysisWorkflowService {
         int num = 1;
         for (ReferenceEntry ref : references) {
             var formatted = citationFormattingService.format(ref, style, CitationContext.REFERENCE_LIST, num++);
-            String entryText = formatted.text();
+            String entryText = formatted.metadataComplete() ? formatted.text() : "";
             if (entryText != null && !entryText.isBlank()) {
                 markdownBuilder.append(entryText.trim()).append("\n\n");
             }
