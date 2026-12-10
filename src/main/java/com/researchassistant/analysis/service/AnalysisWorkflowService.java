@@ -169,6 +169,9 @@ public class AnalysisWorkflowService {
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.researchassistant.academic.quality.AcademicQualityService academicQuality;
+
     @Transactional
     public AnalysisRunResponse createRun(UUID projectId, User user, CreateAnalysisRunRequest request) {
         ResearchProject project = authorizationService.requireProjectEditor(projectId, user).project();
@@ -536,6 +539,7 @@ public class AnalysisWorkflowService {
         report.setProject(project);
         report.setTitle(required(request.title(), "Report title is required."));
         report.setType(request.type() == null ? defaultReportType(project) : request.type());
+        report.setDocumentTypeConfirmed(request.type() != null);
         TemplateSource activeSource = request.templateId() != null
                 ? TemplateSource.SKILITE_DEFAULT
                 : (project.getActiveTemplateSource() != null ? project.getActiveTemplateSource() : TemplateSource.SKILITE_DEFAULT);
@@ -1478,12 +1482,12 @@ public class AnalysisWorkflowService {
             if (problemRepository.findAllByProjectId(projectId).isEmpty()) errors.add(new ValidationIssue("ERROR", "MISSING_RESEARCH_PROBLEM", "Research problem is missing.", projectId));
             if (objectiveRepository.findAllByProjectId(projectId).isEmpty()) errors.add(new ValidationIssue("ERROR", "MISSING_OBJECTIVES", "Research objectives are missing.", projectId));
             if (methodologyRepository.findAllByProjectIdOrderByRevisionNumberDesc(projectId).isEmpty()) warnings.add(new ValidationIssue("WARNING", "MISSING_METHODOLOGY", "Methodology has not been created.", projectId));
-            if (resultRepository.countByProjectId(projectId) == 0) warnings.add(new ValidationIssue("WARNING", "NO_ANALYSIS_RESULTS", "No analysis results are available.", projectId));
-            if (findingRepository.countByProjectId(projectId) == 0) warnings.add(new ValidationIssue("WARNING", "NO_FINDINGS", "No findings have been created from analysis results.", projectId));
-            if (conclusionRepository.countByProjectId(projectId) == 0) warnings.add(new ValidationIssue("WARNING", "NO_CONCLUSIONS", "No conclusions are available.", projectId));
+            if (!AcademicDocumentPolicy.proposal(AcademicDocumentPolicy.resolve(report).name()) && resultRepository.countByProjectId(projectId) == 0) warnings.add(new ValidationIssue("WARNING", "NO_ANALYSIS_RESULTS", "No analysis results are available.", projectId));
+            if (!AcademicDocumentPolicy.proposal(AcademicDocumentPolicy.resolve(report).name()) && findingRepository.countByProjectId(projectId) == 0) warnings.add(new ValidationIssue("WARNING", "NO_FINDINGS", "No findings have been created from analysis results.", projectId));
+            if (!AcademicDocumentPolicy.proposal(AcademicDocumentPolicy.resolve(report).name()) && conclusionRepository.countByProjectId(projectId) == 0) warnings.add(new ValidationIssue("WARNING", "NO_CONCLUSIONS", "No conclusions are available.", projectId));
             if (recommendationRepository.countByProjectId(projectId) == 0) info.add(new ValidationIssue("INFO", "NO_RECOMMENDATIONS", "No recommendations are available yet.", projectId));
         } else if (workspaceType == AcademicWorkspaceType.ACADEMIC_PROJECT) {
-            if (resultRepository.countByProjectId(projectId) == 0 && findingRepository.countByProjectId(projectId) == 0) {
+            if (!AcademicDocumentPolicy.proposal(AcademicDocumentPolicy.resolve(report).name()) && resultRepository.countByProjectId(projectId) == 0 && findingRepository.countByProjectId(projectId) == 0) {
                 warnings.add(new ValidationIssue("WARNING", "NO_PROJECT_EVALUATION_RESULTS", "No implementation, testing, or evaluation findings are available yet.", projectId));
             }
         } else {
@@ -1500,10 +1504,8 @@ public class AnalysisWorkflowService {
             if ((section.getContent() == null || section.getContent().isBlank())
                     && (section.getContentJson() == null || isBlankDoc(section.getContentJson()))
                     && sectionRepository.countByParentSectionId(section.getId()) == 0) {
-                if (section.getType() == ReportSectionType.CONCLUSIONS) {
-                    errors.add(new ValidationIssue("ERROR", "MISSING_REQUIRED_SECTION", "Conclusion is required before finalization.", section.getId()));
-                } else if (section.getType() == ReportSectionType.LITERATURE_REVIEW) {
-                    errors.add(new ValidationIssue("ERROR", "MISSING_REQUIRED_SECTION", "Literature Review is required before finalization.", section.getId()));
+                if (section.isRequired()) {
+                    errors.add(new ValidationIssue("ERROR", "MISSING_REQUIRED_SECTION", "Complete the template-required section: "+section.getHeading(), section.getId()));
                 } else {
                     warnings.add(new ValidationIssue("WARNING", "SECTION_INCOMPLETE", "Section " + section.getHeading() + " has not been completed.", section.getId()));
                 }
@@ -1511,13 +1513,15 @@ public class AnalysisWorkflowService {
         }
         Map<UUID, ReferenceEntry> references = citedReferencesForValidation(reportId);
         for (ReferenceEntry reference : references.values()) {
-            if (reference == null
-                    || reference.getMetadataStatus() == ReferenceMetadataStatus.INCOMPLETE
-                    || reference.getTitle() == null
-                    || reference.getTitle().isBlank()
-                    || "REFERENCE_METADATA_INCOMPLETE".equalsIgnoreCase(reference.getTitle())) {
-                errors.add(new ValidationIssue("ERROR", "INCOMPLETE_CITED_REFERENCE_METADATA", "A cited reference has incomplete bibliographic metadata and must be reviewed before final export.", reference == null ? reportId : reference.getId()));
+            var formatted=reference==null?null:citationFormattingService.format(reference,report.getCitationStyle(),CitationContext.REFERENCE_LIST,null);
+            if(formatted==null||!formatted.metadataComplete()) {
+                errors.add(new ValidationIssue("ERROR", "INCOMPLETE_CITED_REFERENCE_METADATA", "A cited reference requires citation metadata review before finalization/export. Review References; research content is retained.", reference==null?reportId:reference.getId()));
             }
+        }
+        if(academicQuality!=null)for(var issue:academicQuality.validate(reportId,user).findings()) {
+            if(issue.ignored())continue;
+            var target=issue.severity().equals("ERROR")?errors:issue.severity().equals("WARNING")?warnings:info;
+            if(target.stream().noneMatch(old->old.code().equals(issue.code())&&java.util.Objects.equals(old.artifactId(),issue.artifactId())))target.add(new ValidationIssue(issue.severity(),issue.code(),issue.message(),issue.artifactId()));
         }
         auditService.record(user.getId(), SecurityAuditEventType.REPORT_VALIDATED);
         return new ReportValidationResponse(errors, warnings, info);
@@ -1605,7 +1609,7 @@ public class AnalysisWorkflowService {
         ResearchReport report = loadReport(reportId);
         authorizationService.requireProjectViewer(report.getProject().getId(), user);
         return documentVersionRepository.findFirstByReportIdOrderByVersionNumberDesc(reportId)
-                .map(FinalDocumentResponse::from)
+                .map(version -> FinalDocumentResponse.from(version, reportDocumentCompiler.refreshWorkingDocumentMetadata(version), richTextService))
                 .orElse(null);
     }
 
@@ -1899,6 +1903,7 @@ public class AnalysisWorkflowService {
             ProjectReference projectReference = projectReferenceRepository.findById(referenceOrProjectReferenceId)
                     .filter(pr -> pr.getProject().getId().equals(projectId))
                     .or(() -> projectReferenceRepository.findByProjectIdAndReferenceId(projectId, referenceOrProjectReferenceId))
+                    .or(() -> projectReferenceRepository.findByProjectIdAndAliasId(projectId, referenceOrProjectReferenceId))
                     .orElse(null);
             if (projectReference == null
                     || projectReference.getStatus() != ProjectReferenceStatus.ACTIVE
@@ -2001,7 +2006,7 @@ public class AnalysisWorkflowService {
         TemplateSource activeSource = resolveActiveTemplateSource(report);
         AcademicDocumentGuideline activeGuideline = resolveActiveGuideline(report);
         return new ReportStructureResponse(
-                report.getId(), report.getProject().getId(), report.getTitle(), report.getType(),
+                report.getId(), report.getProject().getId(), report.getTitle(), AcademicDocumentPolicy.resolve(report),
                 report.getCitationStyle(), report.isIncludeUncitedReferences(),
                 report.getLiteratureMatrixInclusion(),
                 activeSource,
@@ -2076,6 +2081,12 @@ public class AnalysisWorkflowService {
     @Transactional
     public ReportResponse updateReportSettings(UUID reportId, User user, UpdateReportSettingsRequest request) {
         ResearchReport report = loadReportForEdit(reportId, user);
+        if (request.documentType() != null) {
+            report.setType(request.documentType());
+            report.setDocumentTypeConfirmed(true);
+            auditService.record(user.getId(), SecurityAuditEventType.REPORT_SECTION_UPDATED);
+            cacheInvalidationService.evictProjectMetadata(report.getProject().getId());
+        }
         boolean refreshReferences = false;
         if (request.includeUncitedReferences() != null && request.includeUncitedReferences() != report.isIncludeUncitedReferences()) {
             report.setIncludeUncitedReferences(request.includeUncitedReferences());
@@ -2311,8 +2322,9 @@ public class AnalysisWorkflowService {
                 results.add(new SubsectionDraftResponse(child.id(), child.title(), revision, generateSection(child.id(), user, childRequest), null, null));
             } catch (RuntimeException exception) {
                 log.error("Subsection preview failed: sectionId={} requestId={}", child.id(), org.slf4j.MDC.get("requestId"), exception);
-                results.add(new SubsectionDraftResponse(child.id(), child.title(), revision, null, "SUBSECTION_GENERATION_FAILED",
-                        "Unable to generate this subsection. Other successful previews remain available. Request: " + java.util.Objects.toString(org.slf4j.MDC.get("requestId"), "unavailable")));
+                var failure = SectionGenerationFailure.classify(exception);
+                results.add(new SubsectionDraftResponse(child.id(), child.title(), revision, null, failure.code(),
+                        failure.message()+" Request: "+Objects.toString(org.slf4j.MDC.get("requestId"),"unavailable")));
             }
         }
         return results;
@@ -2346,7 +2358,17 @@ public class AnalysisWorkflowService {
         return new HierarchyRepairResponse(recovery.id(), changed);
     }
 
+    private record PreparedSection(AcademicSectionGenerationService.AcademicSectionGenerationContext context, GeneratedDraftResponse deterministic) {}
+
     public GeneratedDraftResponse generateSection(UUID sectionId, User user, GenerateSectionRequest request) {
+        // Snapshot lazy project/parent/template relationships while attached; never hold a DB
+        // transaction open across retrieval or a paid provider request.
+        var prepared = transactionTemplate.execute(tx -> prepareSection(sectionId, user, request));
+        return prepared.deterministic() != null ? prepared.deterministic()
+                : academicSectionGenerationService.generate(prepared.context(), user);
+    }
+
+    private PreparedSection prepareSection(UUID sectionId, User user, GenerateSectionRequest request) {
         ResearchReportSection section = sectionRepository.findWithChapterReportProjectById(sectionId).orElseThrow(() -> new ResourceNotFoundException("Report section not found."));
         UUID projectId = section.getChapter().getReport().getProject().getId();
         authorizationService.requireProjectEditor(projectId, user);
@@ -2401,14 +2423,14 @@ public class AnalysisWorkflowService {
                 }
                 default -> throw new IllegalArgumentException("AI generation is disabled for deterministic section: " + section.getHeading());
             }
-            return new GeneratedDraftResponse(
+            return new PreparedSection(null, new GeneratedDraftResponse(
                     refreshed.getContent(),
                     List.of(),
                     safetyPolicy,
                     List.of(),
                     null,
                     refreshed.getUpdatedAt()
-            );
+            ));
         }
 
         ReportSectionPromptBuilder.ProjectContextData pContext = loadProjectContextData(report.getProject());
@@ -2436,14 +2458,30 @@ public class AnalysisWorkflowService {
                 pContext.methodologySummary(),
                 pContext.findingsCount(),
                 pContext.analysisRunsCount(),
-                section.getTemplateGuidance(),
+                generationHierarchyContext(section),
                 request != null && request.sourceScope() != null ? request.sourceScope() : request != null && request.documentIds() != null && !request.documentIds().isEmpty() ? "SELECTED_DOCUMENTS" : "ALL_PROJECT_DOCUMENTS",
                 request != null && request.documentIds() != null ? new LinkedHashSet<>(request.documentIds()) : Set.of(),
                 request != null ? request.instructions() : null,
                 request != null ? request.evidenceLimit() : null,
                 request != null ? request.applyMode() : "REPLACE"
         );
-        return academicSectionGenerationService.generate(genContext, user);
+        log.info("Section generation context: projectId={} reportId={} chapterId={} sectionId={} parentSectionId={} purpose={} policy={} documentType={} scope={} requestId={}",
+                projectId, report.getId(), section.getChapter().getId(), sectionId,
+                section.getParentSection()==null?null:section.getParentSection().getId(), purpose, policy,
+                AcademicDocumentPolicy.resolve(report), genContext.selectedSourceScope(), org.slf4j.MDC.get("requestId"));
+        return new PreparedSection(genContext, null);
+    }
+
+    private String generationHierarchyContext(ResearchReportSection section) {
+        var path=new ArrayList<String>(); var visited=new HashSet<UUID>();
+        for(var node=section;node!=null;node=node.getParentSection()) {
+            if(!visited.add(node.getId()) || !node.getChapter().getId().equals(section.getChapter().getId()))
+                throw new IllegalArgumentException("Section ancestry is inconsistent with its chapter.");
+            path.add(node.getId()+" | "+Objects.toString(node.getSectionNumber(),"unnumbered")+" | "+node.getHeading());
+        }
+        Collections.reverse(path);
+        return Objects.toString(section.getTemplateGuidance(),"")+"\nSTRUCTURAL ANCESTOR PATH (IDs are context, not prose):\n"
+                +String.join(" -> ",path)+"\nActive template: "+section.getChapter().getReport().getActiveTemplateSource();
     }
 
     private void logReportGeneration(
@@ -3148,10 +3186,7 @@ public class AnalysisWorkflowService {
     private Map<UUID, ReferenceEntry> citedReferences(ResearchReport report) {
         Map<UUID, ReferenceEntry> references = new LinkedHashMap<>();
         for (ResearchReportCitation citation : citationRepository.findAllBySectionChapterReportIdOrderByCitationOrdinalAsc(report.getId())) {
-            ReferenceEntry reference = citation.getReference();
-            if (reference == null && citation.getProjectReference() != null) {
-                reference = citation.getProjectReference().getReference();
-            }
+            ReferenceEntry reference = citation.getProjectReference() != null ? citation.getProjectReference().getReference() : citation.getReference();
             if (reference != null) {
                 references.putIfAbsent(reference.getId(), reference);
             }
@@ -3226,10 +3261,11 @@ public class AnalysisWorkflowService {
             ProjectReference projectReference = projectReferenceRepository.findById(referenceOrProjectReferenceId)
                     .filter(pr -> pr.getProject().getId().equals(projectId))
                     .or(() -> projectReferenceRepository.findByProjectIdAndReferenceId(projectId, referenceOrProjectReferenceId))
+                    .or(() -> projectReferenceRepository.findByProjectIdAndAliasId(projectId, referenceOrProjectReferenceId))
                     .orElse(null);
             String replacement = "";
             if (projectReference != null && projectReference.getReference() != null) {
-                replacement = displayCitation(projectReference.getReference(), style, referenceNumbers);
+                replacement = displayProjectCitation(projectReference, style, referenceNumbers);
             }
             matcher.appendReplacement(out, Matcher.quoteReplacement(replacement));
         }
@@ -3238,23 +3274,24 @@ public class AnalysisWorkflowService {
     }
 
     private String displayCitation(ResearchReportCitation citation, CitationStyle style, Map<UUID, Integer> referenceNumbers) {
-        ReferenceEntry reference = citation.getReference();
-        if (reference == null && citation.getProjectReference() != null) {
-            reference = citation.getProjectReference().getReference();
-        }
+        ReferenceEntry reference = citation.getProjectReference() != null ? citation.getProjectReference().getReference() : citation.getReference();
         if (reference == null) {
             return "";
         }
         return displayCitation(reference, style, referenceNumbers);
     }
 
+    private String displayProjectCitation(ProjectReference link,CitationStyle style,Map<UUID,Integer> numbers) {
+        var context=style==CitationStyle.IEEE||style==CitationStyle.VANCOUVER||style==CitationStyle.NUMERIC_APA?CitationContext.NUMERIC:CitationContext.IN_TEXT_PARENTHETICAL;
+        var formatted=citationFormattingService.format(link,style,context,numbers.get(link.getReference().getId()));return formatted.metadataComplete()?formatted.text():"";
+    }
     private String displayCitation(ReferenceEntry reference, CitationStyle style, Map<UUID, Integer> referenceNumbers) {
         Integer number = referenceNumbers.get(reference.getId());
         CitationContext context = style == CitationStyle.IEEE || style == CitationStyle.VANCOUVER || style == CitationStyle.NUMERIC_APA
                 ? CitationContext.NUMERIC
                 : CitationContext.IN_TEXT_PARENTHETICAL;
         var formatted = citationFormattingService.format(reference, style, context, number);
-        if (!formatted.metadataComplete() && context != CitationContext.NUMERIC) {
+        if (!formatted.metadataComplete()) {
             return "";
         }
         return formatted.text();
@@ -3386,10 +3423,7 @@ public class AnalysisWorkflowService {
         Map<UUID, ReferenceEntry> referencesMap = new LinkedHashMap<>();
         List<ResearchReportCitation> citations = citationRepository.findAllBySectionChapterReportIdOrderByCitationOrdinalAsc(report.getId());
         for (ResearchReportCitation citation : citations) {
-            ReferenceEntry reference = citation.getReference();
-            if (reference == null && citation.getProjectReference() != null) {
-                reference = citation.getProjectReference().getReference();
-            }
+            ReferenceEntry reference = citation.getProjectReference() != null ? citation.getProjectReference().getReference() : citation.getReference();
             if (reference != null) {
                 referencesMap.putIfAbsent(reference.getId(), reference);
             }
@@ -3548,10 +3582,7 @@ public class AnalysisWorkflowService {
     private Map<UUID, ReferenceEntry> citedReferencesForValidation(UUID reportId) {
         Map<UUID, ReferenceEntry> references = new LinkedHashMap<>();
         for (ResearchReportCitation citation : citationRepository.findAllBySectionChapterReportIdOrderByCitationOrdinalAsc(reportId)) {
-            ReferenceEntry reference = citation.getReference();
-            if (reference == null && citation.getProjectReference() != null) {
-                reference = citation.getProjectReference().getReference();
-            }
+            ReferenceEntry reference = citation.getProjectReference() != null ? citation.getProjectReference().getReference() : citation.getReference();
             if (reference != null) {
                 references.putIfAbsent(reference.getId(), reference);
             }

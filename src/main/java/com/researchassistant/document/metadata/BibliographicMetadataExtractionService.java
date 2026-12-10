@@ -31,13 +31,18 @@ import java.util.regex.Pattern;
 
 @Service
 public class BibliographicMetadataExtractionService {
+    @org.springframework.beans.factory.annotation.Autowired private com.researchassistant.reference.metadata.BibliographicMetadataResolver resolver;
+
+    @org.springframework.beans.factory.annotation.Autowired private com.researchassistant.reference.metadata.ReferenceMetadataHistory history;
+
+    @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private com.researchassistant.reference.metadata.ReferenceMetadataAssessmentService assessment;
 
     private static final Pattern DOI_PATTERN = Pattern.compile("\\b10\\.\\d{4,9}/[-._;()/:A-Z0-9]+", Pattern.CASE_INSENSITIVE);
     private static final Pattern ISBN_PATTERN = Pattern.compile("\\b(?:97[89][- ]?)?\\d[- 0-9]{8,}\\d\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern ISSN_PATTERN = Pattern.compile("\\b\\d{4}-\\d{3}[0-9X]\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern YEAR_PATTERN = Pattern.compile("\\b(19\\d{2}|20\\d{2})\\b");
-    private static final Pattern VOLUME_PATTERN = Pattern.compile("\\b(?:vol\\.?|volume)\\s*([A-Za-z0-9-]+)", Pattern.CASE_INSENSITIVE);
-    private static final Pattern ISSUE_PATTERN = Pattern.compile("\\b(?:no\\.?|issue)\\s*([A-Za-z0-9-]+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern VOLUME_PATTERN = Pattern.compile("\\b(?:vol|volume)(?:\\.|\\b)\\s*[:=]?\\s*(\\d+[A-Za-z]?(?:[-/]\\d+[A-Za-z]?)?)\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern ISSUE_PATTERN = Pattern.compile("\\b(?:no|issue)(?:\\.|\\b)\\s*[:=]?\\s*(\\d+[A-Za-z]?(?:[-/]\\d+[A-Za-z]?)?)\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern PAGES_PATTERN = Pattern.compile("\\b(?:pp\\.?|pages?)\\s*([0-9]+\\s*[-–]\\s*[0-9]+)", Pattern.CASE_INSENSITIVE);
 
     private final DocumentRepository documentRepository;
@@ -71,10 +76,32 @@ public class BibliographicMetadataExtractionService {
             job.setStartedAt(now);
         }
         try {
-            BibliographicMetadata embedded = extractEmbedded(version);
-            BibliographicMetadata frontMatter = extractFrontMatter(version);
-            BibliographicMetadata merged = embedded.merge(frontMatter).merge(resolveExternal(embedded.merge(frontMatter)));
+            BibliographicMetadata merged = extractOnly(version);
             apply(version, merged);
+            if(history!=null) {
+                var link=referenceRegistryService.ensureForDocument(version.getDocument(),version,version.getUploadedBy());
+                var objectMapper=new com.fasterxml.jackson.databind.ObjectMapper();
+                var embedded=extractEmbedded(version);var front=extractFrontMatter(version);var local=extractLocalOnly(version);
+                var external=resolveExternal(local);
+                var actual=objectMapper.valueToTree(history.values(link));
+                var rawExternal=external==null?null:objectMapper.valueToTree(com.researchassistant.reference.metadata.CitationMetadata.from(external));
+                var rawFront=objectMapper.valueToTree(com.researchassistant.reference.metadata.CitationMetadata.from(front));
+                var rawEmbedded=objectMapper.valueToTree(com.researchassistant.reference.metadata.CitationMetadata.from(embedded));
+                actual.properties().forEach(field->{
+                    var value=field.getValue();
+                    if(value.isNull()||value.isArray()&&value.isEmpty())return;
+                    String origin=rawExternal!=null&&value.equals(rawExternal.get(field.getKey()))?external.source():value.equals(rawFront.get(field.getKey()))?"PDF_FRONT_MATTER":value.equals(rawEmbedded.get(field.getKey()))?"PDF_METADATA":null;
+                    if(origin==null)return;
+                    history.observation(link,field.getKey(),value,origin,origin.startsWith("DOI:")||origin.startsWith("VERIFIED:")?.98:.6);
+                });
+                if(assessment!=null){
+                    var status=assessment.assess(link.getReference()).status();
+                    link.getReference().setMetadataStatus(status);link.getReference().setMetadataReviewStatus(status.name());
+                    assessment.synchronizeDocuments(link);
+                }
+                for(var candidate:doiCandidates(version)) history.candidate(link,version,candidate,
+                        history.rejected(link,candidate.doi())?"REJECTED_CANDIDATE":candidate.doi().equals(merged.doi())?"DOI_VERIFIED":!candidate.primaryEligible()?"REJECTED_CANDIDATE":merged.source()!=null&&merged.source().contains("MISMATCH")?"DOI_IDENTITY_MISMATCH":"DOI_PENDING",merged.source(),"PDF occurrence; canonical DOI requires an independent identity match.");
+            }
             if (job != null) {
                 job.setStatus(DocumentProcessingStatus.COMPLETED);
                 job.setCompletedAt(OffsetDateTime.now());
@@ -93,20 +120,45 @@ public class BibliographicMetadataExtractionService {
     }
 
     public BibliographicMetadata extractOnly(DocumentVersion version) {
-        BibliographicMetadata merged = extractEmbedded(version).merge(extractFrontMatter(version));
-        return merged.merge(resolveExternal(merged));
+        var local=extractLocalOnly(version);
+        var result=enrichSafely(local);
+        if(history!=null&&result.doi()!=null&&history.userRejected(version,result.doi()))return result.withDoi(null,"PDF_USER_REJECTED_DOI");
+        if(result.doi()==null&&local.doi()==null&&!doiCandidates(version).isEmpty())
+            return result.withDoi(null,"PDF_DOI_CANDIDATES_REJECTED");
+        return result;
     }
 
+    public BibliographicMetadata extractLocalOnly(DocumentVersion version) {
+        var local=extractEmbedded(version).merge(extractFrontMatter(version));
+        var primary=doiCandidates(version).stream().filter(DoiCandidate::primaryEligible).map(DoiCandidate::doi).distinct().toList();
+        return local.withDoi(primary.size()==1?primary.getFirst():null,local.source());
+    }
+    public List<DoiCandidate> doiCandidates(DocumentVersion version) {
+        var result=new ArrayList<DoiCandidate>();
+        var embedded=extractEmbedded(version);
+        if(present(embedded.doi()))result.addAll(DoiCandidate.scan(embedded.doi(),0,true));
+        for(var page:pageRepository.findAllByDocumentVersionIdOrderByPageNumber(version.getId()))result.addAll(DoiCandidate.scan(page.getTextContent(),page.getPageNumber(),false));
+        return List.copyOf(result);
+    }
+    private BibliographicMetadata enrichSafely(BibliographicMetadata local) {
+        var external=resolveExternal(local);
+        if(external!=null&&"PDF_DOI_IDENTITY_MISMATCH".equals(external.source()))return external;
+        if(external!=null)return local.merge(external).withDoi(external.doi(),external.source());
+        return local.withDoi(null,present(local.doi())?"PDF_DOI_PENDING":local.source());
+    }
     private BibliographicMetadata resolveExternal(BibliographicMetadata seed) {
         if (seed == null || (!present(seed.doi()) && !present(seed.title()))) {
             return null;
         }
+        if(resolver!=null){var result=resolver.resolve(com.researchassistant.reference.metadata.CitationMetadata.from(seed));if(java.util.Set.of("VERIFIED","RESOLVED").contains(result.status()))return result.metadata().toBibliographic(result.source(),.97);return result.message().contains("conflicts")&&present(seed.doi())?seed.withoutMismatchedDoi():null;}
         for (BibliographicMetadataProvider provider : metadataProviders) {
             try {
                 if (provider.available()) {
                     var resolved = provider.resolve(seed);
-                    if (resolved.isPresent()) {
-                        return resolved.get();
+                    if(resolved.isPresent()) {
+                        var identity=com.researchassistant.reference.metadata.BibliographicIdentity.compare(com.researchassistant.reference.metadata.CitationMetadata.from(seed),com.researchassistant.reference.metadata.CitationMetadata.from(resolved.get()));
+                        if(identity==com.researchassistant.reference.metadata.BibliographicIdentity.Match.MATCH)return resolved.get();
+                        if(identity==com.researchassistant.reference.metadata.BibliographicIdentity.Match.MISMATCH)return seed.withoutMismatchedDoi();
                     }
                 }
             } catch (Exception ignored) {
@@ -226,6 +278,7 @@ public class BibliographicMetadataExtractionService {
             return mdpi;
         }
 
+        text=text.split("(?im)^\\s*(?:(?:[IVX]+|[0-9]+)[.)]?\\s+)?(?:references|bibliography|literature review|related works?)\\s*[:.]?\\s*$",2)[0];
         List<String> lines = normalizedLines(text);
 
         // 2. Structured academic article extraction (multi-line title, authors, journal, year, DOI)
@@ -283,7 +336,7 @@ public class BibliographicMetadataExtractionService {
         if (parts.length >= 2) {
             String authors = cleanAuthors(parts[0].replaceFirst("(?i)^Citation:\\s*", "").trim());
             String title = cleanTitle(parts[1].trim());
-            String journal = "Sustainability";
+            String journal = null;
             if (parts.length > 2) {
                 String candidateJournal = parts[2].replaceAll("\\d.*$", "").trim();
                 if (!candidateJournal.isBlank() && candidateJournal.length() < 50) {
@@ -337,7 +390,7 @@ public class BibliographicMetadataExtractionService {
         // Skip standalone journal name line if it matched the journal
         if (journal != null && startLine < limit) {
             String curr = lines.get(startLine).trim().toLowerCase(Locale.ROOT);
-            if (curr.equalsIgnoreCase(journal.trim()) || journal.toLowerCase(Locale.ROOT).contains(curr)) {
+            if (curr.equalsIgnoreCase(journal.trim()) || curr.startsWith(journal.toLowerCase(Locale.ROOT)+" ") || journal.toLowerCase(Locale.ROOT).contains(curr)) {
                 startLine++;
             }
         }
@@ -378,36 +431,23 @@ public class BibliographicMetadataExtractionService {
             return null;
         }
 
-        // Now collect author line(s)
-        StringBuilder authorBuilder = new StringBuilder();
-        int authorLines = 0;
-        while (lineIdx < limit && authorLines < 3) {
-            String line = lines.get(lineIdx);
-            if (isAffiliationOrBoundary(line)) {
-                break;
-            }
-            if (isHeaderBanner(line)) {
-                lineIdx++;
-                continue;
-            }
-            if (authorBuilder.length() > 0) {
-                authorBuilder.append(", ");
-            }
-            authorBuilder.append(line.trim());
-            authorLines++;
-            lineIdx++;
-            if (line.contains(";") || line.endsWith(".") || isAffiliationOrBoundary(lineIdx < limit ? lines.get(lineIdx) : "")) {
-                break;
-            }
+        // Conference layouts interleave each author with affiliation blocks. Inspect the entire
+        // front matter up to Abstract, collecting only plausible names and never affiliation text.
+        var names=new ArrayList<String>();
+        while(lineIdx<Math.min(lines.size(),80)) {
+            String line=lines.get(lineIdx++);
+            if(!names.isEmpty()&&line.matches("^(?:\\d+(?:\\.\\d+)*[.)]|[IVX]+[.)])\\s+.*"))break;
+            if(line.matches("(?i)^(?:abstract|a b s t r a c t|keywords|introduction|[IVX]+\\. introduction).*"))break;
+            if(!isAffiliationOrBoundary(line)&&!isHeaderBanner(line)&&looksLikeAuthors(line))names.add(line);
         }
-
-        String authors = cleanAuthors(authorBuilder.toString());
+        String authors = cleanAuthors(String.join("; ",names));
         String volume = firstMatch(text, VOLUME_PATTERN);
         String issue = firstMatch(text, ISSUE_PATTERN);
         String pages = firstMatch(text, PAGES_PATTERN);
         String keywords = findKeywords(lines);
-        String publisher = (journal == null && text.contains("FAO")) ? "FAO Regional Office for Africa" : null;
-        String sourceType = sourceType(journal, null, doi, isbn);
+        String publisher = findPublisher(lines);
+        String conference=findConference(lines);
+        String sourceType = sourceType(journal, conference, doi, isbn);
 
         double conf = 0.50d;
         if (present(rawTitle)) conf += 0.20d;
@@ -419,7 +459,7 @@ public class BibliographicMetadataExtractionService {
                 authors,
                 year,
                 journal,
-                null,
+                conference,
                 publisher,
                 volume,
                 issue,
@@ -453,6 +493,7 @@ public class BibliographicMetadataExtractionService {
             return Integer.parseInt(seasonYear.group(1));
         }
 
+        for(String line:lines)if(line.matches("(?i).*(?:volume|issue|conference|journal).*")) {Integer year=parseYear(line);if(year!=null)return year;}
         Matcher doiYear = Pattern.compile("10\\.\\d+/[A-Za-z]+(20\\d{2})\\.").matcher(text);
         if (doiYear.find()) {
             return Integer.parseInt(doiYear.group(1));
@@ -471,7 +512,7 @@ public class BibliographicMetadataExtractionService {
             if (lower.contains("journal of development and agricultural") || lower.equals("economics")) return "Journal of Development and Agricultural Economics";
             if (lower.contains("indian inst. sci.") || lower.contains("journal of the indian institute of science")) return "Journal of the Indian Institute of Science";
             if (lower.contains("agricultural and food marketing management")) return "FAO Regional Office for Africa";
-            if (lower.startsWith("journal of ") && line.length() <= 100) return line.trim();
+            if (lower.startsWith("journal of ") && line.length() <= 100) return stripTrailingMetadata(line);
         }
         return null;
     }
@@ -480,6 +521,8 @@ public class BibliographicMetadataExtractionService {
         if (line == null || line.isBlank()) return true;
         String trimmed = line.trim();
         String lower = trimmed.toLowerCase(Locale.ROOT);
+        if (lower.matches(".*(?:\\bconference\\b|\\bproceedings\\b|\\bieee\\b|\u00a9).*")) return true;
+        if(lower.matches("^review\\s*[|:-]\\s*[a-z]+\\s+(?:19|20)\\d{2}.*")||lower.equals("type equation here."))return true;
         if (lower.startsWith("vol.") || lower.startsWith("volume ") || lower.contains("pp. ")) return true;
         if (lower.startsWith("doi:") || lower.startsWith("doi.org") || lower.startsWith("https://doi.org")) return true;
         if (lower.startsWith("issn") || lower.startsWith("isbn")) return true;
@@ -505,10 +548,11 @@ public class BibliographicMetadataExtractionService {
     private boolean isAffiliationOrBoundary(String line) {
         if (line == null) return false;
         String lower = line.toLowerCase(Locale.ROOT).trim();
+        if(lower.matches(".*\\b(?:centre|center|laboratory|school|academy|hospital|clinic)\\b.*"))return true;
         if (lower.startsWith("abstract") || lower.startsWith("a b s t r a c t")) return true;
         if (lower.startsWith("keywords") || lower.startsWith("key words")) return true;
         if (lower.startsWith("introduction") || lower.startsWith("1. introduction")) return true;
-        if (lower.contains("university") || lower.contains("department") || lower.contains("faculty") || lower.contains("institute") || lower.contains("college") || lower.contains("bureau of")) return true;
+        if (lower.contains("engineering") || lower.contains("computer science") || lower.contains("@") || lower.contains("orcid.org") || lower.contains("university") || lower.contains("department") || lower.contains("faculty") || lower.contains("institute") || lower.contains("college") || lower.contains("bureau of")) return true;
         if (lower.contains("corresponding author") || lower.contains("e-mail address:") || lower.contains("email:")) return true;
         return false;
     }
@@ -532,29 +576,18 @@ public class BibliographicMetadataExtractionService {
     }
 
     private String cleanAuthors(String authors) {
-        if (authors == null || authors.isBlank()) return null;
-        String normalized = authors.replaceAll("(?i)\\s*and\\s+", ", ")
-                .replaceAll(";", ",")
-                .replaceAll("\\s*\\b[a-z0-9]{1,2}\\s*\\*\\s*", "")
-                .replaceAll("\\s*\\*\\s*", "")
-                .replaceAll("\\s*\\b[a-z]\\b(?=[,\\s]|$)", "")
-                .replaceAll("\\s*\\b\\d{1,2}\\b(?=[,\\s]|$)", "")
-                .replaceAll("\\s+", " ")
-                .trim();
-        List<String> list = new ArrayList<>();
-        for (String p : normalized.split(",")) {
-            String trimmed = p.replaceAll("[0-9*^]+", "").trim();
-            if (trimmed.length() >= 3 && trimmed.chars().anyMatch(Character::isLetter)
-                    && !looksLikeInvalidAuthorToken(trimmed)
-                    && !trimmed.toLowerCase(Locale.ROOT).contains("university")
-                    && !trimmed.toLowerCase(Locale.ROOT).contains("institute")
-                    && !trimmed.toLowerCase(Locale.ROOT).contains("department")) {
-                list.add(trimmed);
-            }
-        }
-        return list.isEmpty() ? null : String.join("; ", list);
+        return com.researchassistant.reference.metadata.CitationMetadata.parseAuthors(authors).stream()
+                .map(a->a.literalName()!=null?a.literalName():String.join(" ",java.util.Objects.toString(a.givenName(),""),java.util.Objects.toString(a.familyName(),"")).trim())
+                .filter(v->!looksLikeInvalidAuthorToken(v)).collect(java.util.stream.Collectors.collectingAndThen(java.util.stream.Collectors.joining("; "),v->v.isBlank()?null:v));
     }
 
+    private String findPublisher(List<String> lines) {
+        for(String line:lines) {
+            var m=Pattern.compile("(?i)^(?:published by|publisher[: ]+)\\s*(.{2,160})$").matcher(line);
+            if(m.find())return m.group(1).trim();
+        }
+        return null;
+    }
     private boolean looksLikeInvalidAuthorToken(String value) {
         if (value == null || value.isBlank()) return true;
         String lower = value.toLowerCase(Locale.ROOT);
@@ -566,12 +599,11 @@ public class BibliographicMetadataExtractionService {
 
     private void apply(DocumentVersion version, BibliographicMetadata metadata) {
         Document document = version.getDocument();
-        if (document.getBibliographicMetadataStatus() == ReferenceMetadataStatus.VERIFIED
-                || java.util.Set.of("USER_CONFIRMED", "DOI", "RIS", "BIBTEX").contains(String.valueOf(document.getBibliographicMetadataSource()))) {
+        if (com.researchassistant.reference.metadata.ReferenceMetadataQuality.rank(document.getBibliographicMetadataSource())>=80) {
             referenceRegistryService.ensureForDocument(document, version, version.getUploadedBy());
             return;
         }
-        if (canReplaceTitle(document.getBibliographicTitle(), document.getTitle(), metadata.title())) {
+        if (canReplaceTitle(document.getBibliographicTitle(), document.getTitle(), metadata.title()) || titleContinuation(document.getBibliographicTitle(),metadata.title())) {
             document.setBibliographicTitle(metadata.title());
         }
         if (present(metadata.authors())) document.setAuthors(metadata.authors());
@@ -583,6 +615,7 @@ public class BibliographicMetadataExtractionService {
         if (present(metadata.issue())) document.setIssue(metadata.issue());
         if (present(metadata.pages())) document.setPages(metadata.pages());
         if (present(metadata.doi())) document.setDoi(metadata.doi());
+        else if(metadata.source()!=null&&(metadata.source().contains("DOI_PENDING")||metadata.source().contains("MISMATCH")||metadata.source().contains("CANDIDATES_REJECTED")))document.setDoi(null);
         if (present(metadata.url())) document.setUrl(metadata.url());
         if (present(metadata.sourceType())) document.setSourceType(metadata.sourceType());
         if (present(metadata.keywords())) document.setKeywords(metadata.keywords());
@@ -596,8 +629,7 @@ public class BibliographicMetadataExtractionService {
 
     private void markIncomplete(DocumentVersion version, Exception exception) {
         Document document = version.getDocument();
-        if (document.getBibliographicMetadataStatus() == ReferenceMetadataStatus.VERIFIED
-                || java.util.Set.of("USER_CONFIRMED", "DOI", "RIS", "BIBTEX").contains(String.valueOf(document.getBibliographicMetadataSource()))) {
+        if (com.researchassistant.reference.metadata.ReferenceMetadataQuality.rank(document.getBibliographicMetadataSource())>=80) {
             return;
         }
         document.setBibliographicMetadataStatus(ReferenceMetadataStatus.INCOMPLETE);
@@ -633,7 +665,7 @@ public class BibliographicMetadataExtractionService {
         int limit = Math.min(lines.size(), 35);
         for (int i = 0; i < limit; i++) {
             String line = lines.get(i);
-            if (validTitle(line)) {
+            if (validTitle(line) && !isHeaderBanner(line)) {
                 return i;
             }
         }
@@ -647,7 +679,7 @@ public class BibliographicMetadataExtractionService {
             String line = lines.get(i);
             String lower = line.toLowerCase(Locale.ROOT);
             if (lower.startsWith("abstract") || lower.startsWith("keywords") || lower.contains("doi")) break;
-            if (lower.contains("university") || lower.contains("department") || lower.contains("faculty")) continue;
+            if (lower.contains("engineering") || lower.contains("computer science") || lower.contains("@") || lower.contains("orcid.org") || lower.contains("university") || lower.contains("department") || lower.contains("faculty")) continue;
             String cleaned = line.replaceFirst("(?i)^by\\s+", "").trim();
             if (looksLikeAuthors(cleaned)) {
                 return cleaned;
@@ -688,15 +720,15 @@ public class BibliographicMetadataExtractionService {
     }
 
     private String sourceType(String journal, String conference, String doi, String isbn) {
-        if (present(journal) || present(doi)) return "JOURNAL_ARTICLE";
         if (present(conference)) return "CONFERENCE_PAPER";
+        if (present(journal)) return "JOURNAL_ARTICLE";
         if (present(isbn)) return "BOOK";
         return null;
     }
 
     private String findDoi(String text) {
         if (text == null) return null;
-        Matcher matcher = DOI_PATTERN.matcher(text);
+        Matcher matcher = DOI_PATTERN.matcher(text.split("(?im)^\\s*(?:references|bibliography)\\s*$",2)[0]);
         if (!matcher.find()) return null;
         return matcher.group().replaceAll("[\\].,;:]+$", "");
     }
@@ -745,11 +777,12 @@ public class BibliographicMetadataExtractionService {
     private boolean looksLikeAuthors(String line) {
         if (!present(line) || line.length() > 300 || line.matches(".*(?:19|20)\\d{2}.*")) return false;
         String lower = line.toLowerCase(Locale.ROOT);
+        if(line.contains(":")||line.matches("(?i).*\\b(?:of|to|in|on|for|with|using|platform|system|approach|science|engineering|research|revolutionary)\\b.*"))return false;
         if (lower.contains("abstract") || lower.contains("doi") || lower.contains("journal") || lower.contains("university")) return false;
         for (String candidate : line.split(";|,|(?i)\\band\\b|&")) {
             String clean = candidate.replaceAll("[*^0-9]", "").replaceFirst("\\s+[a-z]{1,2}$", "").trim();
             String[] words = clean.split("\\s+");
-            if (words.length < 2 || words.length > 8) continue;
+            if (words.length < 2 || words.length > 4) continue;
             boolean names = true;
             for (String word : words) {
                 if (word.isBlank()) continue;
@@ -760,6 +793,10 @@ public class BibliographicMetadataExtractionService {
         return false;
     }
 
+    private boolean titleContinuation(String current,String candidate){
+        String old=normalizationService.normalizeTitle(current),next=normalizationService.normalizeTitle(candidate);
+        return old!=null&&next!=null&&next.startsWith(old+" ");
+    }
     private boolean canReplaceTitle(String currentBibliographicTitle, String storageTitle, String candidate) {
         if (!present(candidate)) return false;
         if (!present(currentBibliographicTitle)) return true;
@@ -788,7 +825,7 @@ public class BibliographicMetadataExtractionService {
     }
 
     private String stripTrailingMetadata(String value) {
-        return value == null ? null : value.replaceAll("(?i)\\s+(vol\\.?|volume|issue|no\\.).*$", "").trim();
+        return value == null ? null : value.replaceAll("(?i)\\s+(vol\\.?|volume|issue|no\\.).*$", "").replaceAll("\\s+\\d+[A-Za-z]?\\s*\\((?:19|20)\\d{2}\\).*$", "").trim();
     }
 
     private String cleanMetadataValue(String value) {

@@ -20,10 +20,43 @@ import java.util.UUID;
 public class ReferenceController {
     private final ReferenceLibraryService service;
     private final AuthenticatedUserResolver userResolver;
+    private final com.researchassistant.reference.service.ProjectReferenceLifecycleService lifecycle;
+    private final com.researchassistant.reference.metadata.ReferenceMetadataEnrichmentService enrichment;
 
-    public ReferenceController(ReferenceLibraryService service, AuthenticatedUserResolver userResolver) {
+    public ReferenceController(ReferenceLibraryService service, AuthenticatedUserResolver userResolver,
+            com.researchassistant.reference.service.ProjectReferenceLifecycleService lifecycle,
+            com.researchassistant.reference.metadata.ReferenceMetadataEnrichmentService enrichment) {
         this.service = service;
         this.userResolver = userResolver;
+        this.lifecycle=lifecycle;
+        this.enrichment=enrichment;
+    }
+    @GetMapping("/references/{referenceId}/metadata/history")
+    public java.util.Map<String,Object> metadataHistory(Authentication authentication,@PathVariable UUID referenceId){
+        return enrichment.review(referenceId,user(authentication));
+    }
+    @PostMapping("/references/{referenceId}/metadata/preview")
+    public com.researchassistant.reference.metadata.ReferenceMetadataEnrichmentService.Preview previewMetadata(Authentication authentication,@PathVariable UUID referenceId,
+            @Valid @RequestBody com.researchassistant.reference.metadata.ReferenceMetadataEnrichmentService.PreviewRequest request) {
+        return enrichment.preview(referenceId,user(authentication),request);
+    }
+    @PostMapping("/references/{referenceId}/metadata/apply")
+    public com.researchassistant.reference.metadata.ReferenceMetadataEnrichmentService.Applied applyMetadata(Authentication authentication,@PathVariable UUID referenceId,
+            @Valid @RequestBody com.researchassistant.reference.metadata.ReferenceMetadataEnrichmentService.ApplyRequest request) {
+        return enrichment.apply(referenceId,user(authentication),request);
+    }
+
+    @GetMapping("/projects/{projectId}/references/counts")
+    public ReferenceCounts counts(Authentication authentication,@PathVariable UUID projectId) {
+        return service.counts(projectId,user(authentication));
+    }
+    @GetMapping("/projects/{projectId}/references/duplicates")
+    public ProjectDuplicateResponse duplicates(Authentication authentication,@PathVariable UUID projectId) {
+        return service.duplicateGroups(projectId,user(authentication));
+    }
+    @PostMapping("/projects/{projectId}/references/merge")
+    public MergeReferencesResult merge(Authentication authentication,@PathVariable UUID projectId,@Valid @RequestBody MergeReferencesRequest request) {
+        return lifecycle.merge(projectId,user(authentication),request);
     }
 
     @PostMapping("/projects/{projectId}/references")
@@ -55,6 +88,10 @@ public class ReferenceController {
     public ReferenceResponse archive(Authentication authentication, @PathVariable UUID referenceId) {
         return service.archive(referenceId, user(authentication));
     }
+    @GetMapping("/references/{referenceId}/usage")
+    public java.util.Map<String,Long> usage(Authentication authentication,@PathVariable UUID referenceId) {
+        return service.usage(referenceId,user(authentication));
+    }
 
     @PostMapping("/references/{referenceId}/citation-enabled")
     public ReferenceResponse setCitationEnabled(Authentication authentication, @PathVariable UUID referenceId, @RequestParam boolean enabled) {
@@ -65,6 +102,9 @@ public class ReferenceController {
     public ReferenceResponse setResearchEnabled(Authentication authentication, @PathVariable UUID referenceId, @RequestParam boolean enabled) {
         return service.setAvailableForResearchAi(referenceId, user(authentication), enabled);
     }
+
+    @PostMapping("/references/{referenceId}/relevance")
+    public ReferenceResponse relevance(Authentication authentication,@PathVariable UUID referenceId,@RequestParam String status){return service.setRelevance(referenceId,user(authentication),status);}
 
     @PostMapping("/references/{referenceId}/usage-scope")
     public ReferenceResponse setUsageScope(Authentication authentication, @PathVariable UUID referenceId, @RequestBody UpdateReferenceUsageScopeRequest request) {

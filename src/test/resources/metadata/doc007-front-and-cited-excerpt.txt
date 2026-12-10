@@ -1,0 +1,43 @@
+Empowering Agriculture: A Revolutionary Direct-to-Consumer
+E-commerce Platform for Farmers and Buyers
+Karthick J
+Electronics and Communication
+Engineering
+Bannari Amman Institute Of
+Technology
+Sathyamangalam
+karthick.ec20@bitsathy.ac.in
+Arulmurugan L
+Electronics and Communication
+Engineering
+Bannari Amman Institute Of
+Technology
+Sathyamangalam
+arulmurugan@bitsathy.ac.in
+Ravindar E
+Computer Science and Business
+Systems
+Bannari Amman Institute Of
+Technology
+Sathyamangalam
+ravinthar.cb20@bitsathy.ac.in
+Maithreyan S
+Electronics and Communication
+Engineering
+Bannari Amman Institute Of
+Technology
+Sathyamangalam
+maithreyan.ec20@bitsathy.ac.in
+Abstract— The agricultural e-commerce platform stands
+at the forefront of a technological revolution within the
+traditional agricultural marketplace. Focused on
+2024, IRJEdT Volume: 06, Issue: 04 | April-2024 91
+Abstract
+Regression excerpt.
+II. LITERATURE REVIEW
+that addresses these security issues. [4]. Title: Ecommerce
+based social media sharing website Author: Dongwon Lee,
+Joonwon Lee, Andrea Bianchi, and Seungwon Yang Year:
+2022 Link: https://dl.acm.org/doi/10.1145/3493215.3493247
+Problems Identified The authors identified several privacy
+and security challenges related to online photo sharing,

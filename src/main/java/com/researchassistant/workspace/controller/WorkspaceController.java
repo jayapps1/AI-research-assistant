@@ -6,8 +6,10 @@ import com.researchassistant.workspace.dto.AddWorkspaceMemberRequest;
 import com.researchassistant.workspace.dto.ChangeWorkspaceMemberRoleRequest;
 import com.researchassistant.workspace.dto.CreateWorkspaceRequest;
 import com.researchassistant.workspace.dto.UpdateWorkspaceRequest;
+import com.researchassistant.workspace.dto.WorkspaceDraftDto;
 import com.researchassistant.workspace.dto.WorkspaceMemberResponse;
 import com.researchassistant.workspace.dto.WorkspaceResponse;
+import com.researchassistant.workspace.service.WorkspaceDraftService;
 import com.researchassistant.workspace.service.WorkspaceService;
 
 import jakarta.validation.Valid;
@@ -21,6 +23,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -34,13 +37,16 @@ import java.util.UUID;
 public class WorkspaceController {
 
     private final WorkspaceService workspaceService;
+    private final WorkspaceDraftService draftService;
     private final AuthenticatedUserResolver authenticatedUserResolver;
 
     public WorkspaceController(
             WorkspaceService workspaceService,
+            WorkspaceDraftService draftService,
             AuthenticatedUserResolver authenticatedUserResolver
     ) {
         this.workspaceService = workspaceService;
+        this.draftService = draftService;
         this.authenticatedUserResolver = authenticatedUserResolver;
     }
 
@@ -51,7 +57,31 @@ public class WorkspaceController {
             @Valid @RequestBody CreateWorkspaceRequest request
     ) {
         User user = authenticatedUserResolver.requireActiveUser(authentication);
-        return workspaceService.createWorkspace(user, request);
+        WorkspaceResponse response = workspaceService.createWorkspace(user, request);
+        draftService.discardDraft(user);
+        return response;
+    }
+
+    @GetMapping("/drafts/current")
+    public WorkspaceDraftDto getDraft(Authentication authentication) {
+        User user = authenticatedUserResolver.requireActiveUser(authentication);
+        return draftService.getDraft(user);
+    }
+
+    @PutMapping("/drafts/current")
+    public WorkspaceDraftDto saveDraft(
+            Authentication authentication,
+            @RequestBody WorkspaceDraftDto request
+    ) {
+        User user = authenticatedUserResolver.requireActiveUser(authentication);
+        return draftService.saveDraft(user, request);
+    }
+
+    @DeleteMapping("/drafts/current")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void discardDraft(Authentication authentication) {
+        User user = authenticatedUserResolver.requireActiveUser(authentication);
+        draftService.discardDraft(user);
     }
 
     @GetMapping

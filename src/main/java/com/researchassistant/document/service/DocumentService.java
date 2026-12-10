@@ -87,6 +87,11 @@ import java.util.UUID;
 @Transactional
 public class DocumentService {
     @org.springframework.beans.factory.annotation.Autowired
+    private com.researchassistant.reference.metadata.ReferenceMetadataAssessmentService metadataAssessment;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.researchassistant.reference.service.ReferenceLibraryService referenceLibraryService;
+
+    @org.springframework.beans.factory.annotation.Autowired
     private com.researchassistant.reference.service.ProjectReferenceRegistryService referenceRegistryService;
 
 
@@ -418,19 +423,15 @@ public class DocumentService {
         if (request.keywords() != null) {
             document.setKeywords(normalizeOptional(request.keywords()));
         }
-        document.setBibliographicMetadataStatus(ReferenceMetadataStatus.VERIFIED);
-        document.setBibliographicMetadataSource("USER_CONFIRMED");
-        document.setBibliographicMetadataConfidence(1.0d);
-        document.setBibliographicMetadataExtractedAt(OffsetDateTime.now());
-        auditService.record(user.getId(), SecurityAuditEventType.DOCUMENT_RENAMED);
-        cacheInvalidationService.evictDocumentMetadata(
-                document.getId(),
-                document.getProject().getId()
-        );
-        var canonical = referenceRegistryService.ensureForDocument(document, document.getCurrentVersion(), user);
-        canonical.getReference().setMetadataSource(null);
-        canonical.getReference().setMetadataStatus(ReferenceMetadataStatus.PARTIAL);
-        referenceRegistryService.ensureForDocument(document, document.getCurrentVersion(), user);
+        var canonical=referenceRegistryService.ensureForDocument(document,document.getCurrentVersion(),user);
+        var parsed=com.researchassistant.reference.metadata.CitationMetadata.parseAuthors(document.getAuthors());
+        var response=referenceLibraryService.update(canonical.getId(),user,new com.researchassistant.reference.dto.ReferenceDtos.UpdateReferenceRequest(
+            null,request.bibliographicTitle(),request.journal()!=null?request.journal():request.conference(),request.publicationYear(),request.volume(),request.issue(),request.pages(),request.publisher(),null,
+            request.doi(),request.url(),null,null,null,request.authors()==null?null:parsed,null));
+        document.setBibliographicMetadataSource("USER_CONFIRMED");document.setBibliographicMetadataStatus(response.citationStatus());
+        document.setBibliographicMetadataConfidence(1d);document.setBibliographicMetadataExtractedAt(OffsetDateTime.now());
+        auditService.record(user.getId(),SecurityAuditEventType.DOCUMENT_RENAMED);
+        cacheInvalidationService.evictDocumentMetadata(documentId,document.getProject().getId());
         return toDocumentResponse(document);
     }
 
@@ -974,7 +975,7 @@ public class DocumentService {
                 document.getUrl(),
                 document.getSourceType(),
                 document.getKeywords(),
-                document.getBibliographicMetadataStatus(),
+                metadataAssessment==null?document.getBibliographicMetadataStatus():metadataAssessment.documentCitationStatus(document),
                 document.getBibliographicMetadataSource(),
                 document.getBibliographicMetadataConfidence(),
                 document.getBibliographicMetadataExtractedAt(),

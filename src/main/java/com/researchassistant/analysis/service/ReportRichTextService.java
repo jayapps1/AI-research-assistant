@@ -55,7 +55,7 @@ public class ReportRichTextService {
             if ("citation".equals(object.path("type").asText())) {
                 var attrs = object.withObject("/attrs");
                 String label = cleanCitationStatusText(attrs.path("label").asText(""));
-                attrs.put("label", label); attrs.put("metadataReviewRequired", label.isBlank());
+                attrs.put("label", label); attrs.put("metadataReviewRequired", label.isBlank()&&!attrs.path("clusterMember").asBoolean(false));
             }
         }
         node.path("content").forEach(this::cleanCitationStatusNodes);
@@ -119,6 +119,7 @@ public class ReportRichTextService {
     public String documentJsonToRenderedMarkdown(String contentJson) {
         try {
             var root = objectMapper.readTree(contentJson);
+            com.researchassistant.reference.service.CitationClusters.document(root);
             replaceCitationNodesWithLabels(root);
             return documentJsonToMarkdown(objectMapper.writeValueAsString(root));
         } catch (Exception exception) {
@@ -163,7 +164,10 @@ public class ReportRichTextService {
             if (manualBreak != null) appendDocumentNode(content, manualBreak);
             else if (!content.isEmpty() && (part.breakBefore() || previousRole == DocumentRole.TITLE_PAGE)) appendDocumentNode(content, typed("pageBreak"));
             if (!part.suppressHeading() && part.heading() != null && !part.heading().isBlank()) content.add(headingNode(part.heading(), part.level()));
-            body.forEach(node -> appendDocumentNode(content, node));
+            body.forEach(node -> {
+                if(part.role()==DocumentRole.REFERENCES && node instanceof ObjectNode o)o.withObject("/attrs").put("generatedBibliography",true);
+                appendDocumentNode(content, node);
+            });
             previousRole = part.role();
         }
         if (content.isEmpty()) {
@@ -391,7 +395,7 @@ public class ReportRichTextService {
             out.append("#".repeat(Math.max(1, Math.min(6, level)))).append(' ').append(inlineMarkdown(node)).append("\n\n");
             return;
         }
-        if ("paragraph".equals(type)) {
+        if ("paragraph".equals(type) || "caption".equals(type)) {
             String value = inlineMarkdown(node);
             if (!value.isBlank()) out.append(value).append("\n\n");
             return;
@@ -625,6 +629,13 @@ public class ReportRichTextService {
         if (node == null || node.isNull()) return;
         if (node instanceof ObjectNode objectNode) {
             String type = text(objectNode.get("type"));
+            if ("caption".equals(type)) {
+                UUID captionId=parseUuid(objectNode.path("attrs").path("captionFor").asText());var data=captionId==null?null:figures.get(captionId);
+                if(data!=null){var children=objectNode.putArray("content");children.addObject().put("type","text").put("text",data.label()+": "+data.caption());}
+            }
+            if ("table".equals(type)) {
+                UUID tableId=parseUuid(objectNode.path("attrs").path("evidenceId").asText());var data=tableId==null?null:figures.get(tableId);if(data!=null)objectNode.withObject("/attrs").put("tableLabel",data.label());
+            }
             if ("figure".equals(type) || "figureReference".equals(type)) {
                 ObjectNode attrs = objectNode.withObject("/attrs");
                 UUID id = parseUuid(attrs.path("figureId").asText(attrs.path("evidenceId").asText(null)));
@@ -635,7 +646,8 @@ public class ReportRichTextService {
                     attrs.put("figureLabel", data.label());
                     attrs.put("label", data.label());
                     attrs.put("caption", data.caption() == null ? "" : data.caption());
-                    attrs.put("src", data.src() == null ? "" : data.src());
+                    // Application artifacts carry the exact reviewed image bytes; keep them portable in editor/A4/print projections.
+                    if(!attrs.path("src").asText().startsWith("data:image/"))attrs.put("src", data.src() == null ? "" : data.src());
                     attrs.put("alt", data.alt() == null ? "" : data.alt());
                 }
             }
@@ -691,7 +703,7 @@ public class ReportRichTextService {
 
     private boolean isBlock(String type) {
         return type != null && switch (type) {
-            case "paragraph", "heading", "listItem", "blockquote", "codeBlock", "tableRow" -> true;
+            case "paragraph", "caption", "heading", "listItem", "blockquote", "codeBlock", "tableRow" -> true;
             default -> false;
         };
     }

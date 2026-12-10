@@ -9,5 +9,6 @@ import java.util.UUID;
 public interface ReferenceSourceLinkRepository extends JpaRepository<ReferenceSourceLink, UUID> {
     List<ReferenceSourceLink> findAllByReferenceId(UUID referenceId);
     Optional<ReferenceSourceLink> findFirstByDocumentId(UUID documentId);
+    Optional<ReferenceSourceLink> findFirstByDocumentIdAndDocumentVersionId(UUID documentId,UUID versionId);
     boolean existsByDocumentId(UUID documentId);
 }

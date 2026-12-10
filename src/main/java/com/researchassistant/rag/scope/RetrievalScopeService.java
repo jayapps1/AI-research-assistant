@@ -39,6 +39,8 @@ public class RetrievalScopeService {
     ) {
         ProjectAuthorizationContext context =
                 projectAuthorizationService.requireProjectViewer(projectId, user);
+        if(context.project().getStatus()==com.researchassistant.project.entity.ResearchProjectStatus.TRASHED)
+            throw new InvalidDocumentOperationException("Restore this project before retrieving its sources.");
         RetrievalScopeType effectiveType = scopeType == null
                 ? RetrievalScopeType.PROJECT_ALL_DOCUMENTS
                 : scopeType;

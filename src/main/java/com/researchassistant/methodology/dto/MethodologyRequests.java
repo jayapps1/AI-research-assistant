@@ -3,6 +3,8 @@ package com.researchassistant.methodology.dto;
 import com.researchassistant.common.enums.ContentOrigin;
 import com.researchassistant.methodology.entity.*;
 import jakarta.validation.constraints.*;
+import jakarta.validation.Valid;
+import com.researchassistant.project.dto.ProjectBriefDto;
 
 import java.util.List;
 import java.util.UUID;
@@ -21,8 +23,11 @@ public final class MethodologyRequests {
             String rationale,
             ContentOrigin origin,
             List<UUID> objectiveIds,
-            List<UUID> questionIds
-    ) {}
+            List<UUID> questionIds,
+            @Valid @Size(max=40) List<ProjectBriefDto.Detail> projectDetails
+    ) {
+        public CreateMethodologyRequest(UUID problem,String title,ResearchApproach approach,ResearchDesignType design,String description,String setting,String period,String rationale,ContentOrigin origin,List<UUID> objectives,List<UUID> questions){this(problem,title,approach,design,description,setting,period,rationale,origin,objectives,questions,null);}
+    }
 
     public record CreatePopulationRequest(
             @NotBlank String targetPopulationDescription,

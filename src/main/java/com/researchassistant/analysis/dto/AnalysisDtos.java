@@ -39,8 +39,13 @@ public final class AnalysisDtos {
             List<com.researchassistant.rag.dto.response.CitationResponse> citations,
             com.researchassistant.rag.dto.response.RetrievalSummaryResponse retrievalSummary,
             OffsetDateTime savedAt,
-            UUID previewQueryId
+            UUID previewQueryId,
+            String draftContentJson,
+            List<com.researchassistant.academic.artifact.SectionArtifactService.Outcome> artifacts
     ) {
+        public GeneratedDraftResponse(String draftText,List<UUID> sourceIds,String safetyPolicy,List<com.researchassistant.rag.dto.response.CitationResponse> citations,com.researchassistant.rag.dto.response.RetrievalSummaryResponse retrievalSummary,OffsetDateTime savedAt,UUID previewQueryId) {
+            this(draftText,sourceIds,safetyPolicy,citations,retrievalSummary,savedAt,previewQueryId,null,List.of());
+        }
         public GeneratedDraftResponse(String draftText, List<UUID> sourceIds, String safetyPolicy,
                 List<com.researchassistant.rag.dto.response.CitationResponse> citations,
                 com.researchassistant.rag.dto.response.RetrievalSummaryResponse retrievalSummary, OffsetDateTime savedAt) {
@@ -54,7 +59,9 @@ public final class AnalysisDtos {
                                                 boolean requiresSourceRetrieval, List<String> generationBasis,
                                                 String hierarchyRole, List<SectionGenerationChild> children,
                                                 boolean parentIntroductionAllowed, int eligibleSubsectionCount,
-                                                boolean objectiveRepairAvailable, int revisionNumber, String contentReviewMessage) {}
+                                                boolean objectiveRepairAvailable, int revisionNumber, String contentReviewMessage, String documentType,
+                                                com.researchassistant.analysis.service.AcademicSectionGuidanceRegistry.AcademicSectionGuidanceDto guidance,
+                                                List<com.researchassistant.academic.artifact.CommandDefinitionRegistry.CommandDefinition> supportedCommands) {}
     public record SubsectionDraftResponse(UUID sectionId, String title, int expectedRevision, GeneratedDraftResponse draft,
                                          String errorCode, String errorMessage) {}
     public record RepairSectionHierarchyRequest(@NotNull @jakarta.validation.constraints.Min(0) Integer expectedRevision) {}
@@ -111,7 +118,11 @@ public final class AnalysisDtos {
     public record ReorderItem(UUID id, int displayOrder, UUID parentId) {}
     public record ReorderStructureRequest(List<ReorderItem> chapters, List<ReorderItem> sections) {}
     public record UpdateReportSettingsRequest(Boolean includeUncitedReferences, String literatureMatrixInclusion,
-                                             CitationStyle citationStyle) {}
+                                             CitationStyle citationStyle, ResearchReportType documentType) {
+        public UpdateReportSettingsRequest(Boolean includeUncitedReferences, String literatureMatrixInclusion, CitationStyle citationStyle) {
+            this(includeUncitedReferences, literatureMatrixInclusion, citationStyle, null);
+        }
+    }
     public record SaveLiteratureMatrixRequest(String title, String markdownTable, String matrixDataJson) {}
     public record LiteratureMatrixResponse(UUID id, UUID projectId, String title, String markdownTable,
                                           String matrixDataJson, OffsetDateTime updatedAt) {
@@ -265,7 +276,7 @@ public final class AnalysisDtos {
                     source,
                     guideline == null ? null : guideline.getId(),
                     Math.max(1, report.getActiveTemplateVersion()),
-                    report.getTitle(), report.getType(),
+                    report.getTitle(), com.researchassistant.analysis.service.AcademicDocumentPolicy.resolve(report),
                     report.getStatus(), report.getCitationStyle(),
                     report.isIncludeUncitedReferences(),
                     report.getLiteratureMatrixInclusion(),
@@ -356,6 +367,12 @@ public final class AnalysisDtos {
             this(id, reportId, projectId, versionNumber, title, status, citationStyle, contentJson, plainText,
                     sourceReportRevisionNumber, currentReportRevisionNumber, stale, sectionRevisionSnapshotJson,
                     referencesSnapshotJson, templateSnapshotJson, updatedAt, null);
+        }
+        public static FinalDocumentResponse from(ReportDocumentVersion version,String content,com.researchassistant.analysis.service.ReportRichTextService text) {
+            var original=from(version);
+            content=com.researchassistant.analysis.service.ReportRichTextService.cleanCitationStatusText(content);
+            return new FinalDocumentResponse(original.id(),original.reportId(),original.projectId(),original.versionNumber(),original.title(),original.status(),original.citationStyle(),
+                content,text.plainTextFromDocumentJson(content),original.sourceReportRevisionNumber(),original.currentReportRevisionNumber(),original.stale(),original.sectionRevisionSnapshotJson(),original.referencesSnapshotJson(),original.templateSnapshotJson(),original.updatedAt(),original.formattingProfile());
         }
         public static FinalDocumentResponse from(ReportDocumentVersion version) {
             ResearchReport report = version.getReport();

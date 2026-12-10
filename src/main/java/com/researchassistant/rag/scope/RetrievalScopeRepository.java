@@ -53,6 +53,8 @@ public class RetrievalScopeRepository {
                 from documents d
                 join document_versions dv on dv.id = d.current_version_id
                 where d.project_id = :projectId
+                  and exists(select 1 from research_projects rp where rp.id=d.project_id and rp.status <> 'TRASHED')
+                """ + com.researchassistant.reference.service.ReferenceSourcePolicy.VERSION_GUARD + """
                   and d.status = 'READY'
                   and dv.status = 'READY'
                   and exists (
@@ -68,11 +70,10 @@ public class RetrievalScopeRepository {
                         on pr.reference_id = rsl.reference_id
                        and pr.project_id = d.project_id
                       where rsl.document_id = d.id
-                        and pr.status = 'ACTIVE'
-                        and (
-                            pr.available_for_research_ai = false
+                        and (pr.status <> 'ACTIVE' or (
+                            pr.relevance_status = 'EXCLUDED' OR pr.available_for_research_ai = false
                             or pr.available_for_citation = false
-                        )
+                        ))
                   )
                 """ + documentPredicate + """
                 order by d.document_code asc

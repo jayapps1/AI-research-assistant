@@ -9,8 +9,8 @@ public class ReferenceNormalizationService {
     public String normalizeDoi(String value) {
         if (value == null) return null;
         String doi = value.trim();
-        doi = doi.replaceFirst("(?i)^https?://(dx\\.)?doi\\.org/", "");
         doi = doi.replaceFirst("(?i)^doi:\\s*", "");
+        doi = doi.replaceFirst("(?i)^(?:https?://)?(?:dx\\.)?doi\\.org/", "");
         doi = doi.trim();
         return doi.isBlank() ? null : doi.toLowerCase(Locale.ROOT);
     }

@@ -49,18 +49,11 @@ public record BibliographicMetadata(
         );
     }
 
+    public BibliographicMetadata withDoi(String value,String origin) { return new BibliographicMetadata(title,authors,publicationYear,journal,conference,publisher,volume,issue,pages,value,isbn,issn,url,sourceType,keywords,origin,confidence); }
+    public BibliographicMetadata withoutMismatchedDoi() {return new BibliographicMetadata(title,authors,publicationYear,journal,conference,publisher,volume,issue,pages,null,isbn,issn,url,sourceType,keywords,"PDF_DOI_IDENTITY_MISMATCH",confidence);}
     public ReferenceMetadataStatus status() {
-        boolean hasTitle = present(title) && !"REFERENCE_METADATA_INCOMPLETE".equalsIgnoreCase(title.trim());
-        boolean hasAuthors = present(authors);
-        boolean hasYear = publicationYear != null;
-        boolean hasVenueOrIdentifier = present(journal) || present(conference) || present(publisher) || present(doi) || present(isbn);
-        if (hasTitle && hasAuthors && hasYear && hasVenueOrIdentifier) {
-            return ReferenceMetadataStatus.COMPLETE;
-        }
-        if (hasTitle || hasAuthors || hasYear || hasVenueOrIdentifier) {
-            return ReferenceMetadataStatus.PARTIAL;
-        }
-        return ReferenceMetadataStatus.INCOMPLETE;
+        return com.researchassistant.reference.metadata.ReferenceMetadataQuality.assess(
+                com.researchassistant.reference.metadata.CitationMetadata.from(this),source,confidence,java.util.Map.of()).status();
     }
 
     static BibliographicMetadata empty() {

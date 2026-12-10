@@ -62,12 +62,13 @@ describe('ConversationWorkspacePage', () => {
   });
 
   it('starts a new search and displays the persisted response', async () => {
+    const user = userEvent.setup();
     conversationApiMock.create.mockResolvedValue(submitResponse('c-1', 'What is stratified sampling?', 'Stratified sampling divides a population into subgroups.'));
 
     renderConversation('/app/search');
 
-    fireEvent.input(screen.getByRole('textbox', { name: /^message$/i }), { target: { value: 'What is stratified sampling?' } });
-    fireEvent.click(screen.getByRole('button', { name: /send/i }));
+    await user.type(screen.getByRole('textbox', { name: /^message$/i }), 'What is stratified sampling?');
+    await user.click(screen.getByRole('button', { name: /send/i }));
 
     expect(await screen.findByText(/Stratified sampling divides/i)).toBeInTheDocument();
     expect(conversationApiMock.create).toHaveBeenCalledWith({ content: 'What is stratified sampling?' });

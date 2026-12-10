@@ -58,6 +58,12 @@ public class GlobalExceptionHandler {
      * Converts authentication and token refresh failures into
      * HTTP 401 without exposing credential or token internals.
      */
+    @ExceptionHandler(CodedApiException.class)
+    public ResponseEntity<ApiErrorResponse> handleCodedFailure(CodedApiException exception, HttpServletRequest request) {
+        return buildResponse(exception.getStatus(), exception.getCode(), exception.getMessage(),
+                request.getRequestURI(), exception.getDetails());
+    }
+
     @ExceptionHandler(AuthenticationFailedException.class)
     public ResponseEntity<ApiErrorResponse> handleAuthenticationFailed(
             AuthenticationFailedException exception,

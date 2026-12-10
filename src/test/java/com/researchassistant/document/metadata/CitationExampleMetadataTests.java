@@ -25,4 +25,13 @@ class CitationExampleMetadataTests {
         assertThat(result.title()).startsWith("Digitalisation in agriculture");assertThat(result.publicationYear()).isEqualTo(2024);
         assertThat(result.authors().split("; ")).hasSize(7);
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"review-banner.txt","affiliation-markers.txt"})
+    void actualFrontMatterCandidatesHavePlausibleIdentity(String resource) throws Exception {
+        String text=new String(getClass().getResourceAsStream("/metadata/"+resource).readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+        var result=extract(text);
+        var assessment=com.researchassistant.reference.metadata.ReferenceMetadataQuality.assess(com.researchassistant.reference.metadata.CitationMetadata.from(result),"USER_CONFIRMED",1,Map.of());
+        assertThat(assessment.citationReady()).as("Candidate=%s; issues=%s",result,assessment.issues()).isTrue();
+    }
 }

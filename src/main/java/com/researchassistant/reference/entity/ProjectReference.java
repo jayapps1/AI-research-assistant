@@ -16,6 +16,7 @@ public class ProjectReference {
     @Id @Column(nullable = false, updatable = false) private UUID id;
     @ManyToOne(fetch = FetchType.LAZY, optional = false) @JoinColumn(name = "project_id", nullable = false) private ResearchProject project;
     @ManyToOne(fetch = FetchType.LAZY, optional = false) @JoinColumn(name = "reference_id", nullable = false) private ReferenceEntry reference;
+    @Column(name="relevance_status",nullable=false,length=20) private String relevanceStatus="UNCERTAIN";
     @Column(name = "citation_key", nullable = false, length = 120) private String citationKey;
     @Enumerated(EnumType.STRING) @Column(nullable = false, length = 40) private ProjectReferenceStatus status = ProjectReferenceStatus.ACTIVE;
     @Column(name = "available_for_research_ai", nullable = false) private boolean availableForResearchAi = true;

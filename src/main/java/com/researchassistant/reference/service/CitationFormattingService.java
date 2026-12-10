@@ -16,20 +16,38 @@ import java.util.StringJoiner;
 @Service
 public class CitationFormattingService {
     private final ReferenceAuthorRepository authorRepository;
+    private com.researchassistant.reference.metadata.ReferenceMetadataAssessmentService assessmentService;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public CitationFormattingService(ReferenceAuthorRepository authors,com.researchassistant.reference.metadata.ReferenceMetadataAssessmentService metadata) {
+        this(authors);this.assessmentService=metadata;
+    }
 
     public CitationFormattingService(ReferenceAuthorRepository authorRepository) {
         this.authorRepository = authorRepository;
     }
 
+    public FormattedCitation format(ProjectReference link,CitationStyle style,CitationContext context,Integer number) {
+        if(assessmentService!=null) {
+            var assessment=assessmentService.assess(link);
+            if(!assessment.citationReady())return new FormattedCitation("",assessment.issues().stream().map(com.researchassistant.reference.metadata.ReferenceMetadataQuality.Issue::message).toList(),false);
+        }
+        return format(link.getReference(),style,context,number);
+    }
     @Cacheable(cacheNames = AppCacheNames.FORMATTED_CITATIONS,
             key = "#reference.id + ':' + #reference.updatedAt + ':' + #style + ':' + #context + ':' + (#citationNumber == null ? 'none' : #citationNumber)")
     public FormattedCitation format(ReferenceEntry reference, CitationStyle style, CitationContext context, Integer citationNumber) {
         List<ReferenceAuthor> authors = authorRepository.findAllByReferenceIdAndRoleOrderByDisplayOrderAsc(reference.getId(), AuthorRole.AUTHOR);
         List<String> warnings = warnings(reference, authors);
+        var assessment=assessmentService==null?com.researchassistant.reference.metadata.ReferenceMetadataQuality.assess(
+                com.researchassistant.reference.metadata.CitationMetadata.from(reference,authors),reference.getMetadataSource()==null&&reference.getOrigin()==com.researchassistant.common.enums.ContentOrigin.USER?"USER_CONFIRMED":reference.getMetadataSource(),0,java.util.Map.of()):assessmentService.assess(reference);
+        assessment.issues().stream().map(com.researchassistant.reference.metadata.ReferenceMetadataQuality.Issue::message).filter(w->!warnings.contains(w)).forEach(warnings::add);
         String text;
         boolean incomplete = !warnings.isEmpty()
                 || reference.getMetadataStatus() == ReferenceMetadataStatus.INCOMPLETE
                 || looksLikeFilenameTitle(reference.getTitle());
+        incomplete=incomplete||!assessment.citationReady();
+        if(incomplete)return new FormattedCitation("",List.copyOf(warnings),false);
         if (style == CitationStyle.NUMERIC_APA) {
             if (context == CitationContext.REFERENCE_LIST) {
                 text = "[" + (citationNumber == null ? "?" : citationNumber) + "] " + authorYearReference(reference, authors, style, incomplete);

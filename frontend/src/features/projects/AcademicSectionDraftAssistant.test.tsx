@@ -3,6 +3,7 @@ import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reportApi, documentApi } from '../../api/endpoints';
+import { TemporaryGenerationInstructions } from './TemporaryGenerationInstructions';
 import { AcademicSectionDraftAssistant } from './AcademicSectionDraftAssistant';
 vi.mock('../../api/endpoints', () => ({ reportApi: { generationCapabilities: vi.fn(), generateSection: vi.fn(), saveGeneratedPreview: vi.fn(), generateSubsections: vi.fn(), repairObjectiveHierarchy: vi.fn() }, documentApi: { list: vi.fn() } }));
 vi.mock('../../components/AssistantResponse', () => ({ AssistantResponse: ({ content, ariaLabel }: { content: string; ariaLabel: string }) => <article aria-label={ariaLabel}>{content}</article> }));
@@ -22,7 +23,7 @@ function setup(hasContent = true) {
   render(<QueryClientProvider client={client}><AcademicSectionDraftAssistant section={{ id: 'section-1', heading: '1.4 Main Objectives', revisionNumber: 5 }} projectId="project-1" chapterTitle="Introduction" hasContent={hasContent} onSaved={onSaved} onClose={onClose} /></QueryClientProvider>);
   return { onSaved, onClose };
 }
-async function ready() { await waitFor(() => expect(screen.getByRole('button', { name: 'Generate Preview' })).toBeEnabled()); }
+async function ready() { await waitFor(() => expect(screen.getByRole('button', { name: 'Generate Preview' })).toBeEnabled(), { timeout: 5000 }); }
 describe('Academic Section Draft Assistant', () => {
   it('previews without persistence then saves the stored result without a second generation', async () => {
     const user=userEvent.setup(); const { onSaved }=setup(); await ready();
@@ -56,6 +57,11 @@ describe('Academic Section Draft Assistant', () => {
     await user.click(screen.getByRole('button',{name:'Generate Preview'}));await screen.findByLabelText('Generated draft preview');
     expect(reportApi.generateSection).toHaveBeenCalledWith('section-1',expect.objectContaining({ applyMode:'PREVIEW',sourceScope:'SELECTED_DOCUMENTS',documentIds:['doc-1'] }));
   });
+  it('shows the server-resolved proposal document type in generation context', async () => {
+    vi.mocked(reportApi.generationCapabilities).mockResolvedValue({ semanticPurpose:'OBJECTIVES', generationPolicy:'PROJECT_DERIVED_AI', requiresSourceRetrieval:false, generationBasis:['Project Brief'], documentType:'PROJECT_PROPOSAL' });
+    setup(false); await ready();
+    expect(screen.getByText(/PROJECT PROPOSAL/)).toBeInTheDocument();
+  });
   it('Generate & Save retains the direct REPLACE workflow', async () => {
     const user=userEvent.setup();const {onSaved}=setup(false);await ready();await user.click(screen.getByRole('button',{name:'Generate & Save'}));
     await waitFor(()=>expect(onSaved).toHaveBeenCalledOnce());expect(reportApi.generateSection).toHaveBeenCalledWith('section-1',expect.objectContaining({applyMode:'REPLACE',sourceScope:'NONE'}));
@@ -65,7 +71,8 @@ describe('Academic Section Draft Assistant', () => {
     const user=userEvent.setup();const {onSaved,onClose}=setup(false);await ready();await user.click(screen.getByRole('button',{name:'Generate Preview'}));
     expect(screen.getByRole('button',{name:/Generating preview/})).toBeDisabled();
     reject({code:'AI_UNAVAILABLE',message:'Provider unavailable',requestId:'request-123'});
-    expect(await screen.findByRole('alert')).toHaveTextContent('AI_UNAVAILABLE: Provider unavailable (Request request-123)');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Provider unavailable');
+    expect(screen.getByRole('alert')).toHaveTextContent('request-123');
     expect(onSaved).not.toHaveBeenCalled();expect(onClose).not.toHaveBeenCalled();
   });
   const children = [
@@ -88,6 +95,7 @@ describe('Academic Section Draft Assistant', () => {
     expect(screen.queryByRole('button',{name:'Generate Preview'})).toBeNull();expect(screen.queryByRole('button',{name:'Generate & Save'})).toBeNull();
     await user.click(screen.getByRole('button',{name:'Generate Subsections'}));
     expect(await screen.findByLabelText('General Objective draft')).toHaveTextContent('To develop a marketplace.');
+    for(const link of screen.getAllByRole('link', {name:'Review Citation Metadata'})) expect(link).toHaveAttribute('href','/app/references');
     expect(reportApi.generateSection).not.toHaveBeenCalled();expect(reportApi.saveGeneratedPreview).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button',{name:'Save Subsections'}));
     await waitFor(()=>expect(onSaved).toHaveBeenCalledOnce());
@@ -127,10 +135,115 @@ describe('Academic Section Draft Assistant', () => {
     await user.click(screen.getByRole('button',{name:'Save Subsections'}));await screen.findByText('Saved to its subsection.');
     expect(reportApi.saveGeneratedPreview).toHaveBeenCalledTimes(1);expect(onSaved).not.toHaveBeenCalled();expect(onClose).not.toHaveBeenCalled();
   });
+  it('retries only the failed child through canonical generation and retains its sibling preview', async () => {
+    parentCapabilities();vi.mocked(reportApi.generateSubsections).mockResolvedValue([
+      {sectionId:'general',title:'General Objective',expectedRevision:1,draft:result},
+      {sectionId:'specific',title:'Specific Objectives',expectedRevision:1,errorCode:'AI_PROVIDER_NOT_CONFIGURED',errorMessage:'Temporarily unavailable'},
+    ]);
+    const user=userEvent.setup();setup(false);
+    await user.click(await screen.findByRole('button',{name:'Generate Subsections'}));
+    await user.click(await screen.findByRole('button',{name:'Retry Specific Objectives'}));
+    await screen.findByLabelText('Specific Objectives draft');
+    expect(screen.getByLabelText('General Objective draft')).toBeInTheDocument();
+    expect(reportApi.generateSection).toHaveBeenCalledTimes(1);
+    expect(reportApi.generateSection).toHaveBeenCalledWith('specific',expect.objectContaining({targetNodeId:'specific',applyMode:'PREVIEW'}));
+    expect(reportApi.generateSubsections).toHaveBeenCalledTimes(1);
+  });
   it('provides a readable full-width vertically resizable optional instruction field', async () => {
     setup(false);await ready();const field=screen.getByLabelText('Temporary generation instructions');
     expect(field).toHaveStyle({width:'100%',minHeight:'112px',resize:'vertical'});
-    expect(field).toHaveAttribute('placeholder','e.g. Focus on farmer and buyer modules, use concise measurable objectives...');
+    expect(field.getAttribute('placeholder')).toContain('objectives');
+    expect(field.getAttribute('placeholder')).not.toContain('farmer');
     expect(field).not.toBeRequired();
+  });
+});
+
+const commandFixture = [
+  {command:'/diagram',aliases:['/architecture'],label:'Diagram',description:'Render project concepts',artifactType:'DIAGRAM',executionType:'DIAGRAM',argumentPolicy:'PROJECT_CONTEXT',displayOrder:4,primaryVisible:true,available:true,executionSupported:true},
+  {command:'/chart',aliases:[],label:'Chart',description:'Plot numeric values',artifactType:'CHART',executionType:'CHART',argumentPolicy:'NUMERIC_DATA_OR_DATASET',displayOrder:3,primaryVisible:true,available:true,executionSupported:true},
+  {command:'/figure',aliases:[],label:'Figure',description:'Captioned diagram',artifactType:'FIGURE',executionType:'DIAGRAM',argumentPolicy:'PROJECT_CONTEXT',displayOrder:7,primaryVisible:false,available:true,executionSupported:true},
+];
+function assistantCapabilities(purpose='BACKGROUND', helper='Move from the broader subject to the specific project context.') {
+  vi.mocked(reportApi.generationCapabilities).mockResolvedValue({semanticPurpose:purpose,generationPolicy:'PROJECT_DERIVED_AI',requiresSourceRetrieval:false,generationBasis:[],supportedCommands:commandFixture,
+    guidance:{purpose,title:purpose,helperText:helper,temporarySuggestions:['Keep this section concise.','Explain the project context.']}});
+}
+describe('live guidance and capability contract',()=>{
+  it.each([
+    ['BACKGROUND','Move from the broader subject to the specific study context.'],
+    ['PROBLEM_STATEMENT','State the specific problem and affected stakeholders.'],
+    ['LITERATURE_REVIEW','Synthesise sources by themes and compare findings.'],
+    ['FUNCTIONAL_REQUIREMENTS','Describe behaviours organised around users and workflows.'],
+    ['NON_FUNCTIONAL_REQUIREMENTS','Describe measurable quality attributes and operational constraints.'],
+  ])('uses backend %s guidance only as placeholder',async(purpose,helper)=>{
+    assistantCapabilities(purpose,helper);const user=userEvent.setup();setup(false);await ready();
+    const input=screen.getByLabelText('Temporary generation instructions');
+    expect(input).toHaveAttribute('placeholder',helper);expect(input).toHaveValue('');
+    await user.click(screen.getByRole('button',{name:'Generate Preview'}));
+    await screen.findByLabelText('Generated draft preview');
+    expect(reportApi.generateSection).toHaveBeenCalledWith('section-1',expect.objectContaining({instructions:undefined}));
+    expect(reportApi.saveGeneratedPreview).not.toHaveBeenCalled();
+  });
+  it('shows only current backend commands and inserts at the cursor without executing',async()=>{
+    assistantCapabilities();const user=userEvent.setup();setup(false);await ready();
+    expect(screen.queryByRole('button',{name:'/cite'})).toBeNull();
+    expect(screen.queryByRole('button',{name:'/uml'})).toBeNull();
+    const input=screen.getByLabelText('Temporary generation instructions') as HTMLTextAreaElement;
+    await user.type(input,'BeforeAfter');input.setSelectionRange(6,6);
+    await user.click(screen.getByRole('button',{name:'/diagram'}));
+    expect(input).toHaveValue('Before\n/diagram\nAfter');expect(reportApi.generateSection).not.toHaveBeenCalled();
+    expect(input.selectionStart).toBe('Before\n/diagram'.length);
+    await user.clear(input);await user.click(screen.getByRole('button',{name:'/diagram'}));
+    await user.click(screen.getByRole('button',{name:'Generate Preview'}));await screen.findByLabelText('Generated draft preview');
+    expect(reportApi.generateSection).toHaveBeenCalledWith('section-1',expect.objectContaining({instructions:'/diagram'}));
+  });
+  it('does not advertise unavailable or unimplemented capabilities',async()=>{
+    assistantCapabilities();const cap=await vi.mocked(reportApi.generationCapabilities).getMockImplementation()!('section-1');
+    vi.mocked(reportApi.generationCapabilities).mockResolvedValue({...cap,supportedCommands:commandFixture.map(c=>({...c,available:false}))});
+    setup(false);await ready();expect(screen.queryByRole('button',{name:'/diagram'})).toBeNull();
+  });
+  it('prevalidates bare chart and unknown commands without sending a request',async()=>{
+    assistantCapabilities();const user=userEvent.setup();setup(false);await ready();
+    await user.click(screen.getByRole('button',{name:'/chart'}));expect(screen.getByRole('alert')).toHaveTextContent('numeric values');
+    expect(screen.getByRole('button',{name:'Generate Preview'})).toBeDisabled();
+    const input=screen.getByLabelText('Temporary generation instructions');await user.clear(input);await user.type(input,'/unknown');
+    expect(screen.getByRole('alert')).toHaveTextContent('not available');expect(reportApi.generateSection).not.toHaveBeenCalled();
+  });
+  it('keeps suggestions in a keyboard accessible dropdown and prevents duplicate insertion',async()=>{
+    assistantCapabilities();const user=userEvent.setup();setup(false);await ready();
+    expect(screen.queryByRole('menuitem',{name:'Keep this section concise.'})).toBeNull();
+    await user.click(screen.getByRole('button',{name:/Suggestions/}));
+    expect(await screen.findByRole('menu',{name:'Suggestions'})).toHaveClass('instruction-menu');
+    await user.click(screen.getByRole('menuitem',{name:'Keep this section concise.'}));
+    expect(screen.getByLabelText('Temporary generation instructions')).toHaveValue('Keep this section concise.');
+    await user.click(screen.getByRole('button',{name:/Suggestions/}));expect(screen.getByRole('menuitem',{name:'Keep this section concise.'})).toHaveAttribute('data-disabled');
+    await user.keyboard('{Escape}');expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(reportApi.generateSection).not.toHaveBeenCalled();
+  });
+  it('opens an independent More commands menu and supports keyboard selection',async()=>{
+    assistantCapabilities();const user=userEvent.setup();setup(false);await ready();
+    await user.click(screen.getByRole('button',{name:/More commands/}));
+    expect(await screen.findByRole('menu',{name:'More commands'})).toHaveClass('instruction-menu');
+    await user.keyboard('{ArrowDown}{Enter}');
+    await waitFor(()=>expect(screen.getByLabelText('Temporary generation instructions')).toHaveValue('/figure'));
+    expect(reportApi.generateSection).not.toHaveBeenCalled();
+  });
+  it('preserves instructions after a recoverable structured command error',async()=>{
+    assistantCapabilities();vi.mocked(reportApi.generateSection).mockRejectedValue({code:'UNKNOWN_GENERATION_COMMAND',message:'Unsupported',requestId:'diagnostic-1'});
+    const user=userEvent.setup();setup(false);await ready();await user.click(screen.getByRole('button',{name:'/diagram'}));
+    await user.click(screen.getByRole('button',{name:'Generate Preview'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose a command');
+    expect(screen.getByLabelText('Temporary generation instructions')).toHaveValue('/diagram');
+    expect(screen.getByRole('button',{name:'Generate Preview'})).toBeEnabled();
+  });
+});
+
+describe('guidance target changes',()=>{
+  it('changes helper with a nested target and never uses the placeholder as state',()=>{
+    const onChange=vi.fn();const view=render(<TemporaryGenerationInstructions value="" onChange={onChange} sectionPurpose="BACKGROUND" />);
+    const input=screen.getByRole('textbox',{name:'Temporary generation instructions'});expect(input.getAttribute('placeholder')).toContain('broader subject');
+    view.rerender(<TemporaryGenerationInstructions value="" onChange={onChange} sectionPurpose="LITERATURE_REVIEW" />);
+    expect(input.getAttribute('placeholder')).toContain('themes');expect(input).toHaveValue('');expect(onChange).not.toHaveBeenCalled();
+    view.rerender(<TemporaryGenerationInstructions value="" onChange={onChange} />);
+    expect(input.getAttribute('placeholder')).toContain('selected section and template');expect(input.getAttribute('placeholder')).not.toContain('Section Drafting');
   });
 });

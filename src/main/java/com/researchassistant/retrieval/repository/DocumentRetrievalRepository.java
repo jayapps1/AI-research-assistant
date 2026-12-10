@@ -54,7 +54,14 @@ public class DocumentRetrievalRepository {
                 join documents d on d.id = dv.document_id
                 join research_projects rp on rp.id = d.project_id
                 where d.project_id = :projectId
+                  and rp.status <> 'TRASHED'
+                """ + com.researchassistant.reference.service.ReferenceSourcePolicy.VERSION_GUARD + """
                   and d.status <> 'ARCHIVED'
+                  and not exists (
+                      select 1 from reference_source_links rsl join project_references pr
+                        on pr.reference_id=rsl.reference_id and pr.project_id=d.project_id
+                      where rsl.document_id=d.id and (pr.status <> 'ACTIVE' or pr.relevance_status = 'EXCLUDED' or not pr.available_for_research_ai or not pr.available_for_citation)
+                  )
                   and (d.academic_role = 'RESEARCH_SOURCE' or d.academic_role is null)
                   and d.current_version_id = dv.id
                   and c.search_vector @@ websearch_to_tsquery('english', :query)
@@ -93,7 +100,14 @@ public class DocumentRetrievalRepository {
                 join documents d on d.id = dv.document_id
                 join research_projects rp on rp.id = d.project_id
                 where d.project_id = :projectId
+                  and rp.status <> 'TRASHED'
+                """ + com.researchassistant.reference.service.ReferenceSourcePolicy.VERSION_GUARD + """
                   and d.status <> 'ARCHIVED'
+                  and not exists (
+                      select 1 from reference_source_links rsl join project_references pr
+                        on pr.reference_id=rsl.reference_id and pr.project_id=d.project_id
+                      where rsl.document_id=d.id and (pr.status <> 'ACTIVE' or pr.relevance_status = 'EXCLUDED' or not pr.available_for_research_ai or not pr.available_for_citation)
+                  )
                   and (d.academic_role = 'RESEARCH_SOURCE' or d.academic_role is null)
                   and d.current_version_id = dv.id
                   and length(trim(c.text_content)) > 0
@@ -133,6 +147,8 @@ public class DocumentRetrievalRepository {
                 join documents d on d.id = dv.document_id
                 join research_projects rp on rp.id = d.project_id
                 where d.project_id = :projectId
+                  and rp.status <> 'TRASHED'
+                """ + com.researchassistant.reference.service.ReferenceSourcePolicy.VERSION_GUARD + """
                   and (d.academic_role = 'RESEARCH_SOURCE' or d.academic_role is null)
                   and d.id in (:documentIds)
                   and d.status = 'READY'
@@ -145,11 +161,10 @@ public class DocumentRetrievalRepository {
                         on pr.reference_id = rsl.reference_id
                        and pr.project_id = d.project_id
                       where rsl.document_id = d.id
-                        and pr.status = 'ACTIVE'
-                        and (
-                            pr.available_for_research_ai = false
+                        and (pr.status <> 'ACTIVE' or (
+                            pr.relevance_status = 'EXCLUDED' OR pr.available_for_research_ai = false
                             or pr.available_for_citation = false
-                        )
+                        ))
                   )
                   and c.search_vector @@ websearch_to_tsquery('english', :query)
                 order by score desc, d.document_code asc, c.chunk_number asc
@@ -188,6 +203,8 @@ public class DocumentRetrievalRepository {
                 join documents d on d.id = dv.document_id
                 join research_projects rp on rp.id = d.project_id
                 where d.project_id = :projectId
+                  and rp.status <> 'TRASHED'
+                """ + com.researchassistant.reference.service.ReferenceSourcePolicy.VERSION_GUARD + """
                   and (d.academic_role = 'RESEARCH_SOURCE' or d.academic_role is null)
                   and d.id in (:documentIds)
                   and d.status = 'READY'
@@ -200,11 +217,10 @@ public class DocumentRetrievalRepository {
                         on pr.reference_id = rsl.reference_id
                        and pr.project_id = d.project_id
                       where rsl.document_id = d.id
-                        and pr.status = 'ACTIVE'
-                        and (
-                            pr.available_for_research_ai = false
+                        and (pr.status <> 'ACTIVE' or (
+                            pr.relevance_status = 'EXCLUDED' OR pr.available_for_research_ai = false
                             or pr.available_for_citation = false
-                        )
+                        ))
                   )
                   and length(trim(c.text_content)) > 0
                 order by c.chunk_number asc, d.document_code asc
@@ -258,7 +274,14 @@ public class DocumentRetrievalRepository {
                          as value_pair(embedding_value, query_value)
                 ) distance
                 where d.project_id = :projectId
+                  and rp.status <> 'TRASHED'
+                """ + com.researchassistant.reference.service.ReferenceSourcePolicy.VERSION_GUARD + """
                   and d.status <> 'ARCHIVED'
+                  and not exists (
+                      select 1 from reference_source_links rsl join project_references pr
+                        on pr.reference_id=rsl.reference_id and pr.project_id=d.project_id
+                      where rsl.document_id=d.id and (pr.status <> 'ACTIVE' or pr.relevance_status = 'EXCLUDED' or not pr.available_for_research_ai or not pr.available_for_citation)
+                  )
                   and (d.academic_role = 'RESEARCH_SOURCE' or d.academic_role is null)
                   and d.current_version_id = dv.id
                   and e.provider = :provider
@@ -319,6 +342,8 @@ public class DocumentRetrievalRepository {
                          as value_pair(embedding_value, query_value)
                 ) distance
                 where d.project_id = :projectId
+                  and rp.status <> 'TRASHED'
+                """ + com.researchassistant.reference.service.ReferenceSourcePolicy.VERSION_GUARD + """
                   and (d.academic_role = 'RESEARCH_SOURCE' or d.academic_role is null)
                   and d.id in (:documentIds)
                   and d.status = 'READY'
@@ -331,11 +356,10 @@ public class DocumentRetrievalRepository {
                         on pr.reference_id = rsl.reference_id
                        and pr.project_id = d.project_id
                       where rsl.document_id = d.id
-                        and pr.status = 'ACTIVE'
-                        and (
-                            pr.available_for_research_ai = false
+                        and (pr.status <> 'ACTIVE' or (
+                            pr.relevance_status = 'EXCLUDED' OR pr.available_for_research_ai = false
                             or pr.available_for_citation = false
-                        )
+                        ))
                   )
                   and e.provider = :provider
                   and e.model = :model

@@ -162,7 +162,7 @@ public class EvidenceBundleService {
         return normalized.substring(0, max);
     }
 
-    private List<EvidenceCandidate> diversifiedCandidates(List<EvidenceCandidate> candidates, int itemLimit) {
+    static List<EvidenceCandidate> diversifiedCandidates(List<EvidenceCandidate> candidates, int itemLimit) {
         if (candidates == null || candidates.size() <= 1 || itemLimit <= 1) {
             return candidates == null ? List.of() : candidates;
         }
@@ -173,19 +173,21 @@ public class EvidenceBundleService {
         if (bestByDocument.size() <= 1) {
             return candidates;
         }
-        Set<UUID> used = new LinkedHashSet<>();
-        List<EvidenceCandidate> result = new ArrayList<>();
-        int diversitySlots = Math.min(bestByDocument.size(), Math.max(2, itemLimit / 2));
-        bestByDocument.values().stream()
+        List<UUID> documents = bestByDocument.values().stream()
                 .sorted(Comparator.comparing(EvidenceCandidate::fusedScore, Comparator.nullsLast(Comparator.reverseOrder())))
-                .limit(diversitySlots)
-                .forEach(candidate -> {
-                    result.add(candidate);
-                    used.add(candidate.chunkId());
-                });
+                .map(EvidenceCandidate::documentId).toList();
+        Map<UUID, java.util.ArrayDeque<EvidenceCandidate>> queues = new LinkedHashMap<>();
+        Set<UUID> used = new LinkedHashSet<>();
         for (EvidenceCandidate candidate : candidates) {
-            if (used.add(candidate.chunkId())) {
-                result.add(candidate);
+            if (used.add(candidate.chunkId())) queues.computeIfAbsent(candidate.documentId(), ignored -> new java.util.ArrayDeque<>()).add(candidate);
+        }
+        // Round-robin only the already authorized/relevant candidates. Preserve ranking within
+        // each source while preventing a highly similar paper from consuming the whole budget.
+        List<EvidenceCandidate> result = new ArrayList<>();
+        while (queues.values().stream().anyMatch(queue -> !queue.isEmpty())) {
+            for (UUID document : documents) {
+                var queue = queues.get(document);
+                if (queue != null && !queue.isEmpty()) result.add(queue.removeFirst());
             }
         }
         return result;

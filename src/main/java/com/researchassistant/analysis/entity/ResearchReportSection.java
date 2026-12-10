@@ -75,7 +75,12 @@ public class ResearchReportSection {
     private OffsetDateTime updatedAt;
 
     public SectionSemanticPurpose resolveSemanticPurpose() {
-        if (semanticPurpose != null) {
+        return resolveSemanticPurpose(new java.util.HashSet<>());
+    }
+
+    private SectionSemanticPurpose resolveSemanticPurpose(java.util.Set<ResearchReportSection> visited) {
+        if (!visited.add(this)) return SectionSemanticPurpose.CUSTOM;
+        if (semanticPurpose != null && semanticPurpose != SectionSemanticPurpose.CUSTOM) {
             return semanticPurpose;
         }
         if (type != null) {
@@ -114,6 +119,10 @@ public class ResearchReportSection {
                 case APPENDIX -> { return SectionSemanticPurpose.APPENDIX; }
                 default -> {}
             }
+        }
+        if (parentSection != null) {
+            var inherited = parentSection.resolveSemanticPurpose(visited);
+            if (inherited != SectionSemanticPurpose.CUSTOM) return inherited;
         }
         String h = heading != null ? heading.trim().toLowerCase(java.util.Locale.ROOT) : "";
         ReportChapterType chType = chapter != null ? chapter.getType() : null;

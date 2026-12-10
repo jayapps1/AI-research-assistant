@@ -53,7 +53,20 @@ export function TemplateReviewModal({
 
   const formatBadge = (val?: string | null) => {
     if (isNotSpecified(val)) {
-      return <Badge tone="warning" className="uppercase text-xs">NOT SPECIFIED</Badge>;
+      return (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <Badge tone="warning" className="text-xs">Not provided</Badge>
+          <Button
+            type="button"
+            variant="secondary"
+            className="btn-compact"
+            style={{ fontSize: '0.75rem', padding: '2px 8px' }}
+            onClick={() => { setIsEditing(true); setActiveTab('metadata'); }}
+          >
+            <Edit3 size={12} style={{ marginRight: 4 }} /> Add / Edit
+          </Button>
+        </span>
+      );
     }
     return <span className="font-semibold text-sm">{val}</span>;
   };

@@ -231,7 +231,8 @@ class AcademicSectionPromptServiceTest {
         assertThat(litPrompt).contains("CRITICAL SECTION PURPOSE - LITERATURE REVIEW");
         assertThat(litPrompt).contains("agreements, disagreements, methodological patterns");
 
-        assertThat(methodologyPrompt).contains("PROPOSED METHODOLOGY DRAFT");
+        assertThat(methodologyPrompt).contains("proposed methods for a proposal, recorded methods");
+        assertThat(methodologyPrompt).doesNotContain("PROPOSED METHODOLOGY DRAFT");
         assertThat(methodologyPrompt).contains("CRITICAL SECTION PURPOSE - METHODOLOGY");
 
         assertThat(designPrompt).contains("CRITICAL SECTION PURPOSE - SYSTEM DESIGN & ARCHITECTURE");

@@ -37,6 +37,8 @@ public class ResearchReportCitation {
     private int citationOrdinal = 1;
     @Column(name = "supporting_text_snapshot", nullable = false, columnDefinition = "TEXT")
     private String supportingTextSnapshot;
+    @Column(name = "claim_text", columnDefinition = "TEXT")
+    private String claimText;
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "reference_id")
     private ReferenceEntry reference;
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "project_reference_id")

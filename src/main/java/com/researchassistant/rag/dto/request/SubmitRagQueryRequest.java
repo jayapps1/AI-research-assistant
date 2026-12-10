@@ -16,6 +16,10 @@ public record SubmitRagQueryRequest(
         Set<UUID> documentIds,
         Integer evidenceLimit,
         @Size(max = 2000)
-        String retrievalQuery
+        String retrievalQuery,
+        @com.fasterxml.jackson.annotation.JsonIgnore boolean academicContextIncluded
 ) {
+    public SubmitRagQueryRequest(String question,RetrievalScopeType scopeType,Set<UUID> documentIds,Integer evidenceLimit,String retrievalQuery) {
+        this(question,scopeType,documentIds,evidenceLimit,retrievalQuery,false);
+    }
 }

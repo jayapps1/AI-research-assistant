@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { projectApi } from '../../api/endpoints';
 import { useOptionalAuth } from '../../auth/AuthProvider';
 import { useWorkspace } from '../workspaces/WorkspaceProvider';
@@ -44,8 +44,28 @@ export function ActiveProjectProvider({ children }: { children: ReactNode }) {
   const userId = user?.id;
   const { selectedWorkspaceId } = useWorkspace();
   const location = useLocation();
+  const navigate = useNavigate();
   const routeProjectId = projectIdFromPath(location.pathname);
   const [explicitProjectId, setExplicitProjectId] = useState('');
+  const [unavailableIds, setUnavailableIds] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    const unavailable = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      setUnavailableIds(previous => new Set(previous).add(id));
+      setExplicitProjectId(previous => previous === id ? '' : previous);
+      if (routeProjectId === id) navigate('/app/projects', { replace: true });
+    };
+    const available = (event: Event) => setUnavailableIds(previous => {
+      const next = new Set(previous); next.delete((event as CustomEvent<string>).detail); return next;
+    });
+    window.addEventListener('skilite:project-unavailable', unavailable);
+    window.addEventListener('skilite:project-available', available);
+    return () => {
+      window.removeEventListener('skilite:project-unavailable', unavailable);
+      window.removeEventListener('skilite:project-available', available);
+    };
+  }, [routeProjectId, navigate]);
 
   const projectsQuery = useQuery({
     queryKey: ['projects', selectedWorkspaceId, 'authorized'],
@@ -54,8 +74,8 @@ export function ActiveProjectProvider({ children }: { children: ReactNode }) {
   });
 
   const authorizedProjects = useMemo(
-    () => projectsQuery.data?.content ?? [],
-    [projectsQuery.data],
+    () => (projectsQuery.data?.content ?? []).filter(project => project.status !== 'TRASHED' && !unavailableIds.has(project.id)),
+    [projectsQuery.data, unavailableIds],
   );
 
   useEffect(() => {
@@ -102,6 +122,7 @@ export function ActiveProjectProvider({ children }: { children: ReactNode }) {
   const setActiveProject = useCallback(
     (target: ResearchProject | string | null) => {
       const nextProjectId = typeof target === 'string' ? target : target?.id ?? '';
+      if (nextProjectId) setUnavailableIds(previous => { const next = new Set(previous); next.delete(nextProjectId); return next; });
       setExplicitProjectId(nextProjectId);
       const key = storageKey(userId, selectedWorkspaceId);
       if (key) {

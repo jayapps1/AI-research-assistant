@@ -217,6 +217,15 @@ describe('Academic Workspace Architecture & Types', () => {
 
     await user.type(screen.getByLabelText(/Project Title \*/i), 'Farmer-to-Buyer Agricultural Marketplace');
     await user.selectOptions(screen.getByLabelText(/Project Type/i), 'SOFTWARE_SYSTEM_DEVELOPMENT');
+    await user.selectOptions(screen.getByLabelText('Document Type'), 'PROJECT_PROPOSAL');
+    const details = screen.getByText(/Project Brief.*Optional/).closest('details')!;
+    expect(details.open).toBe(false);
+    await user.click(screen.getByText(/Project Brief.*Optional/));
+    await user.click(screen.getByRole('button', { name: '+ Add Actor' }));
+    await user.type(screen.getByLabelText('Actor 1'), 'Farmer');
+    await user.click(screen.getByRole('button', { name: '+ Add Feature' }));
+    await user.type(screen.getByLabelText('Feature 1'), 'Ordering');
+
     await user.type(screen.getByLabelText(/Institution/i), 'Technical University');
     await user.type(screen.getByLabelText(/Programme/i), 'BSc Computer Science');
     await user.type(screen.getByLabelText(/Supervisor/i), 'Dr. Kwame Mensah');
@@ -236,6 +245,8 @@ describe('Academic Workspace Architecture & Types', () => {
           title: 'Farmer-to-Buyer Agricultural Marketplace',
           workspaceType: 'ACADEMIC_PROJECT',
           projectType: 'SOFTWARE_SYSTEM_DEVELOPMENT',
+          documentType: 'PROJECT_PROPOSAL',
+          projectBrief: expect.objectContaining({ targetUsers: ['Farmer'], coreFeatures: ['Ordering'] }),
           institution: 'Technical University',
           programme: 'BSc Computer Science',
           supervisor: 'Dr. Kwame Mensah',
@@ -250,11 +261,13 @@ describe('Academic Workspace Architecture & Types', () => {
     await user.click(screen.getByRole('button', { name: /Academic Project/i }));
     await user.click(screen.getByRole('button', { name: /Continue/i }));
     await user.selectOptions(screen.getByLabelText('Project Type'), type);
-    await user.click(screen.getByText('Project Brief (optional)'));
-    expect(screen.getByLabelText('Problem Being Addressed')).toBeVisible();
-    expect(screen.getByLabelText('Proposed Solution')).toBeVisible();
-    if (type === 'SOFTWARE_SYSTEM_DEVELOPMENT') expect(screen.getByLabelText('What are you developing?')).toBeVisible();
-    else expect(screen.queryByLabelText('What are you developing?')).toBeNull();
+    await user.click(screen.getByText(/Project Brief.*Optional/));
+    const problem = type === 'ENGINEERING_PROJECT' ? 'Engineering Problem' : type === 'RESEARCH_BASED_PROJECT' ? 'Research Problem' : type === 'BUSINESS_PROJECT' ? 'Business Problem' : 'Problem Being Addressed';
+    const solution = type === 'ENGINEERING_PROJECT' ? 'Proposed Design / Solution' : type === 'RESEARCH_BASED_PROJECT' ? 'Proposed Study Approach' : type === 'BUSINESS_PROJECT' ? 'Proposed Product / Service' : 'Proposed Solution';
+    expect(screen.getByLabelText(problem)).toBeVisible();
+    expect(screen.getByLabelText(solution)).toBeVisible();
+    if (type === 'SOFTWARE_SYSTEM_DEVELOPMENT') expect(screen.getByLabelText('Development Type')).toBeVisible();
+    else expect(screen.queryByLabelText('Development Type')).toBeNull();
   });
 
   it('configures Coursework workspace without forced methodology, aim, or hypotheses', async () => {

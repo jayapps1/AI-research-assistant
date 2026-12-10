@@ -27,6 +27,11 @@ public class CacheInvalidationService {
         clear(AppCacheNames.PROJECT_METADATA);
     }
 
+    public void evictPurgedProject(UUID projectId) {
+        for (String name : java.util.List.of(AppCacheNames.PROJECT_METADATA, AppCacheNames.DOCUMENT_METADATA,
+                AppCacheNames.LITERATURE_SUMMARY, AppCacheNames.RESEARCH_DESIGN_VALIDATION, AppCacheNames.FORMATTED_CITATIONS)) clear(name);
+    }
+
     public void evictAllProjectMetadata() {
         clear(AppCacheNames.PROJECT_METADATA);
     }

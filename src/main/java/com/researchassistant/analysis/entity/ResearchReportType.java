@@ -1,6 +1,11 @@
 package com.researchassistant.analysis.entity;
 
 public enum ResearchReportType {
+    PROJECT_PROPOSAL,
+    RESEARCH_PROPOSAL,
+    FINAL_PROJECT_REPORT,
+    COURSEWORK_REPORT,
+    OTHER,
     FINAL_YEAR_PROJECT,
     THESIS,
     DISSERTATION,

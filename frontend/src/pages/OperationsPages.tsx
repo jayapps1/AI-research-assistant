@@ -1,3 +1,12 @@
+import { AcademicQualityPanel } from '../features/projects/AcademicQualityPanel';
+import { Link } from 'react-router-dom';
+import { CanonicalReferencePreview } from '../features/references/CanonicalReferencePreview';
+import { ReferenceMetadataReview } from '../features/references/ReferenceMetadataReview';
+import { invalidateProjectReferenceState } from '../features/references/referenceClientState';
+import { ReferenceArchiveButton } from '../features/references/ReferenceArchiveButton';
+import { ReferenceDuplicateReview } from '../features/references/ReferenceDuplicateReview';
+import { NestedSectionTree } from '../features/projects/NestedSectionTree';
+import { ProjectGapReview } from '../features/projects/ProjectGapReview';
 import { AcademicSectionDraftAssistant } from '../features/projects/AcademicSectionDraftAssistant';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, useEffect, useMemo } from 'react';
@@ -402,7 +411,7 @@ export function ReportPage() {
     (selectedChapter && 'sections' in selectedChapter && (selectedChapter as any).sections?.[0] ? String((selectedChapter as any).sections[0].id) : '') ||
     (sections.data?.[0] ? String(sections.data[0].id) : '');
 
-  const selectedSection = (sections.data ?? []).find((section) => String(section.id) === currentSectionId) ?? sections.data?.[0];
+  const selectedSection = (sections.data ?? []).find((section) => String(section.id) === currentSectionId);
 
   // Final document query
   const finalDocQuery = useQuery({
@@ -590,7 +599,7 @@ export function ReportPage() {
   });
 
   const updateReportSettings = useMutation({
-    mutationFn: (settings: { citationStyle?: string; includeUncitedReferences?: boolean; literatureMatrixInclusion?: LiteratureMatrixInclusion }) =>
+    mutationFn: (settings: { citationStyle?: string; includeUncitedReferences?: boolean; literatureMatrixInclusion?: LiteratureMatrixInclusion; documentType?: string }) =>
       reportApi.updateSettings(reportId, settings),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['report-structure', reportId] });
@@ -654,11 +663,12 @@ export function ReportPage() {
     mutationFn: () => reportApi.validate(reportId),
     onSuccess: (data: any) => {
       queryClient.setQueryData(['report-validation', reportId], data);
-      if (data?.errors?.length > 0) {
-        setValidationErrors(data.errors);
+      const findings = [...(data?.errors || []), ...(data?.warnings || [])];
+      if (findings.length > 0) {
+        setValidationErrors(findings);
         setValidationModalOpen(true);
       } else {
-        setSaveStatus('Validation passed! Report meets publication requirements.');
+        setSaveStatus('No issues detected by the current checks. Review the report before publication.');
         setTimeout(() => setSaveStatus(null), 3500);
       }
     },
@@ -696,12 +706,17 @@ export function ReportPage() {
   });
 
   const saveSection = useMutation({
-    mutationFn: (data: { content?: string; contentJson?: string; plainText?: string }) =>
-      reportApi.updateSection(String(selectedSection?.id), data),
+    mutationFn: async (data: { content?: string; contentJson?: string; plainText?: string }) => {
+      const sectionId = String(selectedSection?.id);
+      await reportApi.checkAcademicQuality(reportId, { sectionId, content: data.content, contentJson: data.contentJson });
+      return reportApi.updateSection(sectionId, data);
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['report-sections', chapterId] });
       queryClient.invalidateQueries({ queryKey: ['report-structure', reportId] });
-      setSaveStatus('Section revision saved.');
+      void queryClient.invalidateQueries({ queryKey: ['report-quality', reportId] });
+      void queryClient.invalidateQueries({ queryKey: ['report-validation', reportId] });
+      setSaveStatus('Section revision saved. Review any academic quality findings below.');
       setTimeout(() => setSaveStatus(null), 2500);
     },
     onError: (err: any) => {
@@ -732,10 +747,16 @@ export function ReportPage() {
   });
 
   const updateFinalDoc = useMutation({
-    mutationFn: (data: { contentJson?: string; plainText?: string; title?: string }) =>
-      reportApi.updateFinalDocument(reportId, data),
+    mutationFn: async (data: { contentJson?: string; plainText?: string; title?: string }) => {
+      if (data.contentJson) {
+        await reportApi.checkAcademicDocument(reportId, data.contentJson);
+      }
+      return reportApi.updateFinalDocument(reportId, data);
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['report-final-document', reportId] });
+      queryClient.invalidateQueries({ queryKey: ['report-quality', reportId] });
+      queryClient.invalidateQueries({ queryKey: ['report-validation', reportId] });
     },
     onError: (err: any) => {
       setSaveStatus(err?.response?.data?.message || err?.message || 'Final document save failed.');
@@ -975,8 +996,16 @@ export function ReportPage() {
           </p>
         </div>
 
+        {reportId && <ProjectGapReview key={projectId} projectId={projectId} reportId={reportId} />}
+
         {/* Global Action Toolbar */}
         <div className="toolbar" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          <label>Document Type <Select aria-label="Document Type" value={structureQuery.data?.type || 'RESEARCH_REPORT'}
+            disabled={!reportId || updateReportSettings.isPending}
+            onChange={e => updateReportSettings.mutate({ documentType: e.target.value })}>
+            {['PROJECT_PROPOSAL', 'RESEARCH_PROPOSAL', 'FINAL_PROJECT_REPORT', 'THESIS', 'DISSERTATION', 'COURSEWORK_REPORT',
+              'FINAL_YEAR_PROJECT', 'RESEARCH_REPORT', 'ACADEMIC_PROJECT_REPORT', 'COURSEWORK', 'JOURNAL_MANUSCRIPT', 'JOURNAL_ARTICLE', 'TECHNICAL_REPORT', 'CUSTOM', 'OTHER'].map(type => <option key={type} value={type}>{type.replaceAll('_', ' ')}</option>)}
+          </Select></label>
           {/* Citation Style Switcher Dropdown */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', background: 'var(--surface-hover)', padding: '2px 8px', borderRadius: '6px' }}>
             <Bookmark size={14} className="text-primary" />
@@ -1135,6 +1164,16 @@ export function ReportPage() {
       </div>
 
       {/* TAB 1: STRUCTURE & SECTION EDITOR */}
+      {reportId && <AcademicQualityPanel reportId={reportId} onEdit={(id, code) => {
+        if (id === reportId) { setActiveTab('final-doc'); return true; }
+        const wanted = code.includes('QUESTION') ? 'RESEARCH_QUESTIONS' : code.includes('OBJECTIVE') ? 'OBJECTIVES' : '';
+        for (const chapter of structureQuery.data?.chapters || []) {
+          const find = (nodes: any[]): any => { for (const node of nodes) { if (node.id === id || wanted && node.semanticPurpose === wanted) return node; const nested = find(node.subsections || node.children || []); if (nested) return nested; } return null; };
+          const node = find(chapter.sections || []);
+          if (node) { handleSelectSection(String(chapter.id), String(node.id)); setActiveTab('sections'); return true; }
+        }
+        return false;
+      }} />}
       {activeTab === 'sections' && (
         <div className="report-builder" style={{ display: 'grid', gridTemplateColumns: '320px 1fr 280px', gap: '1.25rem', alignItems: 'flex-start' }}>
           {/* Left Column: Chapters & Sections Tree */}
@@ -1430,240 +1469,13 @@ export function ReportPage() {
                                 </div>
                               </div>
 
-                              {/* Nested Subsections (Indented) */}
-                              {(sec.subsections ?? []).length > 0 && (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', paddingLeft: '14px', borderLeft: '1px solid var(--border)' }}>
-                                  {sec.subsections.map((sub, subIdx, subArr) => {
-                                    const isSubSelected = String(sub.id) === selectedSectionId;
-                                    const subHeading = sub.heading || (sub as any).title || 'Untitled Subsection';
-                                    const isDraggingSub = draggedItem?.type === 'section' && draggedItem.chapterId === String(chapter.id) && draggedItem.parentId === String(sec.id) && draggedItem.index === subIdx;
-                                    return (
-                                      <div key={String(sub.id)} style={{ opacity: isDraggingSub ? 0.5 : 1 }}>
-                                        <div
-                                          draggable={!reorderStructure.isPending}
-                                          onDragStart={(e) => {
-                                            e.stopPropagation();
-                                            e.dataTransfer.setData('text/plain', JSON.stringify({ type: 'section', index: subIdx, chapterId: String(chapter.id), parentId: String(sec.id) }));
-                                            setDraggedItem({ type: 'section', index: subIdx, chapterId: String(chapter.id), parentId: String(sec.id) });
-                                          }}
-                                          onDragEnd={() => setDraggedItem(null)}
-                                          onDragOver={(e) => {
-                                            if (draggedItem?.type === 'section' && draggedItem.chapterId === String(chapter.id) && draggedItem.parentId === String(sec.id)) {
-                                              e.preventDefault();
-                                              e.stopPropagation();
-                                            }
-                                          }}
-                                          onDrop={(e) => {
-                                            if (draggedItem?.type === 'section' && draggedItem.chapterId === String(chapter.id) && draggedItem.parentId === String(sec.id)) {
-                                              e.preventDefault();
-                                              e.stopPropagation();
-                                              reorderSectionsToIndex(sec.subsections, draggedItem.index, subIdx, String(sec.id));
-                                              setDraggedItem(null);
-                                            }
-                                          }}
-                                          style={{
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'space-between',
-                                            padding: '3px 6px',
-                                            borderRadius: '3px',
-                                            background: isSubSelected ? 'var(--surface-hover)' : 'transparent',
-                                            border: isSubSelected ? '1px solid var(--primary)' : '1px solid transparent',
-                                            fontSize: '0.78rem',
-                                            gap: '4px',
-                                            cursor: 'grab',
-                                          }}
-                                        >
-                                          <button
-                                            type="button"
-                                            onClick={() => handleSelectSection(String(chapter.id), String(sub.id))}
-                                            style={{
-                                              flex: 1,
-                                              textAlign: 'left',
-                                              background: 'none',
-                                              border: 'none',
-                                              cursor: 'pointer',
-                                              color: isSubSelected ? 'var(--primary)' : 'inherit',
-                                              fontWeight: isSubSelected ? 600 : 400,
-                                              overflow: 'hidden',
-                                              textOverflow: 'ellipsis',
-                                              whiteSpace: 'nowrap',
-                                              padding: 0,
-                                            }}
-                                            title={subHeading}
-                                          >
-                                            <span style={{ fontWeight: 600, marginRight: '4px' }}>{sub.sectionNumber ? `${sub.sectionNumber} ` : ''}</span>
-                                            {subHeading}
-                                          </button>
-
-                                          {/* Subsection Actions */}
-                                          <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
-                                            <button
-                                              type="button"
-                                              disabled={subIdx === 0 || reorderStructure.isPending}
-                                              onClick={() => moveSection(String(chapter.id), sec.subsections, subIdx, 'up', String(sec.id))}
-                                              style={{ background: 'none', border: 'none', cursor: subIdx === 0 ? 'default' : 'pointer', padding: '1px', opacity: subIdx === 0 ? 0.3 : 0.7 }}
-                                              title="Move Subsection Up"
-                                            >
-                                              <ChevronUp size={11} />
-                                            </button>
-                                            <button
-                                              type="button"
-                                              disabled={subIdx === subArr.length - 1 || reorderStructure.isPending}
-                                              onClick={() => moveSection(String(chapter.id), sec.subsections, subIdx, 'down', String(sec.id))}
-                                              style={{ background: 'none', border: 'none', cursor: subIdx === subArr.length - 1 ? 'default' : 'pointer', padding: '1px', opacity: subIdx === subArr.length - 1 ? 0.3 : 0.7 }}
-                                              title="Move Subsection Down"
-                                            >
-                                              <ChevronDown size={11} />
-                                            </button>
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                setRenameTitle(subHeading);
-                                                setShowRenameModal({ type: 'section', id: String(sub.id), currentTitle: subHeading });
-                                              }}
-                                              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '1px', opacity: 0.7 }}
-                                              title="Rename Subsection"
-                                            >
-                                              <Edit2 size={10} />
-                                            </button>
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                setNewSectionTitle('');
-                                                setNewSectionAiEnabled(true);
-                                                setShowAddSectionModal({ chapterId: String(chapter.id), parentSectionId: String(sub.id), parentTitle: subHeading });
-                                              }}
-                                              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '1px', opacity: 0.7, color: 'var(--primary)' }}
-                                              title="Add Nested Subheading"
-                                            >
-                                              <CornerDownRight size={11} />
-                                            </button>
-                                            <button
-                                              type="button"
-                                              onClick={() => setDeleteConfirmModal({ type: 'section', id: String(sub.id), title: subHeading, required: sub.required })}
-                                              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '1px', opacity: sub.required ? 0.3 : 0.7, color: sub.required ? 'var(--color-muted)' : 'var(--color-danger, #ef4444)' }}
-                                              title={sub.required ? 'Required template section' : 'Delete Subsection'}
-                                            >
-                                              <Trash2 size={10} />
-                                            </button>
-                                          </div>
-                                        </div>
-
-                                        {(sub.subsections ?? []).length > 0 && (
-                                          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', paddingLeft: '14px', borderLeft: '1px solid var(--border)', marginTop: '2px' }}>
-                                            {sub.subsections.map((nested: any, nestedIdx: number, nestedArr: any[]) => {
-                                              const isNestedSelected = String(nested.id) === selectedSectionId;
-                                              const nestedHeading = nested.heading || nested.title || 'Untitled Subheading';
-                                              const isDraggingNested = draggedItem?.type === 'section' && draggedItem.chapterId === String(chapter.id) && draggedItem.parentId === String(sub.id) && draggedItem.index === nestedIdx;
-                                              return (
-                                                <div
-                                                  key={String(nested.id)}
-                                                  draggable={!reorderStructure.isPending}
-                                                  onDragStart={(e) => {
-                                                    e.stopPropagation();
-                                                    e.dataTransfer.setData('text/plain', JSON.stringify({ type: 'section', index: nestedIdx, chapterId: String(chapter.id), parentId: String(sub.id) }));
-                                                    setDraggedItem({ type: 'section', index: nestedIdx, chapterId: String(chapter.id), parentId: String(sub.id) });
-                                                  }}
-                                                  onDragEnd={() => setDraggedItem(null)}
-                                                  onDragOver={(e) => {
-                                                    if (draggedItem?.type === 'section' && draggedItem.chapterId === String(chapter.id) && draggedItem.parentId === String(sub.id)) {
-                                                      e.preventDefault();
-                                                      e.stopPropagation();
-                                                    }
-                                                  }}
-                                                  onDrop={(e) => {
-                                                    if (draggedItem?.type === 'section' && draggedItem.chapterId === String(chapter.id) && draggedItem.parentId === String(sub.id)) {
-                                                      e.preventDefault();
-                                                      e.stopPropagation();
-                                                      reorderSectionsToIndex(sub.subsections, draggedItem.index, nestedIdx, String(sub.id));
-                                                      setDraggedItem(null);
-                                                    }
-                                                  }}
-                                                  style={{
-                                                    display: 'flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'space-between',
-                                                    padding: '3px 6px',
-                                                    borderRadius: '3px',
-                                                    background: isNestedSelected ? 'var(--surface-hover)' : 'transparent',
-                                                    border: isNestedSelected ? '1px solid var(--primary)' : '1px solid transparent',
-                                                    fontSize: '0.76rem',
-                                                    gap: '4px',
-                                                    opacity: isDraggingNested ? 0.5 : 1,
-                                                    cursor: 'grab',
-                                                  }}
-                                                >
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => handleSelectSection(String(chapter.id), String(nested.id))}
-                                                    style={{
-                                                      flex: 1,
-                                                      textAlign: 'left',
-                                                      background: 'none',
-                                                      border: 'none',
-                                                      cursor: 'pointer',
-                                                      color: isNestedSelected ? 'var(--primary)' : 'inherit',
-                                                      fontWeight: isNestedSelected ? 600 : 400,
-                                                      overflow: 'hidden',
-                                                      textOverflow: 'ellipsis',
-                                                      whiteSpace: 'nowrap',
-                                                      padding: 0,
-                                                    }}
-                                                    title={nestedHeading}
-                                                  >
-                                                    <span style={{ fontWeight: 600, marginRight: '4px' }}>{nested.sectionNumber ? `${nested.sectionNumber} ` : ''}</span>
-                                                    {nestedHeading}
-                                                  </button>
-                                                  <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
-                                                    <button
-                                                      type="button"
-                                                      disabled={nestedIdx === 0 || reorderStructure.isPending}
-                                                      onClick={() => moveSection(String(chapter.id), sub.subsections, nestedIdx, 'up', String(sub.id))}
-                                                      style={{ background: 'none', border: 'none', cursor: nestedIdx === 0 ? 'default' : 'pointer', padding: '1px', opacity: nestedIdx === 0 ? 0.3 : 0.7 }}
-                                                      title="Move Nested Subheading Up"
-                                                    >
-                                                      <ChevronUp size={10} />
-                                                    </button>
-                                                    <button
-                                                      type="button"
-                                                      disabled={nestedIdx === nestedArr.length - 1 || reorderStructure.isPending}
-                                                      onClick={() => moveSection(String(chapter.id), sub.subsections, nestedIdx, 'down', String(sub.id))}
-                                                      style={{ background: 'none', border: 'none', cursor: nestedIdx === nestedArr.length - 1 ? 'default' : 'pointer', padding: '1px', opacity: nestedIdx === nestedArr.length - 1 ? 0.3 : 0.7 }}
-                                                      title="Move Nested Subheading Down"
-                                                    >
-                                                      <ChevronDown size={10} />
-                                                    </button>
-                                                    <button
-                                                      type="button"
-                                                      onClick={() => {
-                                                        setRenameTitle(nestedHeading);
-                                                        setShowRenameModal({ type: 'section', id: String(nested.id), currentTitle: nestedHeading });
-                                                      }}
-                                                      style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '1px', opacity: 0.7 }}
-                                                      title="Rename Nested Subheading"
-                                                    >
-                                                      <Edit2 size={10} />
-                                                    </button>
-                                                    <button
-                                                      type="button"
-                                                      onClick={() => setDeleteConfirmModal({ type: 'section', id: String(nested.id), title: nestedHeading, required: nested.required })}
-                                                      style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '1px', opacity: nested.required ? 0.3 : 0.7, color: nested.required ? 'var(--color-muted)' : 'var(--color-danger, #ef4444)' }}
-                                                      title={nested.required ? 'Required template section' : 'Delete Nested Subheading'}
-                                                    >
-                                                      <Trash2 size={10} />
-                                                    </button>
-                                                  </div>
-                                                </div>
-                                              );
-                                            })}
-                                          </div>
-                                        )}
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              )}
+                              {!!sec.subsections?.length && <NestedSectionTree nodes={sec.subsections} parentId={String(sec.id)} selectedId={selectedSectionId} disabled={reorderStructure.isPending}
+                                onSelect={node => handleSelectSection(String(chapter.id), node.id)}
+                                onMove={(nodes,index,direction,parentId) => moveSection(String(chapter.id),nodes,index,direction,parentId)}
+                                onReorder={(nodes,from,to,parentId) => reorderSectionsToIndex(nodes,from,to,parentId)}
+                                onRename={node => { const title=node.heading || node.title || ''; setRenameTitle(title); setShowRenameModal({ type:'section', id:node.id, currentTitle:title }); }}
+                                onAdd={node => { setNewSectionTitle(''); setNewSectionAiEnabled(true); setShowAddSectionModal({ chapterId:String(chapter.id), parentSectionId:node.id, parentTitle:node.heading || node.title || '' }); }}
+                                onDelete={node => setDeleteConfirmModal({ type:'section', id:node.id, title:node.heading || node.title || '', required:node.required })} />}
                             </div>
                           );
                         })}
@@ -1937,25 +1749,6 @@ export function ReportPage() {
                     }).then(() => undefined);
                   }}
                 />
-
-                {generateSection.data && (
-                  <DraftPreview
-                    draft={generateSection.data}
-                    onAccept={(text) => {
-                      saveSection.mutateAsync({ content: text }).then(() => {
-                        generateSection.reset();
-                      });
-                    }}
-                    onAppend={(text) => {
-                      const existing = String(selectedSection?.content || '');
-                      const separator = existing.trim() ? '\n\n' : '';
-                      saveSection.mutateAsync({ content: existing + separator + text }).then(() => {
-                        generateSection.reset();
-                      });
-                    }}
-                    onDismiss={() => generateSection.reset()}
-                  />
-                )}
               </div>
             ) : (
               <Card style={{ padding: '2rem', textAlign: 'center' }}>
@@ -2520,13 +2313,14 @@ export function ReportPage() {
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }} className="alert warning">
             <ShieldAlert size={20} style={{ flexShrink: 0, marginTop: 2 }} />
             <div>
-              <strong>Action Required Before Finalization:</strong>
+              <strong>{validationErrors.some(e => e.severity === 'ERROR') ? 'Action Required Before Finalization:' : 'Review Advisory Findings:'}</strong>
               <p style={{ margin: '4px 0 0', fontSize: '0.85rem' }}>
-                The report cannot be marked final while validation errors exist. However, you can freely continue editing, saving drafts, or review references.
+                {validationErrors.some(e => e.severity === 'ERROR') ? 'Resolve integrity/template errors before finalization. You can continue editing and saving drafts.' : 'These warnings need researcher review. Review or edit the relevant sections; advisory warnings can be ignored for this version in Academic Quality Review.'}
               </p>
             </div>
           </div>
 
+          {validationErrors.some(e => e.code === 'INCOMPLETE_CITED_REFERENCE_METADATA') && <p>{validationErrors.filter(e => e.code === 'INCOMPLETE_CITED_REFERENCE_METADATA').length} cited references require metadata review. <Link to="/app/references">Review References</Link></p>}
           <div style={{ maxHeight: '280px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
             {validationErrors.map((err: any, idx: number) => (
               <div
@@ -2534,12 +2328,12 @@ export function ReportPage() {
                 style={{
                   padding: '8px 12px',
                   borderRadius: '6px',
-                  border: '1px solid rgba(239, 68, 68, 0.3)',
-                  background: 'rgba(239, 68, 68, 0.05)',
+                  border: err.severity === 'ERROR' ? '1px solid rgba(239, 68, 68, 0.3)' : '1px solid var(--border)',
+                  background: err.severity === 'ERROR' ? 'rgba(239, 68, 68, 0.05)' : 'var(--surface)',
                   fontSize: '0.85rem',
                 }}
               >
-                <div style={{ fontWeight: 600, color: '#ef4444' }}>{err.code || 'VALIDATION_ERROR'}</div>
+                <div style={{ fontWeight: 600, color: err.severity === 'ERROR' ? '#ef4444' : 'var(--text)' }}>{err.code || 'VALIDATION_FINDING'}</div>
                 <div>{err.message}</div>
               </div>
             ))}
@@ -3136,185 +2930,6 @@ export function ReportPage() {
 }
 
 
-/**
- * Formats bibliographic metadata into strict academic citation style entries.
- * Supports APA 7th, IEEE, Numeric APA, Harvard, Chicago Author-Date, Vancouver, and MLA 9th.
- */
-export function formatScholarlyReference(
-  ref: {
-    authors?: any;
-    title?: string;
-    year?: number | string;
-    publicationYear?: number | string;
-    containerTitle?: string;
-    journal?: string;
-    volume?: string | number;
-    issue?: string | number;
-    pages?: string;
-    publisher?: string;
-    doi?: string;
-    url?: string;
-    type?: string;
-    metadataStatus?: string;
-  },
-  style: string = 'APA_7',
-  index: number = 1
-): string {
-  const yearVal = ref.year || ref.publicationYear || 'n.d.';
-  const titleVal = isUnsafeReferenceTitle(ref.title) ? '[Title unavailable]' : (ref.title || '').trim();
-  const typeVal = String(ref.type || 'OTHER').toUpperCase();
-  const containerVal = (ref.containerTitle || ref.journal || '').trim();
-  const publisherVal = (ref.publisher || '').trim();
-  const volumeVal = ref.volume ? String(ref.volume).trim() : '';
-  const issueVal = ref.issue ? String(ref.issue).trim() : '';
-  const pagesVal = ref.pages ? String(ref.pages).trim() : '';
-  const doiVal = ref.doi ? ref.doi.trim() : '';
-  const doiUrl = doiVal ? `https://doi.org/${doiVal.replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').replace(/^doi:\s*/i, '')}` : '';
-
-  // Extract author names
-  let authorList: string[] = [];
-  if (Array.isArray(ref.authors)) {
-    authorList = ref.authors.map((a: any) => {
-      if (typeof a === 'string') return a.trim();
-      if (a.corporateAuthor && a.literalName) return a.literalName.trim();
-      const family = a.familyName?.trim();
-      const given = a.givenName?.trim();
-      const middle = a.middleName?.trim();
-      if (family && (given || middle)) return `${family}, ${[given, middle].filter(Boolean).map((v: string) => `${v.charAt(0).toUpperCase()}.`).join(' ')}`;
-      return family || given || '';
-    }).filter(Boolean);
-  } else if (typeof ref.authors === 'string' && ref.authors.trim()) {
-    authorList = ref.authors.split(/[,;&]/).map((s: string) => s.trim()).filter(Boolean);
-  }
-
-  const rawAuthor = authorList.length > 0 ? authorList : ['Author Unknown'];
-
-  switch (style) {
-    case 'IEEE': {
-      // [1] J. K. Author, "Title of paper," Abbrev. Container, vol. x, no. y, pp. xxx-xxx, Year.
-      const ieeeAuthors = rawAuthor.map((a: string) => {
-        if (a.includes(',')) {
-          const [f, g] = a.split(',');
-          return `${g.trim().charAt(0)}. ${f.trim()}`;
-        }
-        return a;
-      }).join(', ');
-      let s = `[${index}] ${ieeeAuthors}, "${titleVal},"`;
-      if (containerVal) s += ` ${containerVal}`;
-      if (volumeVal) s += `, vol. ${volumeVal}`;
-      if (issueVal) s += `, no. ${issueVal}`;
-      if (pagesVal) s += `, pp. ${pagesVal}`;
-      s += `, ${yearVal}.`;
-      if (doiUrl) s += ` ${doiUrl}.`;
-      return s;
-    }
-
-    case 'NUMERIC_APA': {
-      // [1] Author, A. (Year). Title. Container, Volume(Issue), pages.
-      const apaAuthors = rawAuthor.length === 1
-        ? rawAuthor[0]
-        : rawAuthor.length === 2
-          ? `${rawAuthor[0]}, & ${rawAuthor[1]}`
-          : `${rawAuthor.slice(0, -1).join(', ')}, & ${rawAuthor[rawAuthor.length - 1]}`;
-      let s = `[${index}] ${apaAuthors} (${yearVal}). ${titleVal}.`;
-      s += apaTypeDetails(typeVal, containerVal, publisherVal, volumeVal, issueVal, pagesVal);
-      if (doiUrl) s += ` ${doiUrl}`;
-      return s;
-    }
-
-    case 'HARVARD': {
-      // Author, A., Year. Title. Container, Volume(Issue), pp.pages.
-      const hAuthors = rawAuthor.join(' and ');
-      let s = `${hAuthors}, ${yearVal}. ${titleVal}.`;
-      if (containerVal) s += ` ${containerVal}`;
-      if (volumeVal) s += `, ${volumeVal}`;
-      if (issueVal) s += `(${issueVal})`;
-      if (pagesVal) s += `, pp.${pagesVal}.`;
-      else if (volumeVal || containerVal) s += '.';
-      if (doiUrl) s += ` Available at: <${doiUrl}>.`;
-      return s;
-    }
-
-    case 'CHICAGO_AUTHOR_DATE': {
-      // Author, First, and Second Author. Year. "Title." Container Volume (Issue): pages.
-      const cAuthors = rawAuthor.join(' and ');
-      let s = `${cAuthors}. ${yearVal}. "${titleVal}."`;
-      if (containerVal) s += ` ${containerVal}`;
-      if (volumeVal) s += ` ${volumeVal}`;
-      if (issueVal) s += ` (${issueVal})`;
-      if (pagesVal) s += `: ${pagesVal}.`;
-      else if (volumeVal || containerVal) s += '.';
-      if (doiUrl) s += ` ${doiUrl}.`;
-      return s;
-    }
-
-    case 'VANCOUVER': {
-      // 1. Author A, Author B. Title. Container. Year;Volume(Issue):pages.
-      const vAuthors = rawAuthor.map((a: string) => a.replace(/[,.]/g, '')).join(', ');
-      let s = `${index}. ${vAuthors}. ${titleVal}.`;
-      if (containerVal) s += ` ${containerVal}.`;
-      s += ` ${yearVal}`;
-      if (volumeVal) s += `;${volumeVal}`;
-      if (issueVal) s += `(${issueVal})`;
-      if (pagesVal) s += `:${pagesVal}.`;
-      else s += '.';
-      if (doiUrl) s += ` ${doiUrl}`;
-      return s;
-    }
-
-    case 'MLA_9': {
-      // Author. "Title." Container, vol. X, no. Y, Year, pp. pages.
-      const mlaAuthor = rawAuthor.length > 2 ? `${rawAuthor[0]}, et al.` : rawAuthor.join(', and ');
-      let s = `${mlaAuthor}. "${titleVal}."`;
-      if (containerVal) s += ` ${containerVal}`;
-      if (volumeVal) s += `, vol. ${volumeVal}`;
-      if (issueVal) s += `, no. ${issueVal}`;
-      s += `, ${yearVal}`;
-      if (pagesVal) s += `, pp. ${pagesVal}.`;
-      else s += '.';
-      if (doiUrl) s += ` ${doiUrl}.`;
-      return s;
-    }
-
-    case 'APA_7':
-    default: {
-      // Author, A., & Author, B. (Year). Title of work. Container, Volume(Issue), pages. https://doi.org/...
-      const apaAuthors = rawAuthor.length === 1
-        ? rawAuthor[0]
-        : rawAuthor.length === 2
-          ? `${rawAuthor[0]}, & ${rawAuthor[1]}`
-          : `${rawAuthor.slice(0, -1).join(', ')}, & ${rawAuthor[rawAuthor.length - 1]}`;
-      let s = `${apaAuthors} (${yearVal}). ${titleVal}.`;
-      s += apaTypeDetails(typeVal, containerVal, publisherVal, volumeVal, issueVal, pagesVal);
-      if (doiUrl) s += ` ${doiUrl}`;
-      return s;
-    }
-  }
-}
-
-function apaTypeDetails(type: string, container: string, publisher: string, volume: string, issue: string, pages: string): string {
-  if (type === 'JOURNAL_ARTICLE') {
-    let s = container ? ` ${container}` : '';
-    if (volume) s += `, ${volume}`;
-    if (issue) s += `(${issue})`;
-    if (pages) s += `, ${pages.replace(/--/g, '-')}`;
-    return s ? `${s}.` : '';
-  }
-  if (type === 'BOOK') return publisher ? ` ${publisher}.` : '';
-  if (type === 'BOOK_CHAPTER') {
-    let s = container ? ` In ${container}` : '';
-    if (s && pages) s += ` (pp. ${pages.replace(/--/g, '-')})`;
-    if (s) s += '.';
-    if (publisher) s += ` ${publisher}.`;
-    return s;
-  }
-  if (['REPORT', 'THESIS', 'STANDARD', 'CONFERENCE_PAPER'].includes(type)) {
-    return (container || publisher) ? ` ${container || publisher}.` : '';
-  }
-  if (type === 'WEB_PAGE') return container ? ` ${container}.` : '';
-  return (container || publisher) ? ` ${container || publisher}.` : '';
-}
-
 function isUnsafeReferenceTitle(title?: string): boolean {
   const value = (title || '').trim();
   if (!value) return true;
@@ -3338,11 +2953,13 @@ function missingReferenceMetadata(ref: any): string[] {
 
 export function ReferencesPage() {
   const projectId = useProjectId();
+  return projectId ? <ProjectReferencesContent key={projectId} projectId={projectId} /> : <EmptyState title="Select a project" description="Open a project to view its references." />;
+}
+function ProjectReferencesContent({ projectId }: { projectId: string }) {
   const queryClient = useQueryClient();
   const [q, setQ] = useState('');
   const [style, setStyle] = useState('APA_7');
   const [presentation, setPresentation] = useState<'PARENTHETICAL' | 'NARRATIVE'>('PARENTHETICAL');
-  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<'ALL' | 'RESEARCH' | 'REPORT' | 'INCOMPLETE'>('ALL');
   const [rescanStatus, setRescanStatus] = useState<string | null>(null);
 
@@ -3401,7 +3018,7 @@ export function ReferencesPage() {
     mutationFn: (body: Record<string, unknown>) => projectApi.update(projectId, body),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['project', projectId] });
-      queryClient.invalidateQueries({ queryKey: ['references', projectId] });
+      invalidateProjectReferenceState(queryClient, projectId);
       queryClient.invalidateQueries({ queryKey: ['rag-conversations', projectId] });
       queryClient.invalidateQueries({ queryKey: ['reports', projectId] });
     },
@@ -3430,17 +3047,17 @@ export function ReferencesPage() {
     mutationFn: ({ referenceId, availableForResearchAi, availableForCitation }: { referenceId: string; availableForResearchAi?: boolean; availableForCitation?: boolean }) =>
       reportApi.setUsageScope(referenceId, { availableForResearchAi, availableForCitation }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['references', projectId] });
+      invalidateProjectReferenceState(queryClient, projectId);
     },
   });
 
   const updateReferenceMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => {
       if (!editingRef?.id) throw new Error('No reference selected');
-      return reportApi.updateReference(editingRef.id, body);
+      return reportApi.updateReference(editingRef.projectReferenceId || editingRef.id, body);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['references', projectId] });
+      invalidateProjectReferenceState(queryClient, projectId);
       setEditingRef(null);
       for (const key of ['report-sections', 'report-final-document', 'report-preview', 'report-structure']) queryClient.invalidateQueries({ queryKey: [key] });
       setRescanStatus('Reference metadata updated successfully.');
@@ -3488,16 +3105,16 @@ export function ReferencesPage() {
     updateReferenceMutation.mutate({
       type: editForm.type,
       title: editForm.title.trim(),
-      containerTitle: editForm.containerTitle.trim() || undefined,
+      containerTitle: editForm.containerTitle.trim(),
       publicationYear: editForm.year ? parseInt(editForm.year, 10) : undefined,
-      volume: editForm.volume.trim() || undefined,
-      issue: editForm.issue.trim() || undefined,
-      pages: editForm.pages.trim() || undefined,
-      publisher: editForm.publisher.trim() || undefined,
-      doi: editForm.doi.trim() || undefined,
-      url: editForm.url.trim() || undefined,
+      volume: editForm.volume.trim(),
+      issue: editForm.issue.trim(),
+      pages: editForm.pages.trim(),
+      publisher: editForm.publisher.trim(),
+      doi: editForm.doi.trim(),
+      url: editForm.url.trim(),
       citationKey: editForm.citationKey.trim() || undefined,
-      authors: authorRequests.length > 0 ? authorRequests : undefined,
+      authors: authorRequests,
       availableForResearchAi: editForm.availableForResearchAi,
       availableForCitation: editForm.availableForCitation,
     });
@@ -3506,7 +3123,7 @@ export function ReferencesPage() {
   const rescanMetadata = useMutation({
     mutationFn: () => reportApi.rescanProjectMetadata(projectId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['references', projectId] });
+      invalidateProjectReferenceState(queryClient, projectId);
       setRescanStatus('Scholarly reference metadata re-scanned successfully.');
       setTimeout(() => setRescanStatus(null), 3500);
     },
@@ -3526,7 +3143,7 @@ export function ReferencesPage() {
   const format = useMutation({
     mutationFn: () =>
       reportApi.formatCitation({
-        referenceId: pageContent(references.data)[0]?.id,
+        referenceId: pageContent(references.data)[0]?.projectReferenceId || pageContent(references.data)[0]?.id,
         style,
         context: style === 'IEEE' || style === 'VANCOUVER' || style === 'NUMERIC_APA'
           ? 'NUMERIC'
@@ -3537,23 +3154,19 @@ export function ReferencesPage() {
       }),
   });
 
-  const duplicates = useMutation({
-    mutationFn: () =>
-      reportApi.duplicateReferences(projectId, {
-        referenceIds: pageContent(references.data).map((reference) => reference.id),
-      }),
-  });
+  const counts = useQuery({ queryKey: ['references', projectId, 'counts'], queryFn: () => reportApi.referenceCounts(projectId) });
 
   const allRefs = pageContent(references.data) as any[];
-  const researchCount = allRefs.filter((r) => r.availableForResearchAi !== false).length;
-  const reportCount = allRefs.filter((r) => r.availableForCitation !== false).length;
-  const incompleteCount = allRefs.filter((r) => missingReferenceMetadata(r).length > 0 || r.metadataStatus === 'INCOMPLETE').length;
+  const relevanceMutation = useMutation({ mutationFn: ({ id, status }: { id: string; status: string }) => reportApi.setReferenceRelevance(id, status), onSuccess: () => invalidateProjectReferenceState(queryClient, projectId) });
+  const researchCount = counts.data?.research ?? allRefs.filter((r) => r.availableForResearchAi !== false).length;
+  const reportCount = counts.data?.report ?? allRefs.filter((r) => r.availableForCitation !== false).length;
+  const incompleteCount = counts.data?.needsReview ?? allRefs.filter((r) => r.citationReady !== true).length;
 
   const filteredRefs = allRefs.filter((ref) => {
     if (activeFilter === 'RESEARCH') return ref.availableForResearchAi !== false;
     if (activeFilter === 'REPORT') return ref.availableForCitation !== false;
     if (activeFilter === 'INCOMPLETE') {
-      return missingReferenceMetadata(ref).length > 0 || ref.metadataStatus === 'INCOMPLETE';
+      return ref.citationReady !== true;
     }
     return true;
   });
@@ -3608,9 +3221,7 @@ export function ReferencesPage() {
           >
             <Download size={14} style={{ marginRight: 4 }} /> Export EndNote
           </Button>
-          <Button type="button" variant="secondary" onClick={() => duplicates.mutate()}>
-            Check Duplicates
-          </Button>
+
         </div>
       </div>
 
@@ -3675,7 +3286,7 @@ export function ReferencesPage() {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
             <h2 style={{ fontSize: '1.05rem', fontWeight: 600, margin: 0 }}>
-              Project References ({filteredRefs.length} of {allRefs.length})
+              Project References ({filteredRefs.length} of {counts.data?.total ?? allRefs.length})
             </h2>
             <div style={{ display: 'flex', gap: '4px', marginLeft: '0.5rem', flexWrap: 'wrap' }}>
               <button
@@ -3692,7 +3303,7 @@ export function ReferencesPage() {
                   cursor: 'pointer',
                 }}
               >
-                All ({allRefs.length})
+                All ({counts.data?.total ?? allRefs.length})
               </button>
               <button
                 type="button"
@@ -3763,10 +3374,9 @@ export function ReferencesPage() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
             {filteredRefs.map((ref: any, idx: number) => {
               const authorText = formatReferenceAuthors(ref.authors);
-              const hasMissingMeta = missingReferenceMetadata(ref).length > 0 || ref.metadataStatus === 'INCOMPLETE';
+              const hasMissingMeta = ref.citationReady !== true;
               const isResearchActive = ref.availableForResearchAi !== false;
               const isReportActive = ref.availableForCitation !== false;
-              const formattedCitation = formatScholarlyReference(ref, style, idx + 1);
               const missingFields = missingReferenceMetadata(ref);
 
               return (
@@ -3792,10 +3402,11 @@ export function ReferencesPage() {
                       <Badge style={{ fontFamily: 'monospace', fontSize: '0.78rem' }}>
                         {ref.citationKey ?? `ref${idx + 1}`}
                       </Badge>
+                      <label>Project relevance <select aria-label={`Project relevance for ${ref.title}`} value={String(ref.relevanceStatus || 'UNCERTAIN')} disabled={relevanceMutation.isPending} onChange={e => relevanceMutation.mutate({ id: String(ref.projectReferenceId || ref.id), status: e.target.value })}><option value="RELEVANT">Relevant</option><option value="UNCERTAIN">Uncertain</option><option value="EXCLUDED">Excluded from research retrieval</option></select>{relevanceMutation.isError && relevanceMutation.variables?.id === String(ref.projectReferenceId || ref.id) && <span role="alert">{relevanceMutation.error instanceof Error ? relevanceMutation.error.message : 'Project relevance could not be saved.'}</span>}</label>
                       <strong style={{ fontSize: '0.95rem' }}>{isUnsafeReferenceTitle(ref.title) ? 'Title unavailable' : (ref.title || 'Untitled Reference')}</strong>
                       {hasMissingMeta && (
                         <Badge tone="warning" style={{ fontSize: '0.72rem' }}>
-                          Incomplete Metadata
+                          Citation metadata needs review
                         </Badge>
                       )}
                       {isResearchActive && isReportActive ? (
@@ -3809,6 +3420,13 @@ export function ReferencesPage() {
                       )}
                     </div>
 
+                    {ref.originalFilename && (
+                      <div style={{ fontSize: '0.8rem', color: 'var(--muted)', margin: '2px 0 6px 0' }}>
+                        📄 Original File: <strong>{ref.originalFilename}</strong>
+                        {ref.uploadSequenceNumber && <span style={{ marginLeft: '8px' }}>({ref.uploadSequenceNumber})</span>}
+                      </div>
+                    )}
+
                     {/* Styled Reference Display matching chosen citation style */}
                     <div style={{
                       fontSize: '0.88rem',
@@ -3821,12 +3439,13 @@ export function ReferencesPage() {
                       margin: '6px 0 8px'
                     }}>
                       <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--primary)', display: 'block', textTransform: 'uppercase', marginBottom: '3px' }}>
-                        APA 7 Preview:
+                        {CITATION_STYLES.find(c => c.id === style)?.label || style} Preview:
                       </span>
-                      {formattedCitation}
+                      <CanonicalReferencePreview projectId={projectId} referenceId={ref.projectReferenceId || ref.id} style={style} number={idx + 1} ready={ref.citationReady === true} />
                       <div style={{ marginTop: '0.5rem', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                        Reference metadata status: {missingFields.length ? 'Partial' : (ref.metadataStatus || 'Complete')}
+                        Research status: {String(ref.researchStatus || 'Metadata only').replaceAll('_', ' ')}<br />Citation status: {String(ref.citationStatus || ref.metadataStatus || 'Needs review').replaceAll('_', ' ')}
                       </div>
+                      {ref.metadataIssues?.map((issue: { message: string }, i: number) => <p key={i} className="muted">{issue.message}</p>)}
                       {missingFields.length > 0 && (
                         <div style={{ marginTop: '0.25rem', fontSize: '0.78rem', color: '#b45309' }}>
                           Missing metadata: {missingFields.join(', ')}
@@ -3858,7 +3477,7 @@ export function ReferencesPage() {
                           type="checkbox"
                           checked={isResearchActive}
                           onChange={(e) => updateUsageScope.mutate({
-                            referenceId: ref.id,
+                            referenceId: ref.projectReferenceId || ref.id,
                             availableForResearchAi: e.target.checked,
                             availableForCitation: isReportActive
                           })}
@@ -3870,7 +3489,7 @@ export function ReferencesPage() {
                           type="checkbox"
                           checked={isReportActive}
                           onChange={(e) => updateUsageScope.mutate({
-                            referenceId: ref.id,
+                            referenceId: ref.projectReferenceId || ref.id,
                             availableForResearchAi: isResearchActive,
                             availableForCitation: e.target.checked
                           })}
@@ -3890,20 +3509,9 @@ export function ReferencesPage() {
                         <Edit3 size={13} style={{ marginRight: 4 }} />
                         {hasMissingMeta ? 'Review Reference' : 'Edit'}
                       </Button>
+                      <ReferenceArchiveButton projectId={projectId} projectReferenceId={ref.projectReferenceId || ref.id} title={ref.title} />
 
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        className="btn-compact"
-                        onClick={() => {
-                          navigator.clipboard.writeText(formattedCitation);
-                          setCopiedId(ref.id);
-                          setTimeout(() => setCopiedId(null), 2500);
-                        }}
-                      >
-                        <Copy size={13} style={{ marginRight: 4 }} />
-                        {copiedId === ref.id ? 'Copied!' : 'Copy'}
-                      </Button>
+
                     </div>
                   </div>
                 </div>
@@ -3921,35 +3529,9 @@ export function ReferencesPage() {
           title="Review Reference Metadata"
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxHeight: '75vh', overflowY: 'auto', padding: '0.5rem 0' }}>
-            {/* Live Formatted Citation Preview in Chosen Style */}
-            <div style={{
-              padding: '0.75rem 1rem',
-              background: 'var(--surface-hover)',
-              borderRadius: '6px',
-              border: '1px solid var(--border)',
-              borderLeft: '4px solid var(--primary)'
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--primary)', textTransform: 'uppercase' }}>
-                  Live Formatted Preview ({CITATION_STYLES.find(c => c.id === style)?.label || style}):
-                </span>
-                <Badge tone="success" style={{ fontSize: '0.7rem' }}>Live Preview</Badge>
-              </div>
-              <p style={{ margin: 0, fontSize: '0.85rem', fontStyle: 'italic', lineHeight: '1.4' }}>
-                {formatScholarlyReference({
-                  title: editForm.title,
-                  authors: editForm.authors,
-                  year: editForm.year,
-                  containerTitle: editForm.containerTitle,
-                  volume: editForm.volume,
-                  issue: editForm.issue,
-                  pages: editForm.pages,
-                  doi: editForm.doi,
-                  publisher: editForm.publisher,
-                  type: editForm.type,
-                }, style, 1)}
-              </p>
-            </div>
+            <ReferenceMetadataReview key={editingRef.projectReferenceId || editingRef.id} projectId={projectId} referenceId={editingRef.projectReferenceId || editingRef.id} onApplied={() => setEditingRef(null)} />
+            <h3>Manual Edit</h3>
+            <p className="muted">Review the authors, title and publication details before saving. Metadata is validated and citations render from the saved canonical record.</p>
 
             <div>
               <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: 4 }}>
@@ -3981,12 +3563,12 @@ export function ReferencesPage() {
 
             <div>
               <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: 4 }}>
-                Author(s) (comma-separated, e.g. "Abate, G. T., Abay, K. A., Chamberlin, J.")
+                Author(s) (separate authors with semicolons, e.g. "Abate, G. T.; Abay, K. A.")
               </label>
               <Input
                 value={editForm.authors}
                 onChange={(e) => setEditForm({ ...editForm, authors: e.target.value })}
-                placeholder="Authors (e.g. Smith, J., Doe, A.)"
+                placeholder="Authors (e.g. Smith, J.; Doe, A.)"
               />
             </div>
 
@@ -4127,15 +3709,7 @@ export function ReferencesPage() {
         </Modal>
       )}
 
-      {duplicates.data && (
-        <Card style={{ marginTop: '1.5rem' }}>
-          <h2>Duplicates</h2>
-          <p className="muted">
-            Exact duplicate and possible duplicate findings require user review; uncertain references are not auto-merged.
-          </p>
-          <RecordRows rows={[duplicates.data]} />
-        </Card>
-      )}
+      <ReferenceDuplicateReview projectId={projectId} />
     </section>
   );
 }
@@ -4176,45 +3750,6 @@ function RecordRows({ rows }: { rows: Record<string, unknown>[] }) {
 
 export function Metric({ label, value }: { label: string; value: unknown }) {
   return <Card><span className="muted">{label}</span><p className="metric">{displayValue(value)}</p></Card>;
-}
-
-function DraftPreview({
-  draft,
-  onAccept,
-  onAppend,
-  onDismiss,
-}: {
-  draft: Record<string, unknown>;
-  onAccept?: (text: string) => void;
-  onAppend?: (text: string) => void;
-  onDismiss?: () => void;
-}) {
-  const content = String(draft.content ?? draft.draftText ?? draft.text ?? '');
-  return (
-    <div className="panel" style={{ marginTop: '1rem', border: '1px solid var(--border)', borderRadius: '8px', padding: '1rem' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-        <Badge tone="info">AI Generated Preview Draft</Badge>
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
-          {onAppend && (
-            <Button type="button" variant="secondary" onClick={() => onAppend(content)} style={{ fontSize: '0.8rem', padding: '4px 10px' }}>
-              Append to Section
-            </Button>
-          )}
-          {onAccept && (
-            <Button type="button" variant="primary" onClick={() => onAccept(content)} style={{ fontSize: '0.8rem', padding: '4px 10px' }}>
-              Accept & Replace Section
-            </Button>
-          )}
-          {onDismiss && (
-            <Button type="button" variant="secondary" onClick={onDismiss} style={{ fontSize: '0.8rem', padding: '4px 10px' }}>
-              Dismiss
-            </Button>
-          )}
-        </div>
-      </div>
-      <AssistantResponse content={content} />
-    </div>
-  );
 }
 
 export function ValidationPanel({ validation }: { validation?: Record<string, unknown> }) {

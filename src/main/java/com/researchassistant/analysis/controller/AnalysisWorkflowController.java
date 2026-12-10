@@ -378,6 +378,11 @@ public class AnalysisWorkflowController {
         return sectionGenerationService.capabilities(sectionId, user(authentication));
     }
 
+    @GetMapping("/report-sections/{sectionId}/guidance")
+    public com.researchassistant.analysis.service.AcademicSectionGuidanceRegistry.AcademicSectionGuidanceDto getSectionGuidance(Authentication authentication, @PathVariable UUID sectionId) {
+        return sectionGenerationService.guidance(sectionId, user(authentication));
+    }
+
     @PostMapping("/report-sections/{sectionId}/generated-preview")
     public GeneratedDraftResponse saveGeneratedPreview(Authentication authentication, @PathVariable UUID sectionId, @Valid @RequestBody SaveGeneratedPreviewRequest request) {
         return sectionGenerationService.savePreview(sectionId, user(authentication), request);

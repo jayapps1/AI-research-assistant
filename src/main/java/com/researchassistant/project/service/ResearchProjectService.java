@@ -45,10 +45,8 @@ import org.springframework.transaction.annotation.Transactional;
 import jakarta.persistence.EntityManager;
 
 import java.time.OffsetDateTime;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -93,6 +91,10 @@ public class ResearchProjectService {
         this.entityManager = entityManager;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.context.annotation.Lazy
+    private com.researchassistant.analysis.service.AnalysisWorkflowService reportWorkflow;
+
     public ResearchProjectResponse createProject(
             UUID workspaceId,
             User currentUser,
@@ -121,8 +123,6 @@ public class ResearchProjectService {
         project.setWorkspace(workspace);
         project.setTitle(normalizeRequiredTitle(request.title()));
         project.setDescription(normalizeOptionalText(request.description()));
-        if (request.projectBrief() != null && workspaceType != AcademicWorkspaceType.ACADEMIC_PROJECT)
-            throw new InvalidProjectOperationException("Project brief applies only to Academic Project workspaces.");
         project.setProjectBrief(request.projectBrief() == null ? null : request.projectBrief().toValue());
         project.setWorkspaceType(workspaceType);
         project.setAcademicProjectType(workspaceType == AcademicWorkspaceType.ACADEMIC_PROJECT
@@ -205,6 +205,11 @@ public class ResearchProjectService {
                 currentUser.getId(),
                 SecurityAuditEventType.ACADEMIC_WORKSPACE_TYPE_SELECTED
         );
+        if (request.documentType() != null) {
+            var report = reportWorkflow.ensureReportInitialized(savedProject.getId(), currentUser);
+            reportWorkflow.updateReportSettings(report.id(), currentUser,
+                    new com.researchassistant.analysis.dto.AnalysisDtos.UpdateReportSettingsRequest(null,null,null,request.documentType()));
+        }
         cacheInvalidationService.evictProjectMetadata(savedProject.getId());
 
         return toProjectResponse(savedProject, membership);
@@ -308,8 +313,6 @@ public class ResearchProjectService {
 
     public ResearchProjectResponse updateProjectBrief(UUID projectId, User user, com.researchassistant.project.dto.ProjectBriefDto brief) {
         var context = authorizationService.requireProjectEditor(projectId, user);
-        if (context.project().getWorkspaceType() != AcademicWorkspaceType.ACADEMIC_PROJECT)
-            throw new InvalidProjectOperationException("Project brief applies only to Academic Project workspaces.");
         context.project().setProjectBrief(brief.toValue());
         auditService.record(user.getId(), SecurityAuditEventType.RESEARCH_PROJECT_UPDATED);
         cacheInvalidationService.evictProjectMetadata(projectId);
@@ -347,7 +350,6 @@ public class ResearchProjectService {
             project.setAcademicProjectType(request.projectType());
         }
         if (request.projectBrief() != null) {
-            if (project.getWorkspaceType() != AcademicWorkspaceType.ACADEMIC_PROJECT) throw new InvalidProjectOperationException("Project brief applies only to Academic Project workspaces.");
             project.setProjectBrief(request.projectBrief().toValue());
         }
         if (request.institution() != null) {
@@ -588,60 +590,11 @@ public class ResearchProjectService {
         return toProjectResponse(project, context.projectMembership().orElse(null));
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private ProjectPurgeService projectPurgeService;
+
     public void permanentlyDeleteProject(UUID projectId, User currentUser, String confirmation) {
-        ProjectAuthorizationContext context =
-                authorizationService.requireProjectAdminAccess(projectId, currentUser);
-
-        ResearchProject project = context.project();
-        if (project.getStatus() != ResearchProjectStatus.TRASHED) {
-            throw new InvalidProjectOperationException("Only trashed projects can be permanently deleted.");
-        }
-        String token = confirmation == null ? "" : confirmation.trim();
-        if (!"DELETE".equals(token) && !project.getTitle().equals(token)) {
-            throw new InvalidProjectOperationException("Permanent delete confirmation did not match.");
-        }
-
-        Map<String, Long> dependencies = projectDependencyCounts(projectId);
-        List<String> blocking = dependencies.entrySet().stream()
-                .filter(entry -> entry.getValue() > 0)
-                .map(entry -> entry.getKey() + "=" + entry.getValue())
-                .toList();
-        if (!blocking.isEmpty()) {
-            throw new InvalidProjectOperationException(
-                    "Permanent delete is not safe while project artifacts exist: " + String.join(", ", blocking)
-            );
-        }
-
-        membershipRepository.deleteAll(membershipRepository.findAllByProjectIdAndStatus(projectId, ProjectMembershipStatus.ACTIVE));
-        projectRepository.delete(project);
-        auditService.record(currentUser.getId(), SecurityAuditEventType.RESEARCH_PROJECT_PERMANENTLY_DELETED);
-        cacheInvalidationService.evictProjectMetadata(projectId);
-    }
-
-    private Map<String, Long> projectDependencyCounts(UUID projectId) {
-        Map<String, Long> counts = new LinkedHashMap<>();
-        counts.put("documents", countRows("documents", projectId));
-        counts.put("conversations", countRows("conversations", projectId));
-        counts.put("rag_conversations", countRows("rag_conversations", projectId));
-        counts.put("research_objectives", countRows("research_objectives", projectId));
-        counts.put("research_questions", countRows("research_questions", projectId));
-        counts.put("research_hypotheses", countRows("research_hypotheses", projectId));
-        counts.put("research_problems", countRows("research_problems", projectId));
-        counts.put("research_datasets", countRows("research_datasets", projectId));
-        counts.put("analysis_runs", countRows("analysis_runs", projectId));
-        counts.put("research_reports", countRows("research_reports", projectId));
-        counts.put("project_references", countRows("project_references", projectId));
-        counts.put("project_tasks", countRows("project_tasks", projectId));
-        counts.put("project_activities", countRows("project_activities", projectId));
-        return counts;
-    }
-
-    private long countRows(String tableName, UUID projectId) {
-        Object value = entityManager
-                .createNativeQuery("select count(*) from " + tableName + " where project_id = :projectId")
-                .setParameter("projectId", projectId)
-                .getSingleResult();
-        return ((Number) value).longValue();
+        projectPurgeService.purge(projectId, currentUser, confirmation);
     }
 
     @Transactional(readOnly = true)

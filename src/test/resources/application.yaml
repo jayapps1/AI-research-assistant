@@ -2,6 +2,11 @@
 # Supplies required properties for @SpringBootTest integration tests.
 # These tests start the full application context and require a real PostgreSQL database.
 
+research-assistant:
+  metadata:
+    external:
+      enabled: false
+
 spring:
   datasource:
     url: jdbc:postgresql://localhost:5432/research_assist

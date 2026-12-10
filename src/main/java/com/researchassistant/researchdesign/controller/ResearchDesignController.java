@@ -79,6 +79,9 @@ public class ResearchDesignController {
         this.sourceLinkRepository = sourceLinkRepository;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.researchassistant.analysis.service.AcademicSectionGenerationService academicGeneration;
+
     @GetMapping
     @Transactional(readOnly = true)
     public ResearchDesignResponse get(Authentication authentication, @PathVariable UUID projectId) {
@@ -102,138 +105,30 @@ public class ResearchDesignController {
     }
 
     @PostMapping("/generate")
-    @Transactional
-    public GenerateResearchDesignResponse generate(
-            Authentication authentication,
-            @PathVariable UUID projectId,
-            @RequestBody(required = false) GenerateResearchDesignRequest request
-    ) {
-        User user = userResolver.requireActiveUser(authentication);
-        ResearchProject project = authorizationService.requireProjectEditor(projectId, user).project();
-
-        String title = project.getTitle() != null ? project.getTitle() : "Research Study";
-        String currentProblem = problemRepository.findAllByProjectId(projectId).stream()
-                .max(Comparator.comparing(ResearchProblem::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder())))
-                .map(ResearchProblem::getStatement)
-                .orElse(project.getDescription() != null ? project.getDescription() : "");
-
-        String groundedText = null;
-        RagQueryService ragService = ragQueryServiceProvider.getIfAvailable();
-        if (ragService != null) {
-            try {
-                String prompt = "Synthesize a comprehensive research conceptualization and design setup based on the uploaded literature.\n"
-                        + "Project Title: " + title + "\n"
-                        + "Initial Problem/Context: " + currentProblem + "\n\n"
-                        + "Output clear, academic sections labeled exactly as follows:\n"
-                        + "[PROBLEM STATEMENT]\n"
-                        + "A comprehensive 2-paragraph statement articulating the real-world agricultural or technical problem, the critical gap in existing solutions, and why addressing it is imperative.\n\n"
-                        + "[RESEARCH AIM]\n"
-                        + "A single formal sentence defining the overarching aim of this study.\n\n"
-                        + "[SPECIFIC OBJECTIVES]\n"
-                        + "Four numbered specific objectives (e.g. 1. To design..., 2. To develop..., 3. To evaluate..., 4. To determine...).\n\n"
-                        + "[RESEARCH QUESTIONS]\n"
-                        + "Four numbered research questions directly corresponding to the objectives.\n\n"
-                        + "[HYPOTHESES]\n"
-                        + "Three testable hypotheses or technical evaluation propositions.";
-
-                Set<UUID> docIds = request != null && request.documentIds() != null && !request.documentIds().isEmpty()
-                        ? new LinkedHashSet<>(request.documentIds())
-                        : null;
-
-                if (docIds == null || docIds.isEmpty()) {
-                    List<UUID> researchDocIds = projectReferenceRepository.findAllByProjectIdAndStatusOrderByCitationKeyAsc(projectId, ProjectReferenceStatus.ACTIVE).stream()
-                            .filter(ProjectReference::isAvailableForResearchAi)
-                            .flatMap(pr -> sourceLinkRepository.findAllByReferenceId(pr.getReference().getId()).stream())
-                            .map(link -> link.getDocument().getId())
-                            .distinct()
-                            .toList();
-                    if (!researchDocIds.isEmpty()) {
-                        docIds = new LinkedHashSet<>(researchDocIds);
-                    }
-                }
-
-                SubmitRagQueryRequest ragReq = new SubmitRagQueryRequest(
-                        prompt,
-                        docIds == null ? RetrievalScopeType.PROJECT_ALL_DOCUMENTS : RetrievalScopeType.SELECTED_DOCUMENTS,
-                        docIds,
-                        10,
-                        title + " problem objectives questions hypotheses"
-                );
-                GroundedAnswerResponse answer = ragService.submitForProject(projectId, user, ragReq, "Synthesize Research Setup");
-                if (answer != null && answer.answer() != null && !answer.answer().isBlank()) {
-                    groundedText = answer.answer();
-                }
-            } catch (Exception ignored) {
-            }
-        }
-
-        // Parse or fallback to robust academic formulation
-        String synthesizedProblem = extractSection(groundedText, "PROBLEM STATEMENT");
-        if (synthesizedProblem == null || synthesizedProblem.isBlank()) {
-            synthesizedProblem = "Agricultural value chains in developing economies suffer from severe market inefficiencies, entrenched intermediary exploitation, and prohibitive information asymmetry that deprive smallholder farmers of fair pricing while inflating costs for direct buyers. Despite the rapid proliferation of mobile and digital tools, current interventions lack unified web-based transactional mechanisms, reliable price discovery, and secure buyer-seller matching tailored to regional agricultural contexts. Consequently, rural producers face persistent post-harvest losses and depressed incomes, while institutional and retail buyers struggle with inconsistent quality and fragmented supply chains.";
-        }
-
-        String synthesizedAim = extractSection(groundedText, "RESEARCH AIM");
-        if (synthesizedAim == null || synthesizedAim.isBlank()) {
-            synthesizedAim = "To design, develop, and evaluate a web-based agricultural marketplace platform that facilitates direct, transparent, and secure farmer-to-buyer transactions.";
-        }
-
-        List<String> synthesizedObjectives = extractNumberedList(groundedText, "SPECIFIC OBJECTIVES");
-        if (synthesizedObjectives.isEmpty()) {
-            synthesizedObjectives = List.of(
-                    "To examine the key structural, informational, and transaction bottlenecks experienced by farmers and buyers in traditional agricultural marketing channels.",
-                    "To elicit and formulate the core functional, architectural, and security requirements for a direct farmer-to-buyer digital marketplace.",
-                    "To implement a robust, responsive web-based marketplace supporting listing management, direct price negotiation, and verifiable transaction records.",
-                    "To evaluate the usability, transaction efficacy, and stakeholder adoption potential of the developed web marketplace."
-            );
-        }
-
-        List<String> synthesizedQuestions = extractNumberedList(groundedText, "RESEARCH QUESTIONS");
-        if (synthesizedQuestions.isEmpty()) {
-            synthesizedQuestions = List.of(
-                    "What are the primary operational and market information barriers hindering direct farmer-to-buyer commercial interactions?",
-                    "What system architecture and security protocols are essential to ensure accessible, trustworthy marketplace transactions?",
-                    "How can a web-based platform be designed to optimize product discovery, transparent pricing, and direct communication?",
-                    "What is the measured usability, performance, and stakeholder acceptance rate of the implemented agricultural platform?"
-            );
-        }
-
-        List<String> synthesizedHypotheses = extractNumberedList(groundedText, "HYPOTHESES");
-        if (synthesizedHypotheses.isEmpty()) {
-            synthesizedHypotheses = List.of(
-                    "The deployment of a direct web-based agricultural marketplace significantly reduces transaction overhead and price information asymmetry compared to conventional intermediary channels.",
-                    "Integration of real-time price discovery and verified merchant profiles positively correlates with increased transaction confidence and platform adoption by smallholder farmers."
-            );
-        }
-
-        // Automatically persist into project & design entities
-        ResearchProblem problemEntity = problemRepository.findAllByProjectId(projectId).stream()
-                .max(Comparator.comparing(ResearchProblem::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder())))
-                .orElseGet(ResearchProblem::new);
-        if (problemEntity.getProject() == null) {
-            problemEntity.setProject(project);
-            problemEntity.setCreatedBy(user);
-            problemEntity.setOrigin(ContentOrigin.AI_GENERATED);
-        }
-        problemEntity.setStatement(synthesizedProblem);
-        problemRepository.save(problemEntity);
-
-        if (project.getResearchAim() == null || project.getResearchAim().isBlank()) {
-            project.setResearchAim(synthesizedAim);
-            projectRepository.save(project);
-        }
-
-        upsertObjectives(project, user, synthesizedObjectives);
-        upsertQuestions(project, user, synthesizedQuestions);
-        upsertHypotheses(project, user, synthesizedHypotheses);
-
-        return new GenerateResearchDesignResponse(
-                synthesizedProblem,
-                synthesizedAim,
-                synthesizedObjectives,
-                synthesizedQuestions,
-                synthesizedHypotheses
-        );
+    public GenerateResearchDesignResponse generate(Authentication authentication,@PathVariable UUID projectId,
+            @RequestBody(required=false) GenerateResearchDesignRequest request) {
+        User user=userResolver.requireActiveUser(authentication);
+        ResearchProject project=authorizationService.requireProjectEditor(projectId,user).project();
+        Set<UUID> selected=request==null||request.documentIds()==null?Set.of():new LinkedHashSet<>(request.documentIds());
+        String instructions="""
+                Produce a REVIEWABLE design/setup draft for this project's actual discipline and workspace.
+                Use the common project context. Preserve stored objectives/questions as authoritative decisions;
+                propose additions separately. Do not invent a gap, population, methods, technology or completed work.
+                Return labeled sections [PROBLEM STATEMENT], [RESEARCH AIM], [SPECIFIC OBJECTIVES],
+                [RESEARCH QUESTIONS], [HYPOTHESES]. Use only relevant items, not a fixed count.
+                Hypotheses are optional and require a supplied hypothesis-testing design; otherwise leave that
+                section empty. For coursework, follow the assignment and do not impose full research architecture.
+                This is a preview. Nothing will be saved until the researcher explicitly saves the reviewed fields.
+                """+java.util.Objects.toString(request==null?null:request.instructions(),"");
+        var draft=academicGeneration.generate(new com.researchassistant.analysis.service.AcademicSectionGenerationService.AcademicSectionGenerationContext(
+                project.getWorkspace().getId(),project.getWorkspaceType(),projectId,project.getAcademicProjectType(),null,null,
+                com.researchassistant.analysis.entity.ReportSectionType.CUSTOM,com.researchassistant.analysis.entity.SectionSemanticPurpose.CUSTOM,
+                selected.isEmpty()?com.researchassistant.analysis.entity.SectionGenerationPolicy.PROJECT_DERIVED_AI:com.researchassistant.analysis.entity.SectionGenerationPolicy.SOURCE_GROUNDED_AI,
+                "Project / Study Design Setup",null,null,project.getTitle(),project.getDescription(),project.getResearchAim(),List.of(),List.of(),null,project.getStudyArea(),project.getResearchType(),null,0,0,
+                "Follow the active project and institution instructions; no fixed discipline or questionnaire is assumed.",selected.isEmpty()?"NONE":"SELECTED_DOCUMENTS",selected,instructions,10,"PREVIEW"),user);
+        String body=draft.draftText();
+        return new GenerateResearchDesignResponse(java.util.Objects.toString(extractSection(body,"PROBLEM STATEMENT"),""),
+                java.util.Objects.toString(extractSection(body,"RESEARCH AIM"),""),extractNumberedList(body,"SPECIFIC OBJECTIVES"),extractNumberedList(body,"RESEARCH QUESTIONS"),extractNumberedList(body,"HYPOTHESES"));
     }
 
     @PutMapping

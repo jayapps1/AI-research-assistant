@@ -25,6 +25,7 @@ import { EmptyState, PageLoading } from '../components/states';
 import { useProjectId } from '../hooks/useProjectId';
 import { paths } from '../routes/paths';
 import { pageContent } from '../utils/collections';
+import { AssistantResponse } from '../components/AssistantResponse';
 
 const RESEARCH_TYPES: { id: string; label: string; description: string; icon: any }[] = [
   { id: 'SOFTWARE_SYSTEM_PROJECT', label: 'Software / System Project', description: 'System architecture, requirements, tech stack, testing, and deployment', icon: Cpu },
@@ -39,6 +40,9 @@ const RESEARCH_TYPES: { id: string; label: string; description: string; icon: an
 
 export function ResearchPage() {
   const projectId = useProjectId();
+  return <ResearchProjectPage key={projectId} projectId={projectId}/>;
+}
+function ResearchProjectPage({projectId}:{projectId:ReturnType<typeof useProjectId>}) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -50,7 +54,9 @@ export function ResearchPage() {
   const [researchAim, setResearchAim] = useState('');
   const [problemStatement, setProblemStatement] = useState('');
   const [studyArea, setStudyArea] = useState('');
-  const [researchType, setResearchType] = useState('SOFTWARE_SYSTEM_PROJECT');
+  const [researchType, setResearchType] = useState('');
+  const [methodologyPreview,setMethodologyPreview]=useState('');
+  const [methodologyDescription,setMethodologyDescription]=useState('');
   const [objectives, setObjectives] = useState<string[]>(['']);
   const [questions, setQuestions] = useState<string[]>(['']);
   const [hypotheses, setHypotheses] = useState<string[]>(['']);
@@ -129,6 +135,9 @@ export function ResearchPage() {
       setResearchAim(p.researchAim || '');
       setProblemStatement(p.description || '');
       setStudyArea(p.studyArea || '');
+      const details=p.projectBrief?.customDetails||[];
+      const detail=(label:string)=>{const item=details.find(d=>d.label===label);return item?.values?.join('; ')||item?.value||'';};
+      if(details.length){setApproach(detail('Architecture Pattern')||detail('Research Approach'));setDesignType(detail('Development Methodology')||detail('Research Design'));setTargetPopulation(detail('Study Population'));setSamplingTechnique(detail('Sampling Technique'));setSampleSize(detail('Sample Size'));setDataCollectionStrategy(detail('Data Collection Method'));setSystemArchitecture(detail('System Architecture'));setFunctionalRequirements(detail('Project Requirements'));setTechStack(detail('Technology / Tools'));setTestingStrategy(detail('Testing Method'));}
       if (p.researchType) {
         setResearchType(p.researchType);
       }
@@ -153,8 +162,9 @@ export function ResearchPage() {
     if (methodologiesQuery.data && methodologiesQuery.data.length > 0) {
       const m = methodologiesQuery.data[0] as any;
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (m.approach) setApproach(m.approach);
-      if (m.designType) setDesignType(m.designType);
+      if (m.approach&&m.approach!=='UNSPECIFIED') setApproach(m.approach);
+      if (m.designType&&m.designType!=='UNSPECIFIED') setDesignType(m.designType);
+      if(m.designDescription)setMethodologyDescription(m.designDescription);
       if (m.targetPopulation) setTargetPopulation(m.targetPopulation);
       if (m.samplingTechnique) setSamplingTechnique(m.samplingTechnique);
       if (m.sampleSize) setSampleSize(String(m.sampleSize));
@@ -188,6 +198,7 @@ export function ResearchPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['methodologies', projectId] });
       queryClient.invalidateQueries({ queryKey: ['research-design-validation', projectId] });
+      queryClient.invalidateQueries({queryKey:['project',projectId]});queryClient.invalidateQueries({queryKey:['academic-context',projectId]});queryClient.invalidateQueries({queryKey:['project-decisions',projectId]});queryClient.invalidateQueries({queryKey:['report-quality']});
       setSaveStatus('Research design saved.');
       setTimeout(() => setSaveStatus(null), 3500);
     },
@@ -237,8 +248,6 @@ export function ResearchPage() {
   const generateResearchSetupMutation = useMutation({
     mutationFn: () => researchDesignApi.generate(projectId),
     onSuccess: (data: any) => {
-      queryClient.invalidateQueries({ queryKey: ['research-design', projectId] });
-      queryClient.invalidateQueries({ queryKey: ['project', projectId] });
       if (data) {
         if (data.problemStatement) setProblemStatement(data.problemStatement);
         if (data.researchAim) setResearchAim(data.researchAim);
@@ -246,7 +255,7 @@ export function ResearchPage() {
         if (Array.isArray(data.questions) && data.questions.length > 0) setQuestions(data.questions);
         if (Array.isArray(data.hypotheses) && data.hypotheses.length > 0) setHypotheses(data.hypotheses);
       }
-      setSaveStatus('AI synthesized research problem, aim, objectives, and questions from uploaded papers.');
+      setSaveStatus('Review the proposed setup below. Your stored project facts are unchanged until you save.');
       setTimeout(() => setSaveStatus(null), 4500);
     },
     onError: (err: any) => {
@@ -255,33 +264,12 @@ export function ResearchPage() {
     },
   });
 
-  // Generate with AI mutation
+  // All suggestions remain a preview until the user deliberately accepts and saves them.
   const generateMethodologyMutation = useMutation({
     mutationFn: () => researchApi.generateMethodology(projectId),
-    onSuccess: (data: any) => {
-      queryClient.invalidateQueries({ queryKey: ['methodologies', projectId] });
-      queryClient.invalidateQueries({ queryKey: ['research-design-validation', projectId] });
-      if (data) {
-        if (data.approach) setApproach(data.approach);
-        if (data.designType) setDesignType(data.designType);
-        if (data.targetPopulation) setTargetPopulation(data.targetPopulation);
-        if (data.samplingTechnique) setSamplingTechnique(data.samplingTechnique);
-        if (data.sampleSize) setSampleSize(String(data.sampleSize));
-        if (data.dataCollectionStrategy) setDataCollectionStrategy(data.dataCollectionStrategy);
-        if (data.systemArchitecture) setSystemArchitecture(data.systemArchitecture);
-        if (data.functionalRequirements) setFunctionalRequirements(data.functionalRequirements);
-        if (data.techStack) setTechStack(data.techStack);
-        if (data.testingStrategy) setTestingStrategy(data.testingStrategy);
-      }
-      setSaveStatus('AI generated research design based on your project topic and sources.');
-      setTimeout(() => setSaveStatus(null), 4000);
-    },
-    onError: (err: any) => {
-      setSaveStatus(err?.message || 'AI generation failed. Ensure ready sources are uploaded.');
-      setTimeout(() => setSaveStatus(null), 5000);
-    },
+    onSuccess: (data: Record<string,unknown>) => {setMethodologyPreview(String(data.draftText||''));setSaveStatus('Review the proposed methodology. Your saved fields and project facts are unchanged.');},
+    onError: (error: Error) => setSaveStatus(error.message||'Methodology preview is unavailable. Saved project information is unchanged.'),
   });
-
   const handleSaveSetup = () => {
     updateProjectMutation.mutate({
       title: topic,
@@ -294,9 +282,12 @@ export function ResearchPage() {
   };
 
   const handleSaveDesign = () => {
+    if(sampleSize&&(!/^\d+$/.test(sampleSize)||Number(sampleSize)<1)){setSaveStatus('Enter a positive sample size only if it is part of the approved project plan.');return;}
     saveMethodologyMutation.mutate({
-      approach: approach || (researchType === 'SOFTWARE_SYSTEM_PROJECT' ? 'APPLIED_COMPUTATIONAL' : 'EMPIRICAL'),
-      designType: designType || researchType,
+      approach: ['UNSPECIFIED','QUANTITATIVE','QUALITATIVE','MIXED_METHODS'].includes(approach)?approach:'UNSPECIFIED',
+      designType: ['DESCRIPTIVE','CROSS_SECTIONAL','CASE_STUDY','EXPERIMENTAL','QUASI_EXPERIMENTAL','CORRELATIONAL','EXPLORATORY','EXPLANATORY','PHENOMENOLOGICAL','ETHNOGRAPHIC','GROUNDED_THEORY','NARRATIVE','ACTION_RESEARCH','COHORT','CASE_CONTROL','MIXED_METHODS_CONVERGENT','MIXED_METHODS_EXPLANATORY_SEQUENTIAL','MIXED_METHODS_EXPLORATORY_SEQUENTIAL','OTHER'].includes(designType)?designType:'UNSPECIFIED',
+      designDescription:methodologyDescription,
+      projectDetails:[[isSoftware?'Architecture Pattern':'Research Approach',approach],[isSoftware?'Development Methodology':'Research Design',designType],['Study Population',targetPopulation],['Sampling Technique',samplingTechnique],['Sample Size',sampleSize],['Data Collection Method',dataCollectionStrategy],['System Architecture',systemArchitecture],['Project Requirements',functionalRequirements],['Technology / Tools',techStack],['Testing Method',testingStrategy]].filter(([,value])=>value.trim()).map(([label,value])=>({label,value})),
       targetPopulation,
       samplingTechnique,
       sampleSize: sampleSize ? parseInt(sampleSize, 10) : undefined,
@@ -344,8 +335,8 @@ export function ResearchPage() {
     return <PageLoading label="Loading research workspace..." />;
   }
 
-  const currentTypeConfig = RESEARCH_TYPES.find((t) => t.id === researchType) ?? RESEARCH_TYPES[0];
-  const isSoftware = researchType === 'SOFTWARE_SYSTEM_PROJECT';
+  const currentTypeConfig = RESEARCH_TYPES.find((t) => t.id === researchType) ?? RESEARCH_TYPES[RESEARCH_TYPES.length-1];
+  const isSoftware = researchType === 'SOFTWARE_SYSTEM_PROJECT'||!researchType&&projectQuery.data?.projectType==='SOFTWARE_SYSTEM_DEVELOPMENT';
   const isQuantitative = researchType === 'QUANTITATIVE_SURVEY' || researchType === 'EXPERIMENTAL_RESEARCH';
   const allProjectRefs = pageContent(referencesQuery.data) as any[];
   const activeResearchRefs = allProjectRefs.filter((r) => r.availableForResearchAi !== false);
@@ -444,7 +435,7 @@ export function ResearchPage() {
               }}
               style={{ padding: '0.4rem 0.8rem', borderRadius: '6px', fontWeight: 500 }}
             >
-              {RESEARCH_TYPES.map((t) => (
+              <option value="">Choose an approach if relevant</option>{RESEARCH_TYPES.map((t) => (
                 <option key={t.id} value={t.id}>{t.label}</option>
               ))}
             </select>
@@ -823,6 +814,8 @@ export function ResearchPage() {
       {/* TAB 2: METHODOLOGY & DESIGN */}
       {activeTab === 'design' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+          {methodologyPreview&&<Card style={{padding:'1.5rem'}}><h3>Proposed Methodology — Review Before Saving</h3><p className="muted">This draft has not changed your project choices. Review missing information and approve only appropriate decisions.</p><AssistantResponse content={methodologyPreview} ariaLabel="Methodology draft preview"/><Button type="button" variant="secondary" onClick={()=>{setMethodologyDescription(methodologyPreview);setMethodologyPreview('');}}>Use Draft in Approach Field</Button><Button type="button" variant="secondary" onClick={()=>setMethodologyPreview('')}>Keep Current Fields</Button></Card>}
+          <Card style={{padding:'1.5rem'}}><Field label="Project Method / Approach Description"><Textarea value={methodologyDescription} onChange={e=>setMethodologyDescription(e.target.value)} rows={5}/></Field><p className="muted">Save reviewed information explicitly. Missing methods, participants, sample sizes, dates and results stay unknown.</p></Card>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
             <Button
               variant="secondary"

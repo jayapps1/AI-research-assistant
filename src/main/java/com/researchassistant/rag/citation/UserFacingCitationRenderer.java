@@ -58,12 +58,11 @@ public class UserFacingCitationRenderer {
             RagQueryEvidence evidence = citation.getEvidence();
             ReferenceEntry reference = resolveReference(citation);
             Integer citationNumber = reference == null ? citation.getCitationOrdinal() : referenceNumbers.get(reference.getId());
-            String replacement = formatCitation(reference, safeStyle, safePresentation, citationNumber);
+            String replacement = identityReady(citation,reference)?formatCitation(reference, safeStyle, safePresentation, citationNumber):"";
             rendered = rendered.replaceAll("\\[E" + evidence.getEvidenceOrdinal() + "]", java.util.regex.Matcher.quoteReplacement(replacement));
             rendered = rendered.replaceAll("\\bE" + evidence.getEvidenceOrdinal() + "\\b", java.util.regex.Matcher.quoteReplacement(replacement));
         }
-        return stripInternalProvenance(rendered).replaceAll("(\\[\\d+])(?:\\s*\\1)+", "$1")
-                .replaceAll("(\\([^()]+,\\s*(?:19|20)\\d{2}\\))(?:\\s*\\1)+", "$1");
+        return com.researchassistant.reference.service.CitationClusters.text(stripInternalProvenance(rendered));
     }
 
     /** Preserve canonical bindings in the report model; presentation belongs to the document renderer. */
@@ -76,11 +75,7 @@ public class UserFacingCitationRenderer {
             if (ref == null) throw new IllegalStateException("Research source needs a canonical reference before saving a report draft.");
             var project = citation.getAnswer().getQuery().getConversation().getProject();
             var metadata = citationFormattingService.format(ref, project.getCitationStyle(), context(project.getCitationStyle(), project.getCitationPresentation()), numbers.get(ref.getId()));
-            if (!metadata.metadataComplete()) {
-                ref.setMetadataStatus(com.researchassistant.reference.entity.ReferenceMetadataStatus.INCOMPLETE);
-                ref.setMetadataReviewStatus(com.researchassistant.reference.entity.ReferenceMetadataStatus.INCOMPLETE.name());
-            }
-            String label = formatCitation(ref, project.getCitationStyle(), project.getCitationPresentation(), numbers.get(ref.getId()));
+            String label = identityReady(citation,ref)?formatCitation(ref, project.getCitationStyle(), project.getCitationPresentation(), numbers.get(ref.getId())):"";
             String encoded = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(label.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             String token = "[[citation:" + ref.getId() + (label.isBlank() ? "" : ":" + encoded) + "]]";
             int ordinal = citation.getEvidence().getEvidenceOrdinal();
@@ -89,6 +84,12 @@ public class UserFacingCitationRenderer {
         return stripInternalProvenance(text).replaceAll("(\\[\\[citation:[a-fA-F0-9-]{36}(?::[^]]+)?]])(?:\\s*\\1)+", "$1");
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.researchassistant.reference.metadata.ReferenceMetadataAssessmentService sourceMetadata;
+    private boolean identityReady(AnswerCitation citation,ReferenceEntry ref) {
+        if(sourceMetadata==null||ref==null)return ref!=null;
+        return projectReferenceRepository.findByProjectIdAndReferenceId(citation.getAnswer().getQuery().getConversation().getProject().getId(),ref.getId()).map(p->sourceMetadata.assess(p).citationReady()).orElse(false);
+    }
     private String normalizeMarkers(String text) {
         var groups = Pattern.compile("\\[[^]\\n]*E\\d+[^]\\n]*]", Pattern.CASE_INSENSITIVE).matcher(text);
         return groups.replaceAll(group -> {
@@ -109,7 +110,7 @@ public class UserFacingCitationRenderer {
                 context(style, presentation),
                 citation.getCitationOrdinal()
         );
-        if (formatted == null) {
+        if (formatted == null || !identityReady(citation,reference)) {
             return new RenderedCitation("REFERENCE_METADATA_INCOMPLETE", false, "Reference metadata incomplete");
         }
         return new RenderedCitation(
@@ -137,7 +138,7 @@ public class UserFacingCitationRenderer {
             return "";
         }
         FormattedCitation formatted = citationFormattingService.format(reference, style, context(style, presentation), citationNumber);
-        if (formatted.metadataComplete() || style == CitationStyle.IEEE || style == CitationStyle.VANCOUVER || style == CitationStyle.NUMERIC_APA) {
+        if (formatted.metadataComplete()) {
             return formatted.text();
         }
         return "";

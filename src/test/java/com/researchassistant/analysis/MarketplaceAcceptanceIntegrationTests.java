@@ -2,6 +2,7 @@ package com.researchassistant.analysis;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.researchassistant.analysis.entity.*;
+import com.researchassistant.analysis.dto.AnalysisDtos.UpdateReportSettingsRequest;
 import com.researchassistant.analysis.repository.*;
 import com.researchassistant.analysis.service.*;
 import com.researchassistant.document.entity.*;
@@ -55,6 +56,7 @@ class MarketplaceAcceptanceIntegrationTests {
     @Autowired DocumentRepository documents;
     @Autowired ProjectReferenceRegistryService registry;
     @Autowired ReferenceLibraryService library;
+    @Autowired com.researchassistant.reference.metadata.ReferenceMetadataEnrichmentService enrichment;
     @Autowired com.researchassistant.document.metadata.SourceCitationMetadataService metadataImports;
     @Autowired com.researchassistant.document.metadata.BibliographicMetadataExtractionService metadataExtraction;
     @Autowired CitationFormattingService formatting;
@@ -87,7 +89,11 @@ class MarketplaceAcceptanceIntegrationTests {
         var reloaded=projects.getProject(project.id(),user);
         assertThat(reloaded.projectBrief()).isEqualTo(json.convertValue(brief,ProjectBriefDto.class));
         assertThat(reloaded.projectType()).isEqualTo(AcademicProjectType.SOFTWARE_SYSTEM_DEVELOPMENT);
+        projects.updateProject(project.id(),user,json.readValue("{\"researchAim\":\"Approved marketplace aim\"}",UpdateResearchProjectRequest.class));
+        var objective=new com.researchassistant.researchdesign.entity.ResearchObjective();
+        objective.setProject(entityManager.getReference(ResearchProject.class,project.id()));objective.setCreatedBy(user);objective.setText("Approved farmer-buyer objective");entityManager.persist(objective);entityManager.flush();
         var report=reports.ensureReportInitialized(project.id(),user);
+        reports.updateReportSettings(report.id(),user,new UpdateReportSettingsRequest(null,null,null,ResearchReportType.PROJECT_PROPOSAL));
         var chapter=chapters.findAllByReportIdOrderByDisplayOrderAsc(report.id()).stream().filter(c->c.getChapterNumber()!=null).findFirst().orElseThrow();
         for(var purpose:List.of(SectionSemanticPurpose.BACKGROUND,SectionSemanticPurpose.PROBLEM_STATEMENT,SectionSemanticPurpose.LITERATURE_REVIEW,SectionSemanticPurpose.SYSTEM_REQUIREMENTS,SectionSemanticPurpose.SYSTEM_DESIGN,SectionSemanticPurpose.IMPLEMENTATION)) {
             var section=new ResearchReportSection(); section.setChapter(chapter); section.setType(purpose.defaultSectionType()); section.setSemanticPurpose(purpose); section.setHeading(purpose.name()); section.setCreatedBy(user); section=sections.saveAndFlush(section);
@@ -102,7 +108,11 @@ class MarketplaceAcceptanceIntegrationTests {
         verify(rag,times(1)).submitLiteratureReviewForProject(eq(project.id()),eq(user),requests.capture(),anyString());
         verify(rag,times(3)).submitProjectContext(eq(project.id()),eq(user),requests.capture(),anyString());
         assertThat(requests.getAllValues()).hasSize(6);
-        for(var value:requests.getAllValues()) assertThat(value.question()).contains(project.title(),"ACADEMIC_PROJECT","SOFTWARE_SYSTEM_DEVELOPMENT","WEB_APPLICATION",project.description(),"Farmers and buyers lack", "logistics providers","Mobile Money (PLANNED)","expectedOutput=", "Ghana","Approved marketplace aim","Approved farmer-buyer objective",chapter.getTitle(),"TARGET SECTION:","Institution section requirements","this generation only");
+        for(var value:requests.getAllValues()) assertThat(value.question()).contains("DOCUMENT TYPE: PROJECT_PROPOSAL", "future/proposed", "never completed");
+        for(var value:requests.getAllValues()) assertThat(value.question()).contains(project.title(),"ACADEMIC_PROJECT","SOFTWARE_SYSTEM_DEVELOPMENT",project.description(),"Farmers and buyers lack", "Ghana","Approved marketplace aim","Approved farmer-buyer objective",chapter.getTitle(),"TARGET SECTION:","Institution section requirements","this generation only");
+        // Broad scholarly sections receive the need/context; design/execution sections also receive planned project decisions.
+        for(var value:requests.getAllValues().subList(0,3))assertThat(value.question()).doesNotContain("Mobile Money (PLANNED)","Development Type: WEB_APPLICATION");
+        for(var value:requests.getAllValues().subList(3,6))assertThat(value.question()).contains("WEB_APPLICATION","logistics providers","Mobile Money","A functioning web application and an academic project report");
         assertThat(projects.getProject(project.id(),user).projectBrief()).isEqualTo(reloaded.projectBrief());
     }
 
@@ -122,12 +132,13 @@ class MarketplaceAcceptanceIntegrationTests {
         UUID referenceId=canonical.getReference().getId();
         UUID versionId=document.getCurrentVersion().getId();
         // Exercise the same sidecar import path used after PDF upload, using metadata checked against its first page.
-        metadataImports.apply(document.getId(),user,new com.researchassistant.document.metadata.SourceCitationMetadataService.ImportMetadataRequest(
-                ReferenceImportFormat.RIS,"TY  - RPRT\nTI  - Post-Harvest Losses: Global Scale, Solutions, and Relevance to Ghana\nAU  - Ridolfi, Carlotta\nAU  - Hoffmann, Vivian\nAU  - Baral, Siddhartha\nPY  - 2018\nER  - ",null));
-        assertThat(registry.ensureForDocument(document,document.getCurrentVersion(),user).getReference().getId()).isEqualTo(referenceId);
-        metadataImports.apply(document.getId(),user,new com.researchassistant.document.metadata.SourceCitationMetadataService.ImportMetadataRequest(
-                ReferenceImportFormat.BIBTEX,"@techreport{ridolfi2018, title={Post-Harvest Losses: Global Scale, Solutions, and Relevance to Ghana}, author={Ridolfi, Carlotta and Hoffmann, Vivian and Baral, Siddhartha}, year={2018}}",null));
-        assertThat(registry.ensureForDocument(document,document.getCurrentVersion(),user).getReference().getId()).isEqualTo(referenceId);
+        for(var input:java.util.List.of(new String[]{"RIS","TY  - RPRT\nTI  - Post-Harvest Losses: Global Scale, Solutions, and Relevance to Ghana\nAU  - Ridolfi, Carlotta\nAU  - Hoffmann, Vivian\nAU  - Baral, Siddhartha\nPY  - 2018\nER  - "},
+                new String[]{"BIBTEX","@techreport{ridolfi2018, title={Post-Harvest Losses: Global Scale, Solutions, and Relevance to Ghana}, author={Ridolfi, Carlotta and Hoffmann, Vivian and Baral, Siddhartha}, year={2018}}"})) {
+            var preview=enrichment.preview(canonical.getId(),user,new com.researchassistant.reference.metadata.ReferenceMetadataEnrichmentService.PreviewRequest(input[0],null,input[1],null));
+            assertThat(preview.identityRelationship()).as("Local=%s; current=%s; proposed=%s",metadataExtraction.extractLocalOnly(document.getCurrentVersion()),preview.current(),preview.proposed()).isIn("SAME_PUBLICATION","PROBABLE_MATCH");
+            enrichment.apply(canonical.getId(),user,new com.researchassistant.reference.metadata.ReferenceMetadataEnrichmentService.ApplyRequest(preview.proposalId(),preview.changes().stream().map(c->c.field()).toList(),true,false));
+            assertThat(registry.ensureForDocument(document,document.getCurrentVersion(),user).getReference().getId()).isEqualTo(referenceId);
+        }
         assertThat(document.getCurrentVersion().getId()).isEqualTo(versionId);
         // Manual confirmation is scoped to this rollback-only test and supported by the actual uploaded first page.
         var update=json.readValue("{\"type\":\"REPORT\",\"title\":\"Post-Harvest Losses: Global Scale, Solutions, and Relevance to Ghana\",\"publicationYear\":2018,\"authors\":[{\"familyName\":\"Ridolfi\",\"givenName\":\"Carlotta\"},{\"familyName\":\"Hoffmann\",\"givenName\":\"Vivian\"},{\"familyName\":\"Baral\",\"givenName\":\"Siddhartha\"}]}",UpdateReferenceRequest.class);
@@ -159,15 +170,17 @@ class MarketplaceAcceptanceIntegrationTests {
         assertThat(usages.findAllBySectionIdOrderByCitationOrdinalAsc(section.getId())).hasSize(1);
     }
 
-    @Test void uploadedPublisherMetadataRepairsCitationExamplesWithoutRegeneratingParagraphs() {
+    @Test void uploadedPublisherMetadataRepairsCitationExamplesWithoutRegeneratingParagraphs() throws Exception {
         for (String author : List.of("Gebresenbet", "Choruma")) {
             var document = documents.findAll().stream().filter(d -> d.getCurrentVersion() != null && d.getAuthors() != null && d.getAuthors().contains(author)).findFirst().orElse(null);
             Assumptions.assumeTrue(document != null, "Local uploaded source required: " + author);
+            if(document.getProject().getStatus()==com.researchassistant.project.entity.ResearchProjectStatus.TRASHED)projects.restoreProject(document.getProject().getId(),document.getProject().getCreatedBy());
             var version = document.getCurrentVersion();
             var canonical = registry.ensureForDocument(document, version, document.getProject().getCreatedBy());
             var report = new ResearchReport(); report.setProject(document.getProject()); report.setCreatedBy(document.getProject().getCreatedBy()); report.setTitle("Metadata correction acceptance"); report.setType(ResearchReportType.RESEARCH_REPORT); report.setActiveTemplateSource(TemplateSource.CUSTOM_BLANK); report.setCitationStyle(CitationStyle.APA_7); report = reportRepository.save(report);
             var chapter = new ResearchReportChapter(); chapter.setReport(report); chapter.setTitle("Evidence"); chapter.setType(ReportChapterType.INTRODUCTION); chapter.setChapterNumber(1); chapter = chapters.save(chapter);
             String oldLabel = Base64.getUrlEncoder().withoutPadding().encodeToString("Citation metadata needs review".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            UUID originalReferenceId=canonical.getReference().getId();
             String paragraph = "Evidence supports this academic claim [[citation:" + canonical.getReference().getId() + ":" + oldLabel + "]].";
             var section = new ResearchReportSection(); section.setChapter(chapter); section.setHeading("Supported claim"); section.setType(ReportSectionType.BACKGROUND); section.setCreatedBy(report.getCreatedBy()); section.setContent(paragraph); section.setContentJson(rich.markdownToDocumentJson(paragraph)); section.setPlainText(rich.plainTextFromDocumentJson(section.getContentJson())); section = sections.save(section);
             var usage = new ResearchReportCitation(); usage.setSection(section); usage.setDocument(document); usage.setDocumentVersion(version); usage.setDocumentCode(document.getDocumentCode()); usage.setReference(canonical.getReference()); usage.setProjectReference(canonical); usage.setSupportingTextSnapshot("Publisher metadata from uploaded source"); usages.saveAndFlush(usage);
@@ -177,10 +190,18 @@ class MarketplaceAcceptanceIntegrationTests {
             org.springframework.test.util.ReflectionTestUtils.invokeMethod(metadataExtraction, "apply", version, metadata);
             var refreshed = registry.ensureForDocument(document, version, document.getProject().getCreatedBy());
             assertThat(refreshed.getId()).isEqualTo(canonical.getId());
+            // Front matter is a candidate, not authoritative proof. Confirm the values checked against the uploaded page.
+            var values=com.researchassistant.reference.metadata.CitationMetadata.from(metadata);
+            var confirmed=new java.util.LinkedHashMap<String,Object>();confirmed.put("title",values.title().replaceFirst("(?i)^\\s*(?:chapter\\s+)?\\d+(?:\\.\\d+)*[.:]?\\s+", ""));confirmed.put("publicationYear",values.year());confirmed.put("authors",values.authors());confirmed.put("type",values.type());
+            confirmed.put("containerTitle",java.util.Objects.toString(values.containerTitle(),""));confirmed.put("publisher",java.util.Objects.toString(values.publisher(),""));
+            confirmed.put("volume",java.util.Objects.toString(values.volume(),""));confirmed.put("issue",java.util.Objects.toString(values.issue(),""));confirmed.put("pages",java.util.Objects.toString(values.pages(),""));
+            confirmed.put("doi",java.util.Objects.toString(values.doi(),""));confirmed.put("url",java.util.Objects.toString(values.url(),""));
+            var confirmation=json.readValue(json.writeValueAsString(confirmed),UpdateReferenceRequest.class);
+            library.update(refreshed.getId(),document.getProject().getCreatedBy(),confirmation);
             String rendered = formatting.format(refreshed.getReference(), CitationStyle.APA_7, CitationContext.IN_TEXT_PARENTHETICAL, 1).text();
-            assertThat(rendered).isEqualTo(author.equals("Gebresenbet") ? "(Gebresenbet & Bosona, 2012)" : "(Choruma et al., 2024)");
+            assertThat(rendered).as("Canonical metadata warnings: %s; candidate=%s; authors=%s",formatting.format(refreshed.getReference(), CitationStyle.APA_7,CitationContext.IN_TEXT_PARENTHETICAL,1).warnings(),metadata,values.authors()).isEqualTo(author.equals("Gebresenbet") ? "(Gebresenbet & Bosona, 2012)" : "(Choruma et al., 2024)");
             if (author.equals("Choruma")) assertThat(metadata.authors().split("; ")).hasSize(7);
-            assertThat(rich.markdownToDocumentJson(paragraph)).contains(canonical.getReference().getId().toString()).doesNotContain("Citation metadata needs review");
+            assertThat(rich.markdownToDocumentJson(paragraph)).contains(originalReferenceId.toString()).doesNotContain("Citation metadata needs review");
             assertThat(compiler.compile(report).plainText()).contains("Evidence supports this academic claim " + rendered).doesNotContain("Citation metadata needs review", "[E1]", "[[citation:");
             assertThat(reports.listSections(chapter.getId(), report.getCreatedBy()).getFirst().plainText()).contains(rendered).doesNotContain("Citation metadata needs review");
             assertThat(section.getContentJson()).isEqualTo(storedJson);

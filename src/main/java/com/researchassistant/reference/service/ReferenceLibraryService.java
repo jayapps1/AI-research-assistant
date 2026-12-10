@@ -26,7 +26,10 @@ import java.util.HexFormat;
 
 @Service
 public class ReferenceLibraryService {
+    public record ExportedReferences(String filename, String contentType, String content) {}
     private final ReferenceEntryRepository entryRepository;
+    private final com.researchassistant.reference.metadata.ReferenceMetadataAssessmentService metadata;
+    private final ProjectReferenceLifecycleService lifecycle;
     private final ReferenceAuthorRepository authorRepository;
     private final ProjectReferenceRepository projectReferenceRepository;
     private final ReferenceImportJobRepository importJobRepository;
@@ -37,14 +40,20 @@ public class ReferenceLibraryService {
     private final CitationFormattingService citationFormattingService;
     private final ReferenceInteroperabilityService interoperabilityService;
     private final SecurityAuditService auditService;
+    @org.springframework.beans.factory.annotation.Autowired private com.researchassistant.reference.metadata.ReferenceMetadataHistory metadataHistory;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    @org.springframework.beans.factory.annotation.Autowired private com.researchassistant.reference.metadata.ReferenceIdentityService identities;
+    @org.springframework.beans.factory.annotation.Autowired private com.researchassistant.reference.metadata.BibliographicMetadataResolver resolver;
+    @org.springframework.beans.factory.annotation.Autowired private ReferenceSourceLinkRepository sourceLinkRepository;
 
     public ReferenceLibraryService(ReferenceEntryRepository entryRepository, ReferenceAuthorRepository authorRepository,
             ProjectReferenceRepository projectReferenceRepository, ReferenceImportJobRepository importJobRepository,
             ReferenceImportItemRepository importItemRepository, ProjectAuthorizationService authorizationService,
             ReferenceNormalizationService normalizationService, ReferenceDuplicateDetectionService duplicateDetectionService,
             CitationFormattingService citationFormattingService, ReferenceInteroperabilityService interoperabilityService,
-            SecurityAuditService auditService) {
+            SecurityAuditService auditService, ProjectReferenceLifecycleService lifecycle, com.researchassistant.reference.metadata.ReferenceMetadataAssessmentService metadata) {
+        this.metadata=metadata;
+        this.lifecycle=lifecycle;
         this.entryRepository = entryRepository;
         this.authorRepository = authorRepository;
         this.projectReferenceRepository = projectReferenceRepository;
@@ -61,16 +70,41 @@ public class ReferenceLibraryService {
     @Transactional
     @CacheEvict(cacheNames = AppCacheNames.FORMATTED_CITATIONS, allEntries = true)
     public ReferenceResponse create(UUID projectId, User user, CreateReferenceRequest request) {
+        lifecycle.requireAvailable(projectId,user,true);
+        var lookup=resolver==null?null:resolver.resolve(com.researchassistant.reference.metadata.CitationMetadata.from(request));
+        var resolvedFields=new ArrayList<String>();
+        if(lookup!=null&&Set.of("VERIFIED","RESOLVED").contains(lookup.status())) {
+            var tree=objectMapper.valueToTree(request);var candidate=objectMapper.valueToTree(lookup.metadata());
+            for(String field:List.of("title","authors","containerTitle","publisher","volume","issue","pages","doi","url")){var old=tree.get(field);if(old==null||old.isNull()||old.isTextual()&&old.asText().isBlank()||old.isArray()&&old.isEmpty()){var value=candidate.get(field);if(value!=null&&!value.isNull()){((com.fasterxml.jackson.databind.node.ObjectNode)tree).set(field,value);resolvedFields.add(field);}}}
+            if(request.publicationYear()==null&&lookup.metadata().year()!=null){((com.fasterxml.jackson.databind.node.ObjectNode)tree).put("publicationYear",lookup.metadata().year());resolvedFields.add("year");}
+            try{request=objectMapper.treeToValue(tree,CreateReferenceRequest.class);}catch(Exception e){throw new IllegalArgumentException("Resolved metadata could not be validated",e);}
+        }
         ResearchProject project = authorizationService.requireProjectEditor(projectId, user).project();
         ReferenceEntry entry = buildEntry(request, user);
+        String requestedDoi=entry.getDoi();
+        if(requestedDoi!=null&&(lookup==null||!lookup.status().equals("VERIFIED"))){entry.setDoi(null);entry.setNormalizedDoi(null);}
         ReferenceEntry saved = entryRepository.save(entry);
         saveAuthors(saved, request.authors());
+        authorRepository.flush();
+        if(saved.getOrigin()==ContentOrigin.USER) {
+            saved.setMetadataSource("USER_CONFIRMED");
+            metadata.record(saved.getId(),List.of("type","title","authors","year","containerTitle","publisher","volume","issue","pages","doi","url"),"USER_CONFIRMED",user.getId());
+        }
+        saved.setMetadataStatus(metadata.assess(saved).status());
+        if(lookup!=null&&!resolvedFields.isEmpty())metadata.record(saved.getId(),resolvedFields,lookup.source(),user.getId());
+        if(lookup!=null&&lookup.status().equals("NEEDS_REVIEW")){saved.setMetadataReviewStatus("IDENTITY_REVIEW_REQUIRED");saved.setMetadataStatus(ReferenceMetadataStatus.NEEDS_REVIEW);}
         ProjectReference pr = new ProjectReference();
         pr.setProject(project);
         pr.setReference(saved);
         pr.setCitationKey(uniqueCitationKey(projectId, saved, request.authors()));
         pr.setAddedBy(user);
         projectReferenceRepository.save(pr);
+        projectReferenceRepository.flush();
+        if(metadataHistory!=null&&requestedDoi!=null){
+            if(saved.getDoi()==null)metadataHistory.candidate(pr,null,new com.researchassistant.document.metadata.DoiCandidate(normalizationService.normalizeDoi(requestedDoi),com.researchassistant.document.metadata.DoiCandidate.Location.UNKNOWN,0,0,.5,true),lookup!=null&&lookup.message().contains("conflicts")?"DOI_IDENTITY_MISMATCH":"DOI_PENDING",lookup==null?null:lookup.source(),"Created reference DOI remains a candidate until independently verified.");
+            else {metadata.record(saved.getId(),List.of("doi"),lookup.source(),user.getId());metadataHistory.correction(pr,user.getId(),"doi",null,saved.getDoi(),lookup.source(),"Authoritative identity verification during reference creation",metadata.values(saved));}
+        }
+        if(identities!=null)identities.anchor(pr);
         auditService.record(user.getId(), SecurityAuditEventType.REFERENCE_CREATED);
         return response(pr);
     }
@@ -78,15 +112,19 @@ public class ReferenceLibraryService {
     @Transactional(readOnly = true)
     public Page<ReferenceResponse> list(UUID projectId, User user, String author, Integer year, ReferenceType type,
             String title, String citationKey, ReferenceMetadataStatus metadataStatus, Pageable pageable) {
-        authorizationService.requireProjectViewer(projectId, user);
+        lifecycle.requireAvailable(projectId,user,false);
+        String q = title == null || title.isBlank() ? null : title.trim().toLowerCase(Locale.ROOT);
         List<ReferenceResponse> filtered = projectReferenceRepository.findAllByProjectIdAndStatusOrderByCitationKeyAsc(projectId, ProjectReferenceStatus.ACTIVE).stream()
-                .filter(pr -> citationKey == null || pr.getCitationKey().equalsIgnoreCase(citationKey))
-                .filter(pr -> title == null || pr.getReference().getTitle().toLowerCase(Locale.ROOT).contains(title.toLowerCase(Locale.ROOT)))
-                .filter(pr -> year == null || year.equals(pr.getReference().getPublicationYear()))
-                .filter(pr -> type == null || type == pr.getReference().getType())
-                .filter(pr -> metadataStatus == null || metadataStatus == pr.getReference().getMetadataStatus())
-                .filter(pr -> author == null || authorRepository.findAllByReferenceIdOrderByDisplayOrderAsc(pr.getReference().getId()).stream().anyMatch(a -> displayAuthor(a).toLowerCase(Locale.ROOT).contains(author.toLowerCase(Locale.ROOT))))
                 .map(this::response)
+                .filter(res -> citationKey == null || res.citationKey().equalsIgnoreCase(citationKey))
+                .filter(res -> q == null
+                        || res.title().toLowerCase(Locale.ROOT).contains(q)
+                        || (res.originalFilename() != null && res.originalFilename().toLowerCase(Locale.ROOT).contains(q))
+                        || (res.uploadSequenceNumber() != null && res.uploadSequenceNumber().toLowerCase(Locale.ROOT).contains(q)))
+                .filter(res -> year == null || year.equals(res.year()))
+                .filter(res -> type == null || type == res.type())
+                .filter(res -> metadataStatus == null || metadataStatus == res.metadataStatus() || metadataStatus == res.citationStatus())
+                .filter(res -> author == null || authorRepository.findAllByReferenceIdOrderByDisplayOrderAsc(res.id()).stream().anyMatch(a -> displayAuthor(a).toLowerCase(Locale.ROOT).contains(author.toLowerCase(Locale.ROOT))))
                 .toList();
         int start = (int) Math.min(pageable.getOffset(), filtered.size());
         int end = Math.min(start + pageable.getPageSize(), filtered.size());
@@ -95,18 +133,19 @@ public class ReferenceLibraryService {
 
     @Transactional(readOnly = true)
     public ReferenceResponse get(UUID referenceId, User user) {
-        ProjectReference pr = projectReferenceRepository.findById(referenceId)
-                .orElseGet(() -> projectReferenceRepository.findAll().stream().filter(p -> p.getReference().getId().equals(referenceId)).findFirst().orElseThrow(() -> new ResourceNotFoundException("Reference not found.")));
-        authorizationService.requireProjectViewer(pr.getProject().getId(), user);
+        ProjectReference pr = lifecycle.resolve(referenceId,user,false);
         return response(pr);
     }
 
     @Transactional
     @CacheEvict(cacheNames = AppCacheNames.FORMATTED_CITATIONS, allEntries = true)
     public ReferenceResponse update(UUID referenceId, User user, UpdateReferenceRequest request) {
-        ProjectReference pr = loadProjectReference(referenceId);
-        authorizationService.requireProjectEditor(pr.getProject().getId(), user);
-        ReferenceEntry entry = pr.getReference();
+        ProjectReference pr = lifecycle.resolve(referenceId,user,true);
+        var previousValues=metadata.values(pr.getReference());
+        boolean retainedVerifiedDoi=metadataHistory!=null&&metadataHistory.doiStatus(pr).equals("DOI_VERIFIED")&&request.doi()!=null&&Objects.equals(normalizationService.normalizeDoi(request.doi()),normalizationService.normalizeDoi(previousValues.doi()));
+        if(touchesBibliographicMetadata(request)&&identities!=null)identities.anchor(pr);
+        if(touchesBibliographicMetadata(request))metadata.seed(pr.getReference());
+        ReferenceEntry entry = touchesBibliographicMetadata(request) ? lifecycle.isolateForEdit(pr) : pr.getReference();
         if (request.type() != null) entry.setType(request.type());
         if (request.title() != null) {
             String cleanTitle = blankToNull(request.title());
@@ -121,18 +160,8 @@ public class ReferenceLibraryService {
         if (request.publisherPlace() != null) entry.setPublisherPlace(blankToNull(request.publisherPlace()));
         if (request.doi() != null) { entry.setDoi(blankToNull(request.doi())); entry.setNormalizedDoi(normalizationService.normalizeDoi(request.doi())); }
         if (request.url() != null) entry.setUrl(blankToNull(request.url()));
-        if (request.metadataStatus() != null) {
-            entry.setMetadataStatus(request.metadataStatus());
-        } else if (touchesBibliographicMetadata(request)) {
-            entry.setMetadataStatus(ReferenceMetadataStatus.VERIFIED);
-            entry.setMetadataSource("USER_CONFIRMED");
-            entry.setMetadataConfidence(1.0d);
-            entry.setMetadataReviewStatus(ReferenceMetadataStatus.VERIFIED.name());
-            entry.setVerifiedAt(OffsetDateTime.now());
-        }
         if (request.authors() != null) {
             authorRepository.deleteAll(authorRepository.findAllByReferenceIdOrderByDisplayOrderAsc(entry.getId()));
-            // Hibernate otherwise schedules inserts before deletes, colliding with the author-order unique key.
             authorRepository.flush();
             saveAuthors(entry, request.authors());
         }
@@ -148,6 +177,35 @@ public class ReferenceLibraryService {
                 pr.setCitationKey(cleanKey);
             }
         }
+        if(touchesBibliographicMetadata(request)) {
+            authorRepository.flush();
+            if(identities!=null)identities.protect(pr,metadata.values(entry));
+            var fields=new ArrayList<String>();
+            if(request.type()!=null)fields.add("type");if(request.title()!=null)fields.add("title");if(request.authors()!=null)fields.add("authors");
+            if(request.publicationYear()!=null)fields.add("year");if(request.containerTitle()!=null)fields.add("containerTitle");
+            if(request.publisher()!=null)fields.add("publisher");if(request.volume()!=null)fields.add("volume");if(request.issue()!=null)fields.add("issue");
+            if(request.pages()!=null)fields.add("pages");if(request.doi()!=null)fields.add("doi");if(request.url()!=null)fields.add("url");
+            if(retainedVerifiedDoi)fields.remove("doi");
+            metadata.record(entry.getId(),fields,"USER_CONFIRMED",user.getId());
+            entry.setMetadataSource("USER_CONFIRMED");entry.setMetadataConfidence(1d);entry.setVerifiedAt(OffsetDateTime.now());
+            var lookup=resolver==null?null:resolver.resolve(metadata.values(entry));
+            if(request.doi()!=null&&!request.doi().isBlank()&&!retainedVerifiedDoi) {
+                if(lookup!=null&&lookup.status().equals("VERIFIED"))metadata.record(entry.getId(),List.of("doi"),lookup.source(),user.getId());
+                else {
+                    if(metadataHistory!=null)metadataHistory.candidate(pr,null,new com.researchassistant.document.metadata.DoiCandidate(normalizationService.normalizeDoi(request.doi()),com.researchassistant.document.metadata.DoiCandidate.Location.UNKNOWN,0,0,.5,true),lookup!=null&&lookup.message().contains("conflicts")?"DOI_IDENTITY_MISMATCH":"DOI_PENDING",lookup==null?null:lookup.source(),"Manual DOI awaits independent bibliographic identity verification.");
+                    entry.setDoi(null);entry.setNormalizedDoi(null);
+                }
+            }
+            if(request.doi()!=null&&!Objects.equals(previousValues.doi(),entry.getDoi())&&com.researchassistant.reference.metadata.ReferenceMetadataQuality.doiUrl(previousValues.url(),previousValues.doi())&&Objects.equals(entry.getUrl(),previousValues.url())){entry.setUrl(null);if(!fields.contains("url"))fields.add("url");metadata.record(entry.getId(),List.of("url"),"USER_CONFIRMED",user.getId());}
+            if(request.doi()!=null&&metadataHistory!=null&&!Objects.equals(previousValues.doi(),entry.getDoi()))metadataHistory.reject(pr,previousValues.doi(),user.getId(),"User removed or replaced DOI");
+            if(metadataHistory!=null) {
+                var oldTree=objectMapper.valueToTree(previousValues);var newTree=objectMapper.valueToTree(metadata.values(entry));
+                for(String field:fields)metadataHistory.correction(pr,user.getId(),field,oldTree.get(field),newTree.get(field),request.doi()!=null&&!request.doi().isBlank()&&lookup!=null&&lookup.status().equals("VERIFIED")&&field.equals("doi")?lookup.source():"USER_CONFIRMED","Manual metadata correction",metadata.values(entry));
+            }
+            entry.setMetadataReviewStatus(null);
+            var assessment=metadata.assess(entry);entry.setMetadataStatus(assessment.status());if(!"IDENTITY_REVIEW_REQUIRED".equals(entry.getMetadataReviewStatus()))entry.setMetadataReviewStatus(assessment.status().name());
+            metadata.synchronizeDocuments(pr);
+        }
         projectReferenceRepository.save(pr);
         auditService.record(user.getId(), SecurityAuditEventType.REFERENCE_UPDATED);
         return response(pr);
@@ -155,8 +213,7 @@ public class ReferenceLibraryService {
 
     @Transactional
     public ReferenceResponse setAvailableForCitation(UUID referenceId, User user, boolean available) {
-        ProjectReference pr = loadProjectReference(referenceId);
-        authorizationService.requireProjectEditor(pr.getProject().getId(), user);
+        ProjectReference pr = lifecycle.resolve(referenceId,user,true);
         pr.setAvailableForCitation(available);
         auditService.record(user.getId(), SecurityAuditEventType.REFERENCE_UPDATED);
         return response(pr);
@@ -164,17 +221,26 @@ public class ReferenceLibraryService {
 
     @Transactional
     public ReferenceResponse setAvailableForResearchAi(UUID referenceId, User user, boolean available) {
-        ProjectReference pr = loadProjectReference(referenceId);
-        authorizationService.requireProjectEditor(pr.getProject().getId(), user);
+        ProjectReference pr = lifecycle.resolve(referenceId,user,true);
         pr.setAvailableForResearchAi(available);
         auditService.record(user.getId(), SecurityAuditEventType.REFERENCE_UPDATED);
         return response(pr);
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.researchassistant.cache.CacheInvalidationService relevanceCaches;
+    @Transactional
+    public ReferenceResponse setRelevance(UUID referenceId,User user,String relevance) {
+        if(!java.util.Set.of("RELEVANT","UNCERTAIN","EXCLUDED").contains(relevance))throw new IllegalArgumentException("Choose RELEVANT, UNCERTAIN or EXCLUDED.");
+        var link=lifecycle.resolve(referenceId,user,true);link.setRelevanceStatus(relevance);
+        if(relevance.equals("EXCLUDED"))link.setAvailableForResearchAi(false);
+        if(relevanceCaches!=null){relevanceCaches.evictLiteratureSummary(link.getProject().getId());relevanceCaches.evictProjectMetadata(link.getProject().getId());}
+        return response(link);
+    }
+
     @Transactional
     public ReferenceResponse setUsageScope(UUID referenceId, User user, Boolean availableForResearchAi, Boolean availableForCitation) {
-        ProjectReference pr = loadProjectReference(referenceId);
-        authorizationService.requireProjectEditor(pr.getProject().getId(), user);
+        ProjectReference pr = lifecycle.resolve(referenceId,user,true);
         if (availableForResearchAi != null) {
             pr.setAvailableForResearchAi(availableForResearchAi);
         }
@@ -187,30 +253,67 @@ public class ReferenceLibraryService {
 
     @Transactional
     public ReferenceResponse archive(UUID referenceId, User user) {
-        ProjectReference pr = loadProjectReference(referenceId);
-        authorizationService.requireProjectEditor(pr.getProject().getId(), user);
+        ProjectReference pr = lifecycle.resolve(referenceId,user,true);
+        long uses=lifecycle.usageCount(pr);
+        if(uses>0)throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
+                "Reference has "+uses+" citation/evidence bindings. Remove those bindings before archiving this reference.");
         pr.setStatus(ProjectReferenceStatus.ARCHIVED);
+        pr.setAvailableForResearchAi(false); pr.setAvailableForCitation(false);
         auditService.record(user.getId(), SecurityAuditEventType.REFERENCE_UPDATED);
         return response(pr);
     }
 
+    @Transactional(readOnly=true)
+    public Map<String,Long> usage(UUID referenceId,User user) {
+        return Map.of("bindingCount",lifecycle.usageCount(lifecycle.resolve(referenceId,user,false)));
+    }
+
+    @Transactional(readOnly=true)
     public DuplicateCheckResponse checkDuplicates(UUID projectId, User user, DuplicateCheckRequest request) {
-        authorizationService.requireProjectViewer(projectId, user);
+        lifecycle.requireAvailable(projectId,user,false);
         return duplicateDetectionService.check(projectReferences(projectId), request);
     }
 
+    @Transactional(readOnly=true)
     public FormattedCitation format(User user, FormatCitationRequest request) {
-        ReferenceEntry entry = entryRepository.findById(request.referenceId()).orElseThrow(() -> new ResourceNotFoundException("Reference not found."));
-        ProjectReference projectReference = projectReferenceRepository.findAll().stream()
-                .filter(pr -> pr.getReference().getId().equals(entry.getId()))
-                .findFirst()
-                .orElseThrow(() -> new ResourceNotFoundException("Reference not found."));
-        authorizationService.requireProjectViewer(projectReference.getProject().getId(), user);
-        return citationFormattingService.format(entry, request.style(), request.context(), request.citationNumber());
+        ProjectReference link=lifecycle.resolve(request.referenceId(),user,false);
+        return citationFormattingService.format(link, request.style(), request.context(), request.citationNumber());
+    }
+
+    @Transactional(readOnly=true)
+    public ReferenceCounts counts(UUID projectId,User user) {
+        lifecycle.requireAvailable(projectId,user,false);
+        var refs=projectReferenceRepository.findAllByProjectIdAndStatusOrderByCitationKeyAsc(projectId,ProjectReferenceStatus.ACTIVE);
+        return new ReferenceCounts(refs.size(),refs.stream().filter(ProjectReference::isAvailableForResearchAi).count(),
+            refs.stream().filter(ProjectReference::isAvailableForCitation).count(),refs.stream().filter(p->!metadata.assess(p).citationReady()).count());
+    }
+
+    @Transactional(readOnly=true)
+    public ProjectDuplicateResponse duplicateGroups(UUID projectId,User user) {
+        lifecycle.requireAvailable(projectId,user,false);
+        var refs=projectReferenceRepository.findAllByProjectIdAndStatusOrderByCitationKeyAsc(projectId,ProjectReferenceStatus.ACTIVE);
+        var groups=new ArrayList<DuplicateGroup>();var used=new HashSet<UUID>();
+        for(var first:refs) {
+            if(used.contains(first.getId()))continue;
+            var matches=new ArrayList<ProjectReference>();matches.add(first);
+            DuplicateConfidence confidence=DuplicateConfidence.EXACT;
+            for(var other:refs) {
+                if(other.getId().equals(first.getId())||used.contains(other.getId()))continue;
+                var match=duplicateDetectionService.match(first.getReference(),other.getReference());
+                if(match!=null){matches.add(other);if(match.ordinal()>confidence.ordinal())confidence=match;}
+            }
+            if(matches.size()>1) {
+                matches.forEach(p->used.add(p.getId()));
+                groups.add(new DuplicateGroup(confidence,confidence==DuplicateConfidence.EXACT?"EXACT DOI":
+                    confidence==DuplicateConfidence.HIGH_CONFIDENCE?"TITLE, YEAR AND AUTHORS":"SIMILAR METADATA ? REVIEW REQUIRED",matches.stream().map(this::response).toList()));
+            }
+        }
+        return new ProjectDuplicateResponse(groups);
     }
 
     @Transactional
     public ImportJobResponse importPreview(UUID projectId, User user, ImportRequest request) {
+        lifecycle.requireAvailable(projectId,user,true);
         ResearchProject project = authorizationService.requireProjectEditor(projectId, user).project();
         List<CreateReferenceRequest> parsed = interoperabilityService.parse(request.format(), request.content());
         ReferenceImportJob job = new ReferenceImportJob();
@@ -260,7 +363,11 @@ public class ReferenceLibraryService {
         for (ReferenceImportItem item : importItemRepository.findAllByImportJobIdOrderByItemOrdinalAsc(job.getId())) {
             if (item.getClassification() == ReferenceImportClassification.EXACT_DUPLICATE && request.skipExactDuplicates()) { skipped++; duplicates++; continue; }
             if (item.getClassification() == ReferenceImportClassification.POSSIBLE_DUPLICATE && !request.importAsNew()) { skipped++; duplicates++; continue; }
-            create(job.getProject().getId(), user, readJson(item.getParsedJson()));
+            var added=create(job.getProject().getId(), user, readJson(item.getParsedJson()));
+            var link=projectReferenceRepository.findById(added.projectReferenceId()).orElseThrow();
+            metadata.record(link.getReference().getId(),List.of("title","authors","year","containerTitle","publisher","volume","issue","pages","doi","url"),job.getFormat().name(),user.getId());
+            link.getReference().setMetadataSource(job.getFormat().name());
+            link.getReference().setMetadataStatus(metadata.assess(link.getReference()).status());
             imported++;
         }
         job.setStatus(duplicates > 0 ? ReferenceImportStatus.COMPLETED_WITH_WARNINGS : ReferenceImportStatus.COMPLETED);
@@ -274,7 +381,7 @@ public class ReferenceLibraryService {
 
     @Transactional(readOnly = true)
     public ExportedReferences export(UUID projectId, User user, ReferenceImportFormat format, List<UUID> selectedIds) {
-        authorizationService.requireProjectViewer(projectId, user);
+        lifecycle.requireAvailable(projectId,user,false);
         List<ProjectReference> refs = projectReferenceRepository.findAllByProjectIdAndStatusOrderByCitationKeyAsc(projectId, ProjectReferenceStatus.ACTIVE).stream()
                 .filter(pr -> selectedIds == null || selectedIds.isEmpty() || selectedIds.contains(pr.getReference().getId()) || selectedIds.contains(pr.getId()))
                 .toList();
@@ -342,15 +449,23 @@ public class ReferenceLibraryService {
                 .map(a -> new AuthorResponse(a.getFamilyName(), a.getGivenName(), a.getMiddleName(), a.getSuffix(),
                         a.getLiteralName(), a.isCorporateAuthor(), a.getRole(), a.getDisplayOrder())).toList();
         ReferenceEntry e = pr.getReference();
+        var assessment=metadata.assess(pr);
+        String originalFilename = null;
+        String uploadSequenceNumber = null;
+        if (sourceLinkRepository != null) {
+            var links = sourceLinkRepository.findAllByReferenceId(e.getId());
+            if (!links.isEmpty() && links.getFirst().getDocument() != null) {
+                var doc = links.getFirst().getDocument();
+                originalFilename = doc.getTitle();
+                uploadSequenceNumber = "Uploaded file #" + doc.getDocumentNumber() + " (" + doc.getDocumentCode() + ")";
+            }
+        }
         return new ReferenceResponse(e.getId(), pr.getId(), pr.getCitationKey(), e.getType(), e.getTitle(),
                 e.getContainerTitle(), e.getPublicationYear(), e.getVolume(), e.getIssue(), e.getPages(),
-                e.getPublisher(), e.getDoi(), e.getUrl(), e.getMetadataStatus(), e.getMetadataSource(),
-                e.getMetadataConfidence(), pr.isAvailableForCitation(), pr.isAvailableForResearchAi(), authors, e.getUpdatedAt());
-    }
-
-    private ProjectReference loadProjectReference(UUID id) {
-        return projectReferenceRepository.findById(id).orElseGet(() -> projectReferenceRepository.findAll().stream()
-                .filter(pr -> pr.getReference().getId().equals(id)).findFirst().orElseThrow(() -> new ResourceNotFoundException("Reference not found.")));
+                e.getPublisher(), e.getDoi(), e.getUrl(), assessment.status(), e.getMetadataSource(),
+                e.getMetadataConfidence(), pr.isAvailableForCitation(), pr.isAvailableForResearchAi(), authors, e.getUpdatedAt(),
+                metadata.researchStatus(pr),assessment.status(),assessment.citationReady(),assessment.issues(),
+                metadata.provenance(e.getId()),pr.getRelevanceStatus(), originalFilename, uploadSequenceNumber);
     }
 
     private List<ReferenceEntry> projectReferences(UUID projectId) {
@@ -368,7 +483,7 @@ public class ReferenceLibraryService {
 
     private ReferenceImportJob loadJob(UUID id, User user, boolean edit) {
         ReferenceImportJob job = importJobRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Reference import not found."));
-        if (edit) authorizationService.requireProjectEditor(job.getProject().getId(), user); else authorizationService.requireProjectViewer(job.getProject().getId(), user);
+        lifecycle.requireAvailable(job.getProject().getId(),user,edit);
         return job;
     }
 
@@ -402,25 +517,16 @@ public class ReferenceLibraryService {
         return String.join("; ", warnings);
     }
 
+    private boolean touchesBibliographicMetadata(UpdateReferenceRequest r) {
+        return r.type() != null || r.title() != null || r.containerTitle() != null || r.publicationYear() != null
+                || r.volume() != null || r.issue() != null || r.pages() != null || r.publisher() != null
+                || r.publisherPlace() != null || r.doi() != null || r.url() != null || r.authors() != null;
+    }
+
     private String writeJson(CreateReferenceRequest request) { try { return objectMapper.writeValueAsString(request); } catch (Exception e) { throw new IllegalArgumentException("Unable to serialize import preview."); } }
     private CreateReferenceRequest readJson(String json) { try { return objectMapper.readValue(json, CreateReferenceRequest.class); } catch (Exception e) { throw new IllegalArgumentException("Unable to read import preview."); } }
     private String sha256(byte[] bytes) { try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)); } catch (Exception e) { throw new IllegalStateException("SHA-256 unavailable."); } }
     private String blankToNull(String value) { return value == null || value.isBlank() ? null : value.trim(); }
     private String required(String value) { String v = blankToNull(value); if (v == null) throw new IllegalArgumentException("Reference title is required."); return v; }
     private String safeName(String value) { return blankToNull(value) == null ? "references.txt" : value.replaceAll("[^A-Za-z0-9._-]", "_"); }
-    private boolean touchesBibliographicMetadata(UpdateReferenceRequest request) {
-        return request.title() != null
-                || request.type() != null
-                || request.containerTitle() != null
-                || request.publicationYear() != null
-                || request.volume() != null
-                || request.issue() != null
-                || request.pages() != null
-                || request.publisher() != null
-                || request.publisherPlace() != null
-                || request.doi() != null
-                || request.url() != null
-                || request.authors() != null;
-    }
-    public record ExportedReferences(String filename, String contentType, String content) {}
 }

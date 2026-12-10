@@ -104,8 +104,12 @@ public class AcademicSectionPromptService {
         sb.append("SECTION DRAFT SPECIFICATION\n");
         sb.append("============================================================\n");
         sb.append("WORKSPACE TYPE: ").append(context.workspaceType() != null ? context.workspaceType().name() : "ACADEMIC_RESEARCH").append("\n");
-        sb.append("PROJECT TYPE: ").append(context.projectType() != null ? context.projectType().name() : "GENERAL_ACADEMIC_PROJECT").append("\n");
+        sb.append("PROJECT TYPE: ").append(context.projectType() != null ? context.projectType().name() : "UNSPECIFIED").append("\n");
         sb.append("DOCUMENT TYPE: ").append(valueOrDefault(context.documentType(), "REPORT")).append("\n");
+        sb.append(AcademicDocumentPolicy.guidance(context.documentType()));
+        sb.append(com.researchassistant.academic.context.AcademicSectionPolicies.evidenceContract(context.semanticPurpose())).append("\n");
+        sb.append("EVIDENCE CONTRACT: Every material external factual claim must bind to supplied evidence markers. Never write vague 'the literature shows' without supporting sources. Project-defined objectives, questions and scope need no artificial citations. Named existing-system capabilities require verified documentation or scholarly evaluation; otherwise state what is unknown.\n");
+        if(context.workspaceType()!=AcademicWorkspaceType.COURSEWORK||context.semanticPurpose()==SectionSemanticPurpose.RESEARCH_GAP)sb.append("GAP CONTRACT: Use an accepted/user-supplied gap as authoritative context. Otherwise derive only a PROVISIONAL gap from relevant reviewed evidence and project context, never the title alone. Consider empirical, methodological, contextual, geographical, theoretical, technological, integration, workflow, stakeholder or functionality gaps only where supported. Bound conclusions to 'within the reviewed literature' or 'among the sources examined'. Never assert universal absence. Without comparable-system evidence, do not claim existing technology lacks features.\n");
         sb.append("TARGET CHAPTER: ").append(valueOrDefault(context.chapterTitle(), "Chapter")).append("\n");
         sb.append("TARGET SECTION: ").append(valueOrDefault(context.sectionTitle(), "Section")).append("\n");
         if (context.parentSectionTitle() != null && !context.parentSectionTitle().isBlank()) {
@@ -171,6 +175,8 @@ public class AcademicSectionPromptService {
         sb.append("============================================================\n");
         sb.append("PURPOSE-SPECIFIC DRAFTING INSTRUCTIONS\n");
         sb.append("============================================================\n");
+        sb.append(com.researchassistant.academic.quality.HumanAcademicWritingPolicy.citationDensityGuidance(context.semanticPurpose())).append("\n");
+        sb.append(com.researchassistant.academic.quality.HumanAcademicWritingPolicy.writingVoiceInstructions()).append("\n");
         sb.append(projectTypePolicy(context)).append("\n");
         sb.append(evidenceWeighting(context)).append("\n");
         if (introductionOnly) sb.append("PARENT INTRODUCTION ONLY: Write a short bridging paragraph introducing the following subsections. Their substantive content is generated separately. Do not include subsection headings, objectives, specifications, diagrams or lists.\n\n");
@@ -208,7 +214,7 @@ public class AcademicSectionPromptService {
             sb.append("- Strictly align with project metadata, stored objectives/questions, template context, and user instructions.\n");
             sb.append("- Do not fabricate literature, empirical results, implementation status, test outcomes, or unsupported factual claims.\n");
         } else if (policy == SectionGenerationPolicy.PROJECT_EVIDENCE_REQUIRED) {
-            sb.append("- Strictly ground all statements in verified project evidence, test executions, or recorded findings.\n");
+            sb.append("- Strictly ground all statements in verified project evidence, study/prototype execution records, or recorded findings.\n");
             sb.append("- Never fabricate synthetic empirical findings, pass/fail test runs, or benchmark metrics.\n");
         }
 
@@ -253,17 +259,17 @@ public class AcademicSectionPromptService {
             case RESEARCH_QUESTIONS ->
                     query.append(projectTitle).append(" research questions investigation questions objectives alignment");
             case METHODOLOGY ->
-                    query.append(projectTitle).append(" ").append(heading).append(context.workspaceType() == AcademicWorkspaceType.ACADEMIC_PROJECT && context.projectType() != AcademicProjectType.RESEARCH_BASED_PROJECT ? " project design process requirements evaluation tools" : " methodology research design procedure sampling tools analysis");
+                    query.append(projectTitle).append(" ").append(heading).append(" methodology approach methods procedures resources evaluation analysis");
             case SYSTEM_REQUIREMENTS ->
-                    query.append(projectTitle).append(" system requirements functional non-functional specifications constraints actors use cases");
+                    query.append(projectTitle).append(context.projectType()==AcademicProjectType.SOFTWARE_SYSTEM_DEVELOPMENT ? " system requirements functional non-functional specifications constraints actors use cases" : " project requirements design criteria specifications constraints stakeholders");
             case SYSTEM_DESIGN ->
-                    query.append(projectTitle).append(" system design architecture component modules data flow database UI process design");
+                    query.append(projectTitle).append(context.projectType()==AcademicProjectType.SOFTWARE_SYSTEM_DEVELOPMENT ? " system design architecture component modules data flow database UI process design" : " design architecture components interfaces processes performance criteria");
             case IMPLEMENTATION ->
-                    query.append(projectTitle).append(" implementation modules technology stack API libraries development code");
+                    query.append(projectTitle).append(context.projectType()==AcademicProjectType.SOFTWARE_SYSTEM_DEVELOPMENT ? " implementation modules technology stack API libraries development code" : " project execution activities processes resources prototype output evidence");
             case TESTING ->
                     query.append(projectTitle).append(" testing test cases execution results evaluation defects validation QA");
             case RELATED_SYSTEMS ->
-                    query.append(projectTitle).append(" existing systems software platforms architecture comparison solutions");
+                    query.append(projectTitle).append(" prior work comparable approaches designs systems products documented capabilities limitations");
             case DISCUSSION ->
                     query.append(projectTitle).append(" ").append(heading).append(" literature implications findings discussion");
             case CUSTOM -> {
@@ -280,7 +286,7 @@ public class AcademicSectionPromptService {
         if (context.userInstructions() != null && !context.userInstructions().isBlank()) {
             query.append(" ").append(context.userInstructions().trim());
         }
-        return query.append(" ").append(projectTypePolicy(context)).toString().trim();
+        return query.toString().trim();
     }
 
     /**
@@ -295,7 +301,9 @@ public class AcademicSectionPromptService {
         return policy == SectionGenerationPolicy.SOURCE_GROUNDED_AI
                 || purpose == SectionSemanticPurpose.BACKGROUND || purpose == SectionSemanticPurpose.PROBLEM_STATEMENT
                 || purpose == SectionSemanticPurpose.RESEARCH_GAP || purpose == SectionSemanticPurpose.THEORETICAL_FRAMEWORK
-                || purpose == SectionSemanticPurpose.DISCUSSION;
+                || purpose == SectionSemanticPurpose.DISCUSSION || purpose == SectionSemanticPurpose.RELATED_SYSTEMS
+                || purpose == SectionSemanticPurpose.SIGNIFICANCE || purpose == SectionSemanticPurpose.CONCEPTUAL_FRAMEWORK
+                ;
     }
 
     public List<String> generationBasis(SectionSemanticPurpose purpose) {
@@ -312,10 +320,15 @@ public class AcademicSectionPromptService {
         String chapterTitle = valueOrDefault(context.chapterTitle(), "Chapter");
         SectionSemanticPurpose purpose = context.semanticPurpose() != null ? context.semanticPurpose() : SectionSemanticPurpose.CUSTOM;
 
+        if (AcademicDocumentPolicy.proposal(context.documentType())) {
+            if (purpose == SectionSemanticPurpose.TESTING) return "TESTING PLAN: Describe proposed test strategy, candidate scenarios and evaluation criteria. No executed cases, PASS/FAIL, counts, coverage or measured results exist unless explicitly supplied as preliminary evidence. Never label a plan as completed testing.";
+            if (purpose == SectionSemanticPurpose.IMPLEMENTATION) return "IMPLEMENTATION PLAN: Explain the proposed implementation approach and sequencing using the Project Brief and approved design decisions. Do not invent a technology stack, completed modules or deployed integrations.";
+            if (purpose == SectionSemanticPurpose.CONCLUSIONS) return "PROPOSAL CONCLUSION: Summarize the proposed approach, intended contribution, scope and remaining work. Do not claim achieved outcomes or successful implementation.";
+        }
         return switch (purpose) {
             case BACKGROUND -> """
                     CRITICAL SECTION PURPOSE - BACKGROUND:
-                    Weight project brief HIGH and research sources HIGH but selective. Avoid detailed solution design, long feature lists, full problem statement, and deep literature synthesis. Include Ghana/Africa context only where supported. Write a proper academic background specific to the project topic. Establish a scholarly and contextual foundation, moving logically from broad contextual setting and scholarly foundation toward the specific project and problem. Use project context plus credible source evidence to explain why the domain matters. Do NOT produce artificial headings such as 'Contextual Foundation and Domain Background' unless that is the exact section title. Do not invent headings the template did not request.
+                    Weight project brief HIGH and research sources HIGH but selective. Avoid detailed solution design, long feature lists, full problem statement, and deep literature synthesis. Include the declared geographical context only where supported. Write a proper academic background specific to the project topic. Establish a scholarly and contextual foundation, moving logically from broad contextual setting and scholarly foundation toward the specific project and problem. Use project context plus credible source evidence to explain why the domain matters. Do NOT produce artificial headings such as 'Contextual Foundation and Domain Background' unless that is the exact section title. Do not invent headings the template did not request.
                     """;
             case PROBLEM_STATEMENT -> """
                     CRITICAL SECTION PURPOSE - PROBLEM STATEMENT:
@@ -345,14 +358,14 @@ public class AcademicSectionPromptService {
                     """;
             case CONCEPTUAL_FRAMEWORK -> """
                     CRITICAL SECTION PURPOSE - CONCEPTUAL FRAMEWORK:
-                    Map key constructs, variables (independent, dependent, moderating/mediating), and hypothesized relationships grounded in the literature. Use relevant literature only to support constructs and relationships. Do not produce general literature-review prose and do not invent validated causal relationships.
+                    Map relevant concepts and project-specific relationships. Use independent/dependent/moderating variables only where the declared study design uses them; distinguish literature-supported concepts from proposed project logic. Use relevant literature only to support constructs and relationships. Do not produce general literature-review prose and do not invent validated causal relationships.
                     """;
             case THEORETICAL_FRAMEWORK -> """
                     CRITICAL SECTION PURPOSE - THEORETICAL FRAMEWORK:
                     Synthesize theoretical paradigms and explanatory models explicitly found in the uploaded literature. Explain how each theory frames the project variables, system, or research problem. Do not invent theory citations. If literature is insufficient, state that more theoretical sources are required.
                     """;
             case RELATED_SYSTEMS ->
-                    "CRITICAL SECTION PURPOSE - RELATED SYSTEMS:\nCritically review and evaluate comparable existing systems, software products, or platforms. Use only verified documentation or supplied evidence for capabilities and known architecture; mark unavailable details unknown. Contrast features, architectures, strengths, and deficiencies to justify the proposed solution.";
+                    "CRITICAL SECTION PURPOSE - RELATED SYSTEMS:\nCritically review and evaluate comparable prior work, existing approaches, products, designs or systems. Use only verified documentation or supplied evidence for capabilities and known architecture; mark unavailable details unknown. Contrast features, architectures, strengths, and deficiencies to justify the proposed solution.";
             case METHODOLOGY -> context.workspaceType() == AcademicWorkspaceType.ACADEMIC_PROJECT
                     ? "Follow the institution heading using the selected project-type policy. Describe stored methodology decisions; identify unspecified choices as proposed. Do not infer completed work."
                     : isSoftwareProject
@@ -362,25 +375,25 @@ public class AcademicSectionPromptService {
                     """
                     : """
                     CRITICAL SECTION PURPOSE - METHODOLOGY:
-                    Classify this draft clearly as a 'PROPOSED METHODOLOGY DRAFT'. Propose research design, paradigm, target population, sampling technique, and data collection approach based on study aims and literature patterns. State clearly that this proposal requires researcher review; never present proposed methods as completed fieldwork.
+                    Follow the active document's claim permissions: proposed methods for a proposal, recorded methods for completed work, and unknown where evidence is absent. Use only the supplied research design, methods and data sources. Population, sampling and instruments apply only when the study actually involves them; ask for missing decisions rather than inventing them. Identify missing decisions for researcher review; never turn proposed methods into completed fieldwork.
                     """;
             case POPULATION_SAMPLING -> """
                     CRITICAL SECTION PURPOSE - POPULATION & SAMPLING:
-                    Propose target population considerations, sampling techniques, and sample-size determination approaches based on literature conventions. Do NOT fabricate actual population numbers, sample sizes, or participant counts.
+                    Use the supplied population/unit of analysis and sampling decisions. If missing, describe the information needed and suitable decision criteria without inventing a population or selecting a technique as an approved fact. Do NOT fabricate actual population numbers, sample sizes, or participant counts.
                     """;
             case DATA_COLLECTION_METHOD -> """
                     CRITICAL SECTION PURPOSE - DATA COLLECTION METHODS:
-                    Propose primary/secondary data collection procedures based on objectives and research design. Clearly distinguish proposed methods from completed fieldwork.
+                    Use the supplied primary/secondary data-collection procedures and actual study/project approach; identify missing procedures rather than choosing them as facts. Clearly distinguish proposed methods from completed fieldwork.
                     """;
             case RESEARCH_INSTRUMENT -> """
                     CRITICAL SECTION PURPOSE - RESEARCH INSTRUMENT:
-                    Draft sample questionnaire items, interview guides, or observation protocols aligned with research questions. Do not claim instrument validation or pilot testing has occurred.
+                    Use the actual instrument type declared in project context. Draft candidate items only for that instrument and label them as candidates; do not assume questionnaires or interviews. Do not claim instrument validation or pilot testing has occurred.
                     """;
             case SYSTEM_REQUIREMENTS ->
                     "CRITICAL SECTION PURPOSE - SYSTEM REQUIREMENTS:\nDetail actual project requirements, functional specifications, non-functional requirements, constraints, actors, and use cases. Do not use the literature-review generator as the primary strategy.";
             case SYSTEM_DESIGN -> """
                     CRITICAL SECTION PURPOSE - SYSTEM DESIGN & ARCHITECTURE:
-                    Write a system/software design section using actual project requirements, system context, architectural design, component interactions, data flow, architecture/design information, and UI/process specifications. Do not force literature synthesis and do not frame this as a thematic literature review. Use relevant scholarly papers only when architectural or methodological support is appropriate.
+                    Write a project design section using actual project requirements, system context, architectural design, component interactions, data flow, architecture/design information, and UI/process specifications. Do not force literature synthesis and do not frame this as a thematic literature review. Use relevant scholarly papers only when architectural or methodological support is appropriate.
                     """;
             case IMPLEMENTATION -> """
                     CRITICAL SECTION PURPOSE - IMPLEMENTATION:
@@ -410,32 +423,22 @@ public class AcademicSectionPromptService {
     }
 
     String projectTypePolicy(SectionGenerationContext context) {
-        if (context.workspaceType() != AcademicWorkspaceType.ACADEMIC_PROJECT) {
-            return context.workspaceType() == AcademicWorkspaceType.COURSEWORK
-                    ? "COURSEWORK POLICY: Follow the assignment and institution instructions."
-                    : "RESEARCH POLICY: Use research aims, questions, appropriate data collection and analysis; population/sample only where applicable.";
-        }
-        AcademicProjectType type = context.projectType() == null ? AcademicProjectType.GENERAL_ACADEMIC_PROJECT : context.projectType();
-        return switch (type) {
-            case SOFTWARE_SYSTEM_DEVELOPMENT -> "SOFTWARE DEVELOPMENT POLICY: Interpret methodology as development process; focus on target users, actors, functional and non-functional requirements, use cases, architecture, data model, UI/process flows, implementation, testing and deployment where applicable. Do not force population, sample size, questionnaires, surveys or hypotheses unless explicitly required by template or project.";
-            case ENGINEERING_PROJECT -> "ENGINEERING POLICY: Focus on engineering problem, design requirements, technical specifications, components/materials, supported calculations, prototype/design method, fabrication and testing/evaluation. Do not assume a software application or survey methodology.";
-            case RESEARCH_BASED_PROJECT -> "RESEARCH PROJECT POLICY: Focus on research problem, aims/objectives, questions, research methodology, population/sample where applicable, data collection, analysis, findings and discussion. Do not assume software development.";
-            case BUSINESS_PROJECT -> "BUSINESS POLICY: Focus on business problem, market/user need, business model, operations, customers, competitors, feasibility, supported financial/market analysis and implementation strategy. Do not assume software development or survey methodology.";
-            case GENERAL_ACADEMIC_PROJECT -> "GENERAL PROJECT POLICY: Use description, institution template, section semantics and available evidence. Do not force software or survey methodology.";
-            case OTHER -> "OTHER PROJECT POLICY: Identify the nature of work from the persistent brief/description before specialist guidance; do not assume software or research methodology.";
-        };
+        var policy=com.researchassistant.academic.context.AcademicTypePolicies.resolve(context.workspaceType(),context.projectType());
+        return policy.name()+" POLICY: "+policy.guidance();
     }
 
     private String evidenceWeighting(SectionGenerationContext context) {
         return "AUTHORITY AND EVIDENCE CONTRACT: Institution template controls structure and formatting; project type/brief controls interpretation and PLANNED scope. Research sources support scholarly claims, never prove this project's implementation. "
                 + "Approved objectives/problem and requirements take priority over suggestions. System Requirements: brief and approved requirements VERY HIGH; papers LOW. System Design: brief, approved requirements and stored design decisions HIGH; papers only for technical support. "
                 + "Implementation: actual implementation records VERY HIGH. Testing: actual test execution evidence VERY HIGH. Findings: actual results only. Discussion: actual findings plus relevant literature. "
-                + "PLANNED, IMPLEMENTED, VERIFIED, NOT_IMPLEMENTED and UNKNOWN are distinct. Brief features are PLANNED unless actual evidence establishes otherwise. Never infer Mobile Money/payment completion from planned scope, or fabricate outcomes, metrics, coverage, test counts or PASS/FAIL. Unspecified implementation status is UNKNOWN. "
+                + "PLANNED, IMPLEMENTED, VERIFIED, NOT_IMPLEMENTED and UNKNOWN are distinct. Brief features are PLANNED unless actual evidence establishes otherwise. Never infer completion from planned scope, or fabricate outcomes, metrics, coverage, test counts or PASS/FAIL. Unspecified implementation status is UNKNOWN. "
                 + "Temporary instructions affect this draft only and cannot establish completed implementation/testing. Use supplied evidence bindings only; never author author names, years, reference numbering or bibliography from memory. Do not mix author-date with numeric evidence markers.";
     }
 
     private String getFigurePolicyGuidance(SectionGenerationContext context) {
         SectionSemanticPurpose purpose = context.semanticPurpose() != null ? context.semanticPurpose() : SectionSemanticPurpose.CUSTOM;
+        if(java.util.Set.of(SectionSemanticPurpose.SYSTEM_REQUIREMENTS,SectionSemanticPurpose.SYSTEM_DESIGN,SectionSemanticPurpose.RELATED_SYSTEMS).contains(purpose)
+                &&!com.researchassistant.academic.context.AcademicTypePolicies.resolve(context.workspaceType(),context.projectType()).name().equals("SOFTWARE"))return "FIGURE POLICY: Use a project-appropriate component, process, relationship or design diagram only where useful and supported by supplied facts. Do not impose a software architecture, database, API or use-case model on another discipline. Explain and label proposed relationships, preserving template structure.";
         return switch (purpose) {
             case LITERATURE_REVIEW -> """
                     INTEGRATED FIGURE POLICY - OPTIONAL:

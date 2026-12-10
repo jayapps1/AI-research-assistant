@@ -114,7 +114,7 @@ class AcademicPreviewContractTests {
         doReturn(preview).when(workflow).generateSection(eq(general.getId()),eq(user),any());
         doThrow(new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,"Provider unavailable")).when(workflow).generateSection(eq(specific.getId()),eq(user),any());
         var results=workflow.generateSubsections(section.getId(),user,new GenerateSectionRequest(null,null,section.getId(),section.getHeading(),"NONE","Temporary instructions",4,"PREVIEW"));
-        assertThat(results).hasSize(2);assertThat(results.getFirst().draft()).isEqualTo(preview);assertThat(results.get(1).errorCode()).isEqualTo("SUBSECTION_GENERATION_FAILED");
+        assertThat(results).hasSize(2);assertThat(results.getFirst().draft()).isEqualTo(preview);assertThat(results.get(1).errorCode()).isEqualTo("AI_PROVIDER_ERROR");
         var request=org.mockito.ArgumentCaptor.forClass(GenerateSectionRequest.class);
         verify(workflow).generateSection(eq(general.getId()),eq(user),request.capture());
         assertThat(request.getValue().targetNodeId()).isEqualTo(general.getId());assertThat(request.getValue().applyMode()).isEqualTo("PREVIEW");

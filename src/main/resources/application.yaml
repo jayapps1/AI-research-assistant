@@ -1,3 +1,9 @@
+research-assistant:
+  metadata:
+    publisher-hosts: ${METADATA_PUBLISHER_HOSTS:}
+    external:
+      enabled: ${BIBLIOGRAPHIC_LOOKUP_ENABLED:true}
+
 spring:
   application:
     name: research-assistant-api

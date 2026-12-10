@@ -315,6 +315,7 @@ public class ReportDocumentCompiler {
             try {
                 var document = objectMapper.readTree(resolved);
                 refreshCitationLabels(document, section, style, referenceNumbers);
+                com.researchassistant.reference.service.CitationClusters.document(document);
                 return objectMapper.writeValueAsString(document);
             } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
                 throw new IllegalStateException("Could not render section citations", exception);
@@ -332,6 +333,41 @@ public class ReportDocumentCompiler {
             object.withObject("/attrs").put("label", label).put("metadataReviewRequired", label.isBlank());
         }
         node.path("content").forEach(child -> refreshCitationLabels(child, section, style, numbers));
+    }
+
+    /** Read-time projection: user prose and immutable approved snapshots are never rewritten. */
+    public String refreshWorkingDocumentMetadata(ReportDocumentVersion version) {
+        if(version.getReport().getStatus()==ResearchReportStatus.FINAL || version.getStatus()==ReportDocumentVersionStatus.APPROVED
+                ||version.getStatus()==ReportDocumentVersionStatus.ARCHIVED)return version.getContentJson();
+        try {
+            var root=objectMapper.readTree(version.getContentJson());
+            var report=version.getReport();var numbers=citationNumberMap(report);
+            refreshWorkingNodes(root,report,numbers);
+            if(root.path("content") instanceof com.fasterxml.jackson.databind.node.ArrayNode nodes) {
+                int at=-1;
+                for(int i=nodes.size()-1;i>=0;i--)if(nodes.get(i).path("attrs").path("generatedBibliography").asBoolean()) {at=i;nodes.remove(i);}
+                if(at>=0) {
+                    var parts=new ArrayList<ReportRichTextService.DocumentPart>();appendReferences(report,parts,Set.of(),ReferenceScope.ALL_PROJECT_REFERENCES);
+                    var generated=objectMapper.readTree(parts.getFirst().contentJson()).path("content");
+                    for(var node:generated) {var replacement=node.deepCopy();if(replacement instanceof com.fasterxml.jackson.databind.node.ObjectNode o)o.withObject("/attrs").put("generatedBibliography",true);nodes.insert(at++,replacement);}
+                }
+            }
+            com.researchassistant.reference.service.CitationClusters.document(root);
+            return objectMapper.writeValueAsString(root);
+        }catch(com.fasterxml.jackson.core.JsonProcessingException invalid){throw new IllegalStateException("Could not refresh working document metadata",invalid);}
+    }
+    private void refreshWorkingNodes(com.fasterxml.jackson.databind.JsonNode node,ResearchReport report,Map<UUID,Integer> numbers) {
+        if("citation".equals(node.path("type").asText())&&node instanceof com.fasterxml.jackson.databind.node.ObjectNode o) {
+            ProjectReference pr=null;
+            try {UUID id=UUID.fromString(node.path("attrs").path("referenceId").asText());UUID project=report.getProject().getId();
+                pr=projectReferenceRepository.findById(id).filter(p->p.getProject().getId().equals(project))
+                    .or(()->projectReferenceRepository.findByProjectIdAndReferenceId(project,id))
+                    .or(()->projectReferenceRepository.findByProjectIdAndAliasId(project,id)).orElse(null);
+            }catch(IllegalArgumentException ignored) { }
+            String label=pr==null?"":displayProjectCitation(pr,report.getCitationStyle(),numbers);
+            o.withObject("/attrs").put("label",label).put("metadataReviewRequired",label.isBlank());
+        }
+        node.path("content").forEach(child->refreshWorkingNodes(child,report,numbers));
     }
 
     private Map<UUID, ReportRichTextService.FigureRenderData> figureRenderDataForSection(ResearchReportSection section) {
@@ -357,7 +393,8 @@ public class ReportDocumentCompiler {
         StringBuilder markdown = new StringBuilder();
         int number = 1;
         for (ReferenceEntry reference : references.values()) {
-            var formatted = citationFormattingService.format(reference, report.getCitationStyle(), CitationContext.REFERENCE_LIST, number++);
+            var link=projectReferenceRepository.findByProjectIdAndReferenceId(report.getProject().getId(),reference.getId());
+            var formatted = link.isPresent()?citationFormattingService.format(link.get(),report.getCitationStyle(),CitationContext.REFERENCE_LIST,number++):citationFormattingService.format(reference,report.getCitationStyle(),CitationContext.REFERENCE_LIST,number++);
             String text = formatted.metadataComplete() ? formatted.text() : "";
             if (text != null && !text.isBlank()) {
                 markdown.append(text.trim()).append("\n\n");
@@ -521,10 +558,11 @@ public class ReportDocumentCompiler {
             ProjectReference projectReference = projectReferenceRepository.findById(referenceOrProjectReferenceId)
                     .filter(pr -> pr.getProject().getId().equals(projectId))
                     .or(() -> projectReferenceRepository.findByProjectIdAndReferenceId(projectId, referenceOrProjectReferenceId))
+                    .or(() -> projectReferenceRepository.findByProjectIdAndAliasId(projectId, referenceOrProjectReferenceId))
                     .orElse(null);
             String replacement = "";
             if (projectReference != null && projectReference.getReference() != null) {
-                replacement = displayCitation(projectReference.getReference(), style, referenceNumbers);
+                replacement = displayProjectCitation(projectReference, style, referenceNumbers);
             }
             matcher.appendReplacement(out, Matcher.quoteReplacement(replacement));
         }
@@ -547,10 +585,7 @@ public class ReportDocumentCompiler {
                     && (citation.getSection() == null || !includedSectionIds.contains(citation.getSection().getId()))) {
                 continue;
             }
-            ReferenceEntry reference = citation.getReference();
-            if (reference == null && citation.getProjectReference() != null) {
-                reference = citation.getProjectReference().getReference();
-            }
+            ReferenceEntry reference = citation.getProjectReference() != null ? citation.getProjectReference().getReference() : citation.getReference();
             if (reference != null) {
                 references.putIfAbsent(reference.getId(), reference);
             }
@@ -638,20 +673,21 @@ public class ReportDocumentCompiler {
     }
 
     private String displayCitation(ResearchReportCitation citation, CitationStyle style, Map<UUID, Integer> referenceNumbers) {
-        ReferenceEntry reference = citation.getReference();
-        if (reference == null && citation.getProjectReference() != null) {
-            reference = citation.getProjectReference().getReference();
-        }
-        return reference == null ? "" : displayCitation(reference, style, referenceNumbers);
+        ReferenceEntry reference = citation.getProjectReference() != null ? citation.getProjectReference().getReference() : citation.getReference();
+        return reference == null ? "" : citation.getProjectReference()!=null?displayProjectCitation(citation.getProjectReference(),style,referenceNumbers):displayCitation(reference,style,referenceNumbers);
     }
 
+    private String displayProjectCitation(ProjectReference link,CitationStyle style,Map<UUID,Integer> numbers) {
+        var context=style==CitationStyle.IEEE||style==CitationStyle.VANCOUVER||style==CitationStyle.NUMERIC_APA?CitationContext.NUMERIC:CitationContext.IN_TEXT_PARENTHETICAL;
+        var formatted=citationFormattingService.format(link,style,context,numbers.get(link.getReference().getId()));return formatted.metadataComplete()?formatted.text():"";
+    }
     private String displayCitation(ReferenceEntry reference, CitationStyle style, Map<UUID, Integer> referenceNumbers) {
         Integer number = referenceNumbers.get(reference.getId());
         CitationContext context = style == CitationStyle.IEEE || style == CitationStyle.VANCOUVER || style == CitationStyle.NUMERIC_APA
                 ? CitationContext.NUMERIC
                 : CitationContext.IN_TEXT_PARENTHETICAL;
         var formatted = citationFormattingService.format(reference, style, context, number);
-        return formatted.metadataComplete() || context == CitationContext.NUMERIC ? formatted.text() : "";
+        return formatted.metadataComplete() ? formatted.text() : "";
     }
 
     private boolean isCourseworkReport(ResearchReport report) {

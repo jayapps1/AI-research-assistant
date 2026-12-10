@@ -104,9 +104,16 @@ export const workspaceApi = {
   ensurePersonal: () => api.post<Workspace>('/workspaces/personal/ensure').then((r) => r.data),
   getPersonal: () => api.get<Workspace>('/workspaces/personal').then((r) => r.data),
   members: (workspaceId: string) => api.get<ProjectMember[]>(`/workspaces/${workspaceId}/members`).then((r) => r.data),
+  getDraft: () => api.get<any>('/workspaces/drafts/current').then((r) => r.data),
+  saveDraft: (data: Record<string, unknown>) => api.put<any>('/workspaces/drafts/current', data).then((r) => r.data),
+  discardDraft: () => api.delete('/workspaces/drafts/current'),
 };
 
 export const projectApi = {
+  decisions: (projectId:string) => api.get<import('../types/academic').ProjectDecision[]>(`/projects/${projectId}/decisions`).then(r=>r.data),
+  createDecision: (projectId:string,body:{label:string;value:string;origin:string}) => api.post<import('../types/academic').ProjectDecision>(`/projects/${projectId}/decisions`,body).then(r=>r.data),
+  reviewDecision: (projectId:string,id:string,approve:boolean) => api.post<import('../types/academic').ProjectDecision>(`/projects/${projectId}/decisions/${id}/review`,{approve}).then(r=>r.data),
+  academicContext: (projectId: string) => api.get<import('../types/academic').AcademicContextView>(`/projects/${projectId}/academic-context`).then(r => r.data),
   list: (workspaceId: string, page = 0, size = 20, filters?: { q?: string; status?: string; workspaceType?: AcademicWorkspaceType }) =>
     api.get<PageResponse<ResearchProject>>(`/workspaces/${workspaceId}/projects`, { params: { page, size, ...filters } }).then((r) => r.data),
   mine: (page = 0, size = 20, filters?: { q?: string; status?: string; workspaceType?: AcademicWorkspaceType }) =>
@@ -134,6 +141,7 @@ export const projectApi = {
     activeTemplateSource?: TemplateSource;
     citationStyle?: string;
     citationStyleLocked?: boolean;
+    documentType?: string;
   }) =>
     api.post<ResearchProject>(`/workspaces/${workspaceId}/projects`, { ...body, workspaceId }).then((r) => r.data),
   get: (projectId: string) => api.get<ResearchProject>(`/projects/${projectId}`).then((r) => r.data),
@@ -192,7 +200,7 @@ export const documentApi = {
     keywords: string;
   }>) =>
     api.patch<DocumentItem>(`/documents/${documentId}`, body).then((r) => r.data),
-  importCitationMetadata: (documentId: string, body: { format?: 'RIS' | 'BIBTEX'; content?: string; doi?: string }) =>
+  importCitationMetadata: (documentId: string, body: { format?: 'RIS' | 'BIBTEX' | 'ENDNOTE_XML' | 'ENDNOTE_TAGGED'; content?: string; doi?: string }) =>
     api.post<DocumentItem>(`/documents/${documentId}/citation-metadata`, body).then(r => r.data),
   upload: (projectId: string, file: File, title?: string, role?: AcademicFileRole) => {
     const body = new FormData();
@@ -423,6 +431,7 @@ export const reportApi = {
   literatureMatrix: (projectId: string) => api.get<LiteratureMatrixResponse>(`/projects/${projectId}/literature-matrix`).then((r) => r.data),
   saveLiteratureMatrix: (projectId: string, body: SaveLiteratureMatrixRequest) => api.post<LiteratureMatrixResponse>(`/projects/${projectId}/literature-matrix`, body).then((r) => r.data),
   generationCapabilities: (sectionId: string) => api.get<import('../types/api').SectionGenerationCapabilities>(`/report-sections/${sectionId}/generation-capabilities`).then(r => r.data),
+  getSectionGuidance: (sectionId: string) => api.get<import('../types/api').AcademicSectionGuidanceResponse>(`/report-sections/${sectionId}/guidance`).then(r => r.data),
   generateSubsections: (sectionId: string, body: GenerateSectionRequest) => api.post<import('../types/api').SubsectionDraftResponse[]>(`/report-sections/${sectionId}/generate-subsections`, body).then(r => r.data),
   repairObjectiveHierarchy: (sectionId: string, expectedRevision: number) => api.post<{ recoverySnapshotId: string }>(`/report-sections/${sectionId}/repair-objective-hierarchy`, { expectedRevision }).then(r => r.data),
   saveGeneratedPreview: (sectionId: string, queryId: string, expectedRevision: number) => api.post<import('../types/api').GeneratedDraftResponse>(`/report-sections/${sectionId}/generated-preview`, { queryId, expectedRevision }).then(r => r.data),
@@ -434,6 +443,10 @@ export const reportApi = {
     reportId: string,
     body?: GenerateSectionRequest,
   ) => api.post<Record<string, unknown>>(`/reports/${reportId}/generate-section`, body ?? {}).then((r) => r.data),
+  academicQuality: (reportId: string) => api.get<import('../types/academic').AcademicQualityView>(`/reports/${reportId}/quality`).then(r => r.data),
+  checkAcademicDocument: (reportId: string, contentJson: string) => api.post<import('../types/academic').AcademicQualityView>(`/reports/${reportId}/quality/check-document`, { contentJson }).then(r => r.data),
+  checkAcademicQuality: (reportId: string, body: { sectionId: string; content?: string; contentJson?: string }) => api.post<import('../types/academic').AcademicQualityView>(`/reports/${reportId}/quality/check`, body).then(r => r.data),
+  reviewAcademicQuality: (reportId: string, body: { issueKey: string; fingerprint: string; action: string }) => api.post<import('../types/academic').AcademicQualityView>(`/reports/${reportId}/quality/review`, body).then(r => r.data),
   validate: (reportId: string) => api.post<Record<string, unknown>>(`/reports/${reportId}/validate`).then((r) => r.data),
   assemble: (reportId: string) => api.post<Record<string, unknown>>(`/reports/${reportId}/assemble`).then((r) => r.data),
   applyTemplateFormatting: (reportId: string) => api.post<Record<string, unknown>>(`/reports/${reportId}/template-formatting/apply`).then((r) => r.data),
@@ -444,11 +457,19 @@ export const reportApi = {
   updateReference: (referenceId: string, body: Record<string, unknown>) => api.patch<Record<string, unknown>>(`/references/${referenceId}`, body).then((r) => r.data),
   setCitationEnabled: (referenceId: string, enabled: boolean) => api.post<Record<string, unknown>>(`/references/${referenceId}/citation-enabled?enabled=${enabled}`).then((r) => r.data),
   setResearchEnabled: (referenceId: string, enabled: boolean) => api.post<Record<string, unknown>>(`/references/${referenceId}/research-enabled?enabled=${enabled}`).then((r) => r.data),
+  setReferenceRelevance: (referenceId: string, status: string) => api.post(`/references/${referenceId}/relevance`, undefined, { params: { status } }).then(r => r.data),
   setUsageScope: (referenceId: string, body: { availableForResearchAi?: boolean; availableForCitation?: boolean }) => api.post<Record<string, unknown>>(`/references/${referenceId}/usage-scope`, body).then((r) => r.data),
   rescanDocumentMetadata: (documentId: string) => api.post<Record<string, unknown>>(`/documents/${documentId}/reference-metadata/rescan`).then((r) => r.data),
   rescanProjectMetadata: (projectId: string) => api.post<Record<string, unknown>[]>(`/projects/${projectId}/documents/reference-metadata/rescan`).then((r) => r.data),
+  referenceMetadataHistory: (referenceId: string) => api.get<{ doiStatus: string; candidates: { doi: string; location: string; status: string; confidence: number }[]; fields: { field_name: string; source: string; verification_state: string; updated_at: string }[]; corrections: { field_name: string; old_value: string; new_value: string; source: string; reason: string; created_at: string }[] }>(`/references/${referenceId}/metadata/history`).then(r => r.data),
+  previewReferenceMetadata: (referenceId: string, body: Record<string, unknown>) => api.post<import('../features/references/ReferenceMetadataReview').MetadataPreview>(`/references/${referenceId}/metadata/preview`, body).then(r => r.data),
+  applyReferenceMetadata: (referenceId: string, body: Record<string, unknown>) => api.post(`/references/${referenceId}/metadata/apply`, body).then(r => r.data),
   formatCitation: (body: Record<string, unknown>) => api.post<Record<string, unknown>>('/references/format-citation', body).then((r) => r.data),
-  duplicateReferences: (projectId: string, body: Record<string, unknown>) => api.post<Record<string, unknown>>(`/projects/${projectId}/references/check-duplicates`, body).then((r) => r.data),
+  referenceUsage: (projectReferenceId: string) => api.get<{ bindingCount: number }>(`/references/${projectReferenceId}/usage`).then(r => r.data),
+  archiveReference: (projectReferenceId: string) => api.post(`/references/${projectReferenceId}/archive`).then(r => r.data),
+  referenceCounts: (projectId: string) => api.get<{ total: number; research: number; report: number; needsReview: number }>(`/projects/${projectId}/references/counts`).then(r => r.data),
+  duplicateReferences: (projectId: string) => api.get<import('../features/references/ReferenceDuplicateReview').DuplicateScan>(`/projects/${projectId}/references/duplicates`).then(r => r.data),
+  mergeReferences: (projectId: string, body: { survivorProjectReferenceId: string; redundantProjectReferenceIds: string[]; confirmed: boolean }) => api.post(`/projects/${projectId}/references/merge`, body).then(r => r.data),
   importReferences: (projectId: string, body: Record<string, unknown>) => api.post<Record<string, unknown>>(`/projects/${projectId}/references/import`, body).then((r) => r.data),
   importPreview: (importJobId: string) => api.get<Record<string, unknown>[]>(`/reference-imports/${importJobId}/preview`).then((r) => r.data),
   confirmReferenceImport: (importJobId: string, body: Record<string, unknown>) => api.post<Record<string, unknown>>(`/reference-imports/${importJobId}/confirm`, body).then((r) => r.data),

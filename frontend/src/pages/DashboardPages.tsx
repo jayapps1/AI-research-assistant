@@ -1,3 +1,7 @@
+import { ProjectContextSummary } from '../features/projects/ProjectContextSummary';
+import { ProjectDecisions } from '../features/projects/ProjectDecisions';
+import { purgeErrorMessage } from '../features/projects/purgeErrorMessage';
+import { clearProjectClientState } from '../features/projects/projectClientState';
 import { ProjectBriefFields } from '../features/projects/ProjectBriefFields';
 import type { ProjectBrief } from '../types/api';
 import { useState } from 'react';
@@ -188,7 +192,7 @@ export function HomeDashboard() {
           </p>
         </div>
         <Button type="button" onClick={() => setCreateModalOpen(true)} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <Plus size={16} /> Create Workspace
+          <Plus size={16} /> Create Team Workspace
         </Button>
       </div>
 
@@ -324,7 +328,7 @@ export function HomeDashboard() {
               description="Create your first workspace to organize sources, AI support, writing, references, and final documents."
             >
               <Button type="button" onClick={() => setCreateModalOpen(true)} style={{ marginTop: 12 }}>
-                <Plus size={14} /> Create Workspace
+                <Plus size={14} /> Create Academic Workspace
               </Button>
             </EmptyState>
           )}
@@ -600,11 +604,19 @@ export function ProjectsPage() {
       if (action === 'restore') return projectApi.restore(id);
       return projectApi.trash(id);
     },
-    onSuccess: invalidateProjects,
+    onSuccess: (_result, { id, action }) => {
+      if (action === 'trash') clearProjectClientState(queryClient, id);
+      if (action === 'restore') window.dispatchEvent(new CustomEvent('skilite:project-available', { detail: id }));
+      invalidateProjects();
+    },
   });
   const permanentDeleteMutation = useMutation({
     mutationFn: () => projectApi.permanentDelete(deleteProject!.id, deleteConfirm),
     onSuccess: () => {
+      const deletedId = deleteProject?.id;
+      if (deletedId) clearProjectClientState(queryClient, deletedId);
+      queryClient.invalidateQueries({ queryKey: ['recent-projects'] });
+      queryClient.invalidateQueries({ queryKey: ['workspaces'] });
       setDeleteProject(null);
       setDeleteConfirm('');
       invalidateProjects();
@@ -817,28 +829,27 @@ export function ProjectsPage() {
         onClose={() => setCreateModalOpen(false)}
         defaultWorkspaceId={workspace?.id}
       />
-      <Modal title="Permanently Delete Project" open={Boolean(deleteProject)} onClose={() => setDeleteProject(null)}>
+      <Modal title="Permanently Delete Project" open={Boolean(deleteProject)} onClose={() => setDeleteProject(null)} closeDisabled={permanentDeleteMutation.isPending}>
         {deleteProject ? (
           <div style={{ display: 'grid', gap: 12 }}>
             <p>
-              Permanently delete <strong>{deleteProject.title}</strong>? The backend will refuse this if documents,
-              reports, references, datasets, conversations, tasks, or audit-linked records still exist.
+              Permanently deleting <strong>{deleteProject.title}</strong> will also delete its reports, documents, conversations, references, generated content, project evidence and other project-owned data. This action cannot be undone.
             </p>
             {permanentDeleteMutation.isError ? (
-              <div className="alert danger">{(permanentDeleteMutation.error as Error).message}</div>
+              <div className="alert danger">{purgeErrorMessage(permanentDeleteMutation.error)}{(permanentDeleteMutation.error as Error & { requestId?: string }).requestId && ` (Request ${(permanentDeleteMutation.error as Error & { requestId?: string }).requestId})`}</div>
             ) : null}
             <Field label="Type project title or DELETE">
               <Input value={deleteConfirm} onChange={(event) => setDeleteConfirm(event.target.value)} />
             </Field>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <Button type="button" variant="secondary" onClick={() => setDeleteProject(null)}>Cancel</Button>
+              <Button type="button" variant="secondary" disabled={permanentDeleteMutation.isPending} onClick={() => setDeleteProject(null)}>Cancel</Button>
               <Button
                 type="button"
                 variant="danger"
                 disabled={permanentDeleteMutation.isPending || (deleteConfirm !== 'DELETE' && deleteConfirm !== deleteProject.title)}
                 onClick={() => permanentDeleteMutation.mutate()}
               >
-                Permanent Delete
+                {permanentDeleteMutation.isPending ? 'Deleting project...' : 'Permanent Delete'}
               </Button>
             </div>
           </div>
@@ -1181,7 +1192,7 @@ function EditProjectSetupModal({
   return (
     <Modal title={`Edit ${workspaceTypeLabel(project)} Setup`} open={open} onClose={onClose}>
       {open ? (
-        <EditProjectSetupForm onClose={onClose} project={project} projectId={projectId} />
+        <EditProjectSetupForm key={projectId} onClose={onClose} project={project} projectId={projectId} />
       ) : null}
     </Modal>
   );
@@ -1244,6 +1255,8 @@ function EditProjectSetupForm({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['project', projectId] });
       queryClient.invalidateQueries({ queryKey: ['project-dashboard', projectId] });
+      queryClient.invalidateQueries({ queryKey: ['academic-context', projectId] });
+      queryClient.invalidateQueries({ queryKey: ['report-quality'] });
       onClose();
     },
     onError: (err: Error) => setError(err.message),
@@ -1260,7 +1273,7 @@ function EditProjectSetupForm({
       description: description.trim() || undefined,
       workspaceType,
       projectType: workspaceType === 'ACADEMIC_PROJECT' ? projectType : undefined,
-      projectBrief: workspaceType === 'ACADEMIC_PROJECT' ? projectBrief : undefined,
+      projectBrief,
       institution: institution.trim() || undefined,
       department: department.trim() || undefined,
       programme: programme.trim() || undefined,
@@ -1292,7 +1305,7 @@ function EditProjectSetupForm({
         <Field label={workspaceType === 'COURSEWORK' ? 'Description / Instructions' : 'Description'}>
           <Textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} />
         </Field>
-        {workspaceType === 'ACADEMIC_PROJECT' && <><ProjectBriefFields value={projectBrief} onChange={setProjectBrief} software={projectType === 'SOFTWARE_SYSTEM_DEVELOPMENT'} /><Button type="button" onClick={() => briefMutation.mutate()} disabled={briefMutation.isPending}>Save Project Brief</Button></>}
+        <ProjectBriefFields workspaceType={workspaceType as import('../types/api').AcademicWorkspaceType} value={projectBrief} onChange={setProjectBrief} projectType={workspaceType === 'ACADEMIC_RESEARCH' ? 'RESEARCH_BASED_PROJECT' : projectType as AcademicProjectType} /><Button type="button" onClick={() => briefMutation.mutate()} disabled={briefMutation.isPending}>Save Project Brief</Button>{project && <><ProjectDecisions projectId={project.id} /><ProjectContextSummary projectId={project.id} /></>}
         {workspaceType === 'ACADEMIC_RESEARCH' ? (
           <>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>

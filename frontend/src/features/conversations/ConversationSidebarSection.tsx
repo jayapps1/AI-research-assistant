@@ -1,4 +1,4 @@
-import { useDeferredValue, useState, type KeyboardEvent } from 'react';
+import { useDeferredValue, useId, useState, type KeyboardEvent } from 'react';
 import { NavLink } from 'react-router-dom';
 import { Archive, MessageSquare, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
@@ -16,11 +16,13 @@ export function ConversationSidebarSection({ onNavigate }: { onNavigate: () => v
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<ConversationStatus>('ACTIVE');
   const [page, setPage] = useState(0);
+  const panelId = useId();
   const deferredQuery = useDeferredValue(query.trim());
 
   const conversationsQuery = useQuery({
     queryKey: ['conversations', 'sidebar', status, deferredQuery, page],
     queryFn: () => conversationApi.list({ status, q: deferredQuery || undefined, page, size: 12 }),
+    placeholderData: undefined,
   });
 
   const conversations = conversationsQuery.data?.content ?? [];
@@ -31,6 +33,21 @@ export function ConversationSidebarSection({ onNavigate }: { onNavigate: () => v
     if (event.key !== 'Enter') return;
     event.preventDefault();
     setPage(0);
+  }
+
+  function selectStatus(next: ConversationStatus) {
+    setStatus(next);
+    setPage(0);
+  }
+
+  function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const next = event.key === 'ArrowRight' ? (index + 1) % statusOptions.length
+      : event.key === 'ArrowLeft' ? (index + statusOptions.length - 1) % statusOptions.length
+      : event.key === 'Home' ? 0 : event.key === 'End' ? statusOptions.length - 1 : null;
+    if (next === null) return;
+    event.preventDefault();
+    selectStatus(statusOptions[next].value);
+    document.getElementById(`${panelId}-${statusOptions[next].value}`)?.focus();
   }
 
   return (
@@ -55,16 +72,19 @@ export function ConversationSidebarSection({ onNavigate }: { onNavigate: () => v
         />
       </label>
 
-      <div className="conversation-status-tabs" aria-label="Conversation status">
-        {statusOptions.map((option) => (
+      <div className="conversation-status-tabs" role="tablist" aria-label="Conversation status">
+        {statusOptions.map((option, index) => (
           <button
             key={option.value}
             type="button"
-            className={option.value === status ? 'active' : ''}
-            onClick={() => {
-              setStatus(option.value);
-              setPage(0);
-            }}
+            id={`${panelId}-${option.value}`}
+            role="tab"
+            aria-selected={option.value === status}
+            aria-controls={panelId}
+            tabIndex={option.value === status ? 0 : -1}
+            className="conversation-status-tab"
+            onClick={() => selectStatus(option.value)}
+            onKeyDown={(event) => handleTabKeyDown(event, index)}
           >
             {option.label}
           </button>
@@ -76,7 +96,7 @@ export function ConversationSidebarSection({ onNavigate }: { onNavigate: () => v
         <span>{statusOptions.find((option) => option.value === status)?.label ?? 'Recent'}</span>
       </div>
 
-      <div className="conversation-link-list" aria-busy={conversationsQuery.isFetching}>
+      <div className="conversation-link-list" id={panelId} role="tabpanel" aria-labelledby={`${panelId}-${status}`} aria-busy={conversationsQuery.isFetching}>
         {conversations.map((conversation) => (
           <NavLink
             key={conversation.id}
@@ -88,7 +108,9 @@ export function ConversationSidebarSection({ onNavigate }: { onNavigate: () => v
             <span>{conversation.title || 'Untitled conversation'}</span>
           </NavLink>
         ))}
-        {!conversationsQuery.isLoading && conversations.length === 0 ? (
+        {conversationsQuery.isLoading && <div className="conversation-empty" role="status">Loading conversations...</div>}
+        {conversationsQuery.isError && <div className="conversation-empty" role="alert">Unable to load conversations. <button type="button" onClick={() => void conversationsQuery.refetch()}>Retry</button></div>}
+        {!conversationsQuery.isLoading && !conversationsQuery.isError && conversations.length === 0 ? (
           <div className="conversation-empty">
             {deferredQuery ? 'No matches' : status === 'ACTIVE' ? 'No recent conversations' : `No ${status.toLowerCase()} conversations`}
           </div>

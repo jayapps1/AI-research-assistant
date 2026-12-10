@@ -26,6 +26,7 @@ import {
   reportApi,
 } from '../api/endpoints';
 import { AssistantResponse, AssistantSources } from '../components/AssistantResponse';
+import { TemporaryGenerationInstructions } from '../features/projects/TemporaryGenerationInstructions';
 import {
   Breadcrumbs,
   Button,
@@ -860,20 +861,15 @@ export function ResearchAssistantPage() {
                 </div>
               )}
 
-              {/* Custom Instructions */}
+              {/* Custom Instructions with Slash Commands & Autocomplete */}
               <div style={{ marginTop: 16 }}>
-                <Field label="Temporary generation instructions (optional)">
-                  <Textarea
-                    rows={3}
-                    maxLength={CUSTOM_INSTRUCTIONS_MAX + 1}
-                    placeholder="e.g., Focus on Ghanaian university studies; Use thematic organization; Compare quantitative vs qualitative findings; Write approx. 1,500 words."
-                    value={customInstructions}
-                    onChange={(e) => setCustomInstructions(e.target.value)}
-                  />
-                  <span className="muted" style={{ fontSize: '0.76rem' }}>
-                    {customInstructions.length}/{CUSTOM_INSTRUCTIONS_MAX} characters
-                  </span>
-                </Field>
+                <TemporaryGenerationInstructions
+                  {...{
+                    value: customInstructions,
+                    onChange: (val: string) => setCustomInstructions(val),
+                    sectionPurpose: selectedSection,
+                  }}
+                />
               </div>
 
               {/* Generate Action Button */}

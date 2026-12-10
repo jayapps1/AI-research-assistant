@@ -69,6 +69,7 @@ export const CitationNode = Node.create({
       citationKey: { default: null },
       label: { default: '' },
       metadataReviewRequired: { default: false },
+      clusterMember: { default: false },
     };
   },
 
@@ -96,14 +97,24 @@ export const CitationNode = Node.create({
         'data-reference-id': HTMLAttributes.referenceId,
         'data-citation-key': HTMLAttributes.citationKey,
         class: 'citation-node',
+        'data-cluster-member': HTMLAttributes.clusterMember ? 'true' : 'false',
         style:
-          'display: inline-flex; align-items: center; padding: 1px 6px; margin: 0 2px; font-weight: 600; font-size: 0.85em; border-radius: 4px; background: rgba(59, 130, 246, 0.12); color: #2563eb; border: 1px solid rgba(59, 130, 246, 0.3); cursor: pointer; user-select: none;',
+          (HTMLAttributes.clusterMember && !HTMLAttributes.label ? 'display:none !important;' : '') + 'display: inline-flex; align-items: center; padding: 1px 6px; margin: 0 2px; font-weight: 600; font-size: 0.85em; border-radius: 4px; background: rgba(59, 130, 246, 0.12); color: #2563eb; border: 1px solid rgba(59, 130, 246, 0.3); cursor: pointer; user-select: none;',
       }),
-      /citation metadata needs review/i.test(HTMLAttributes.label || '') ? '?' : HTMLAttributes.label || '?',
+      HTMLAttributes.clusterMember && !HTMLAttributes.label ? '' : /citation metadata needs review/i.test(HTMLAttributes.label || '') ? '?' : HTMLAttributes.label || '?',
     ];
   },
 });
 
+export const ArtifactCaptionNode = Node.create({
+  name: 'caption', group: 'block', content: 'inline*',
+  addAttributes() { return { captionFor: { default: null } }; },
+  parseHTML() { return [{ tag: 'p[data-artifact-caption]', getAttrs: element => ({ captionFor: (element as HTMLElement).getAttribute('data-artifact-caption') }) }]; },
+  renderHTML({ HTMLAttributes }) { return ['p', { 'data-artifact-caption': HTMLAttributes.captionFor, class: 'artifact-caption' }, 0]; },
+});
+export const AcademicTable = Table.extend({
+  addAttributes() { return { ...this.parent?.(), evidenceId: { default: null }, caption: { default: '' }, tableLabel: { default: 'Table' }, sourceNote: { default: '' }, provenance: { default: null } }; },
+});
 export const FigureNode = Node.create({
   name: 'figure',
   group: 'block',
@@ -123,6 +134,8 @@ export const FigureNode = Node.create({
       width: { default: '100%' },
       structuredDefinition: { default: '' },
       definitionFormat: { default: '' },
+      artifactType: { default: 'IMAGE' },
+      provenance: { default: null },
     };
   },
 
@@ -145,6 +158,8 @@ export const FigureNode = Node.create({
             width: img?.style.width || element.getAttribute('data-width') || '100%',
             structuredDefinition: element.getAttribute('data-structured-definition') || '',
             definitionFormat: element.getAttribute('data-definition-format') || '',
+            artifactType: element.getAttribute('data-artifact-type') || 'IMAGE',
+            provenance: (() => { try { return JSON.parse(element.getAttribute('data-provenance') || 'null'); } catch { return null; } })(),
           };
         },
       },
@@ -170,6 +185,8 @@ export const FigureNode = Node.create({
         'data-width': HTMLAttributes.width || '100%',
         'data-structured-definition': HTMLAttributes.structuredDefinition,
         'data-definition-format': HTMLAttributes.definitionFormat,
+        'data-artifact-type': HTMLAttributes.artifactType,
+        'data-provenance': HTMLAttributes.provenance ? JSON.stringify(HTMLAttributes.provenance) : '',
         class: 'report-figure-block',
         style: `display: flex; flex-direction: column; align-items: ${HTMLAttributes.alignment === 'left' ? 'flex-start' : HTMLAttributes.alignment === 'right' ? 'flex-end' : 'center'}; margin: 18px 0; text-align: center;`,
       }),
@@ -308,6 +325,16 @@ const AcademicFormattingExtension = Extension.create({
   addGlobalAttributes() {
     return [
       {
+        types: ['paragraph', 'heading', 'blockquote', 'orderedList', 'bulletList', 'table'],
+        attributes: {
+          generatedBibliography: {
+            default: null,
+            parseHTML: element => element.getAttribute('data-generated-bibliography') === 'true' || null,
+            renderHTML: attributes => attributes.generatedBibliography ? { 'data-generated-bibliography': 'true' } : {},
+          },
+        },
+      },
+      {
         types: ['textStyle'],
         attributes: {
           fontFamily: {
@@ -325,6 +352,7 @@ const AcademicFormattingExtension = Extension.create({
       {
         types: ['paragraph', 'heading', 'blockquote'],
         attributes: {
+
           lineHeight: {
             default: null,
             parseHTML: (element) => element.style.lineHeight || null,
@@ -729,7 +757,7 @@ export function ReportRichEditor({
       TextAlign.configure({
         types: ['heading', 'paragraph'],
       }),
-      Table.configure({
+      AcademicTable.configure({
         resizable: true,
       }),
       TableRow,
@@ -740,6 +768,7 @@ export function ReportRichEditor({
       }),
       CitationNode,
       FigureNode,
+      ArtifactCaptionNode,
       FigureReferenceNode,
       PageBreakNode,
       SectionBreakNode,
@@ -812,6 +841,7 @@ export function ReportRichEditor({
     let animationFrame = 0;
 
     const updatePagination = () => {
+      if (!editor.isInitialized || editor.isDestroyed) return;
       const dom = editor.view.dom as HTMLElement;
       const topLevelNodes = Array.from(dom.children).filter((child) => {
         const element = child as HTMLElement;
@@ -885,10 +915,14 @@ export function ReportRichEditor({
     schedule();
     // Hydration suppresses autosave/update events, but its canonical break nodes still need pagination.
     editor.on('transaction', onDocumentTransaction);
+    editor.on('create', schedule);
+    editor.on('mount', schedule);
     window.addEventListener('resize', schedule);
     return () => {
       window.cancelAnimationFrame(animationFrame);
       editor.off('transaction', onDocumentTransaction);
+      editor.off('create', schedule);
+      editor.off('mount', schedule);
       window.removeEventListener('resize', schedule);
     };
   }, [editor, marginBottomPx, marginTopPx, pageBodyHeightPx, zoomScale]);
@@ -909,7 +943,7 @@ export function ReportRichEditor({
   }, [zoomMode]);
 
   useEffect(() => {
-    if (!editor) return;
+    if (!editor || readOnly) return;
     const onKeyDown = (event: KeyboardEvent) => {
       const isMod = event.ctrlKey || event.metaKey;
       if (!isMod) return;
@@ -923,10 +957,22 @@ export function ReportRichEditor({
         setFindOpen(true);
       }
     };
-    const dom = editor.view.dom;
-    dom.addEventListener('keydown', onKeyDown);
-    return () => dom.removeEventListener('keydown', onKeyDown);
-  }, [editor, saveSnapshot]);
+    let dom: HTMLElement | undefined;
+    const attach = () => {
+      if (editor.isDestroyed) return;
+      dom?.removeEventListener('keydown', onKeyDown);
+      dom = editor.view.dom;
+      dom.addEventListener('keydown', onKeyDown);
+    };
+    attach();
+    editor.on('mount', attach);
+    editor.on('create', attach);
+    return () => {
+      editor.off('mount', attach);
+      editor.off('create', attach);
+      dom?.removeEventListener('keydown', onKeyDown);
+    };
+  }, [editor, readOnly, saveSnapshot]);
 
   if (!editor) {
     return <div style={{ padding: '2rem', textAlign: 'center' }}>Loading rich document editor...</div>;

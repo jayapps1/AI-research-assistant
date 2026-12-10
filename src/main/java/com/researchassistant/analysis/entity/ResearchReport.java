@@ -32,6 +32,8 @@ public class ResearchReport {
     private String title;
     @Enumerated(EnumType.STRING) @Column(nullable = false, length = 60)
     private ResearchReportType type = ResearchReportType.FINAL_YEAR_PROJECT;
+    @Column(name = "document_type_confirmed", nullable = false)
+    private boolean documentTypeConfirmed;
     @Enumerated(EnumType.STRING) @Column(nullable = false, length = 40)
     private ResearchReportStatus status = ResearchReportStatus.DRAFT;
     @Column(name = "institution_name", length = 255)

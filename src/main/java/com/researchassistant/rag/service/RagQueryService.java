@@ -158,6 +158,19 @@ public class RagQueryService {
         this.usageRecordingServiceProvider = usageRecordingServiceProvider;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.researchassistant.academic.context.AcademicContextService academicContexts;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.researchassistant.academic.context.ProjectContextSelector academicSelector;
+
+    private String academicQuestion(String question,RagConversation conversation,User user,SubmitRagQueryRequest request,
+            com.researchassistant.analysis.entity.SectionSemanticPurpose purpose) {
+        if(request.academicContextIncluded()||academicContexts==null)return question;
+        var context=academicContexts.load(conversation.getProject().getId(),null,user,false);
+        return question+academicSelector.select(context,purpose,question)
+                +com.researchassistant.analysis.service.AcademicDocumentPolicy.guidance(context.documentType());
+    }
+
     @Transactional(noRollbackFor = {
             com.researchassistant.ai.exception.AiGenerationException.class,
             RagVerificationException.class,
@@ -245,6 +258,7 @@ public class RagQueryService {
     ) {
         String question = request.question().trim();
         RagConversation conversation = authorizationService.requireOwnConversation(conversationId, user);
+        question=academicQuestion(question,conversation,user,request,com.researchassistant.analysis.entity.SectionSemanticPurpose.LITERATURE_REVIEW);
         RetrievalScopeType scopeType = request.scopeType() == null
                 ? RetrievalScopeType.PROJECT_ALL_DOCUMENTS
                 : request.scopeType();
@@ -284,6 +298,7 @@ public class RagQueryService {
         String question = request.question().trim();
         RagConversation conversation =
                 authorizationService.requireOwnConversation(conversationId, user);
+        question=academicQuestion(question,conversation,user,request,com.researchassistant.analysis.entity.SectionSemanticPurpose.CUSTOM);
         RetrievalScopeType scopeType = request.scopeType() == null
                 ? RetrievalScopeType.PROJECT_ALL_DOCUMENTS
                 : request.scopeType();
@@ -810,7 +825,7 @@ public class RagQueryService {
             citation.setAnswer(answer);
             citation.setEvidence(queryEvidence);
             citation.setCitationOrdinal(citationOrdinal++);
-            citation.setClaimText("Evidence reference E" + evidenceOrdinal);
+            citation.setClaimText(com.researchassistant.rag.citation.ClaimEvidenceTrace.claims(draft, evidenceOrdinal));
             citation.setSupportingTextSnapshot(queryEvidence.getTextSnapshot());
             citations.add(citation);
         }

@@ -1,0 +1,64 @@
+Journal of Agriculture and Food Research 18 (2024) 101286
+Available online 8 July 2024
+2666-1543/© 2024 The Authors. Published by Elsevier B.V. This is an open access article under the CC BY-NC-ND license (http://creativecommons.org/licenses/by-
+nc-nd/4.0/).
+Digitalisation in agriculture: A scoping review of technologies in practice,
+challenges, and opportunities for smallholder farmers in sub-saharan africa
+Dennis Junior Choruma a,b,*, Tinashe Lindel Dirwai a,b, Munyaradzi Junia Mutenje c,
+Maysoun Mustafa d, Vimbayi Grace Petrova Chimonyo b,e, Inga Jacobs-Mata f,
+Tafadzwanashe Mabhaudhi b,g,**
+a International Water Management Institute (IWMI), 12.5 km Peg, Mt Pleasant, Harare, Zimbabwe
+b Centre for Transformative Agricultural and Food Systems, University of KwaZulu-Natal, P.Bag X01, Scottsville, Pietermaritzburg, 3209, South Africa
+c International Water Management Institute (IWMI), M8X3+692, IITA- Ngwerere Road, Kabangwe, Lusaka, Zambia
+d School of Biosciences, University of Nottingham Malaysia, Semenyih, Selangor, Malaysia
+e International Maize and Wheat Improvement Centre (CIMMYT), 12.5 km Peg, Mt Pleasant, Harare, Zimbabwe
+f International Water Management Institute (IWMI), 333 Grosvenor Road, Hatfield Gardens, Pretoria, 0018, South Africa
+g Centre on Climate Change and Planetary Health, London School of Hygiene and Tropical Medicine, London, United Kingdom
+A R T I C L E I N F O
+Keywords:
+Digital agriculture
+Digital technologies
+Sustainable agriculture
+Smart agriculture
+A B S T R A C T
+Digitalisation in agriculture is transforming the way farming is practised worldwide, and its potential benefits for
+smallholder farmers in sub-Saharan Africa (SSA) are particularly promising. Yet, scientific evidence on the digital
+technologies utilised by smallholder food producers in SSA and the associated challenges still needs improve
+ment. This review attempts to provide a thorough overview of the technologies currently being employed by
+smallholder farmers in SSA while also exploring the associated challenges and opportunities. Through a sys
+tematic literature search, 27 relevant studies were analysed to identify the region-wise current technologies,
+challenges, and opportunities. Results show that various digital technologies are employed, including digital
+extension services and digital marketing of agricultural products. These technologies improve access to infor
+mation and markets and enhance productivity. However, challenges hinder widespread adoption. Limited
+internet connectivity, low digital literacy, inadequate infrastructure, and affordability issues impede progress.
+Gender disparities further limit the equitable distribution of digitalisation benefits. Despite these challenges,
+significant opportunities arise from adopting digital technologies. The potential advantages are market access,
+better decision-making capabilities, and increased income and livelihoods. Digitalisation offers transformative
+possibilities for smallholder farmers in SSA. Overcoming barriers such as limited connectivity and low digital
+literacy is crucial. By harnessing the opportunities digital technologies can offer, the livelihoods of smallholder
+farmers can be uplifted, contributing to the growth of agriculture in SSA.
+1. Introduction
+Digitalisation, the term for the growing use of digital technologies, is
+fast changing many aspects of the economy, including agriculture. In
+agriculture, digitalisation is revolutionising the industry by improving
+the productivity, efficiency, and sustainability of how food is grown [1,
+2]. In the global north, digital technologies improve farm-level deci
+sion-making by giving farmers access to real-time weather, market
+pricing, and agricultural extension services. For example, in China,
+unmanned aerial vehicles (UAVs) are being utilised to identify weeds
+and facilitate early removal (Wang et al., 2022), while in Germany,
+robots are being used to milk cattle, saving labour and time (Langer &
+Kühl, 2023). However, Sub-Saharan Africa (SSA) has not experienced
+similar progress in the digitalisation of agriculture and still lags in
+applying digital technologies in agriculture [3].
+In SSA, where agriculture is a critical sector that employs a large part
+of the population (Shimeles et al., 2018), digitalisation offers opportu
+nities to overcome some of the challenges experienced by smallholder
+* Corresponding author. International Water Management Institute (IWMI), 333 Grosvenor Road, Hatfield Gardens, Pretoria, 0018, South Africa.
+** Corresponding author. Centre on Climate Change and Planetary Health, London School of Hygiene and Tropical Medicine, London, United Kingdom
+E-mail addresses: d.choruma@cgiar.org (D.J. Choruma), Tafadzwanashe.Mabhaudhi@lshtm.ac.uk (T. Mabhaudhi).
+Contents lists available at ScienceDirect
+Journal of Agriculture and Food Research
+journal homepage: www.sciencedirect.com/journal/journal-of-agriculture-and-food-research
+https://doi.org/10.1016/j.jafr.2024.101286
+Received 21 February 2024; Received in revised form 3 June 2024; Accepted 5 July 2024

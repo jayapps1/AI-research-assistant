@@ -409,58 +409,7 @@ public class AcademicGeneratedFigureService {
     }
 
     private byte[] renderSimplePng(GeneratedFigureSpec spec) {
-        List<String> labels = extractDiagramLabels(spec.definition());
-        if (labels.isEmpty()) {
-            labels = List.of(spec.title(), "Supported concepts", "Academic interpretation");
-        }
-        int width = Math.max(900, labels.size() * 230 + 120);
-        int height = 320;
-        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = image.createGraphics();
-        try {
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g.setColor(Color.WHITE);
-            g.fillRect(0, 0, width, height);
-            g.setFont(new Font("Arial", Font.BOLD, 22));
-            g.setColor(new Color(17, 24, 39));
-            drawCentered(g, spec.title(), width / 2, 42, width - 80);
-            int boxWidth = 210;
-            int boxHeight = 62;
-            int gap = 38;
-            int total = labels.size() * boxWidth + (labels.size() - 1) * gap;
-            int x = Math.max(40, (width - total) / 2);
-            int y = 120;
-            for (int i = 0; i < labels.size(); i++) {
-                g.setColor(new Color(238, 242, 255));
-                g.fillRoundRect(x, y, boxWidth, boxHeight, 10, 10);
-                g.setColor(new Color(71, 85, 105));
-                g.drawRoundRect(x, y, boxWidth, boxHeight, 10, 10);
-                g.setFont(new Font("Arial", Font.PLAIN, 14));
-                g.setColor(new Color(17, 24, 39));
-                drawCentered(g, shortText(labels.get(i), 32), x + boxWidth / 2, y + 38, boxWidth - 16);
-                if (i + 1 < labels.size()) {
-                    int x1 = x + boxWidth;
-                    int x2 = x + boxWidth + gap;
-                    int midY = y + boxHeight / 2;
-                    g.setColor(new Color(51, 65, 85));
-                    g.drawLine(x1, midY, x2, midY);
-                    g.fillPolygon(new int[]{x2, x2 - 9, x2 - 9}, new int[]{midY, midY - 6, midY + 6}, 3);
-                }
-                x += boxWidth + gap;
-            }
-            g.setFont(new Font("Arial", Font.PLAIN, 13));
-            g.setColor(new Color(71, 85, 105));
-            drawCentered(g, spec.caption(), width / 2, 258, width - 100);
-        } finally {
-            g.dispose();
-        }
-        try {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            ImageIO.write(image, "png", out);
-            return out.toByteArray();
-        } catch (Exception exception) {
-            return renderSimpleSvg(spec).getBytes(StandardCharsets.UTF_8);
-        }
+        return new com.researchassistant.academic.artifact.AcademicArtifactRenderer().diagram(extractDiagramLabels(spec.definition()));
     }
 
     private void drawCentered(Graphics2D g, String text, int centerX, int baselineY, int maxWidth) {

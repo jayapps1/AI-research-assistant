@@ -35,6 +35,9 @@ class ReferenceCoreServiceTests {
         assertThat(service.normalizeDoi("https://doi.org/10.1000/ABC")).isEqualTo("10.1000/abc");
         assertThat(service.normalizeDoi("doi:10.1000/ABC")).isEqualTo("10.1000/abc");
         assertThat(service.normalizeDoi("10.1000/ABC")).isEqualTo("10.1000/abc");
+        assertThat(service.normalizeDoi(" DOI: https://doi.org/10.1000/ABC ")).isEqualTo("10.1000/abc");
+        assertThat(service.normalizeDoi("doi.org/10.1000/ABC")).isEqualTo("10.1000/abc");
+        assertThat(service.normalizeDoi("http://dx.doi.org/10.1000/ABC")).isEqualTo("10.1000/abc");
     }
 
     @Test
@@ -49,7 +52,8 @@ class ReferenceCoreServiceTests {
         var citation = new CitationFormattingService(authors)
                 .format(entry, CitationStyle.APA_7, CitationContext.REFERENCE_LIST, null);
 
-        assertThat(citation.text()).contains("Known title");
+        assertThat(citation.text()).isEmpty();
+        assertThat(entry.getTitle()).isEqualTo("Known title");
         assertThat(citation.warnings()).contains("Missing author.", "Missing publication year.");
         assertThat(citation.metadataComplete()).isFalse();
     }
@@ -98,7 +102,7 @@ class ReferenceCoreServiceTests {
         var citation = new CitationFormattingService(authors)
                 .format(entry, CitationStyle.APA_7, CitationContext.REFERENCE_LIST, null);
 
-        assertThat(citation.text()).contains("[Title unavailable]");
+        assertThat(citation.text()).isEmpty();
         assertThat(citation.text()).doesNotContain("fire2020.pdf");
         assertThat(citation.metadataComplete()).isFalse();
     }
@@ -118,7 +122,7 @@ class ReferenceCoreServiceTests {
         var citation = new CitationFormattingService(authors)
                 .format(entry, CitationStyle.APA_7, CitationContext.REFERENCE_LIST, null);
 
-        assertThat(citation.text()).contains("[Title unavailable]");
+        assertThat(citation.text()).isEmpty();
         assertThat(citation.text()).doesNotContain("equipment2009");
         assertThat(citation.warnings()).contains("Missing title.");
     }
@@ -217,7 +221,7 @@ class ReferenceCoreServiceTests {
         var citation = new CitationFormattingService(authors)
                 .format(entry, CitationStyle.APA_7, CitationContext.REFERENCE_LIST, null);
 
-        assertThat(citation.text()).contains("[Title unavailable]");
+        assertThat(citation.text()).isEmpty();
         assertThat(citation.text()).doesNotContain("Source details pending");
         assertThat(citation.text()).doesNotContain("[Reference metadata incomplete");
         assertThat(citation.warnings()).contains("Missing or invalid author.", "Missing title.");

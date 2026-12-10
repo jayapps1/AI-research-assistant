@@ -549,7 +549,8 @@ public class DashboardService {
                 project.getCreatedBy().getId(),
                 role,
                 project.getCreatedAt(),
-                project.getUpdatedAt()
+                project.getUpdatedAt(),
+                com.researchassistant.project.dto.ProjectBriefDto.from(project.getProjectBrief())
         );
     }
 

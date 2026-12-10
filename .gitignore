@@ -49,3 +49,21 @@ frontend/.env.local
 frontend/*.log
 .ai/
 run_server.cmd
+
+# Local verification artifacts and editor recovery copies
+*~
+frontend/dist_*/
+/draft-assistant-*.png
+/scratch-token.txt
+/purge-*.txt
+/purge-final-db-check.sql
+
+# Local build output, editor backups, and verification artifacts
+frontend/dist_*/
+*~
+/scratch-token.txt
+/draft-assistant-*.png
+/purge-final-db-check.sql
+/purge-final-db-check.txt
+/purge-fk-audit.txt
+/purge-scope-audit.txt

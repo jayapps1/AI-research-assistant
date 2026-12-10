@@ -40,6 +40,10 @@ public class MethodologyService {
     private final MethodologyConsistencyService consistencyService;
     private final SampleSizeCalculator calculator;
     private final ObjectProvider<RagQueryService> ragQueryServiceProvider;
+    @org.springframework.beans.factory.annotation.Autowired private com.researchassistant.analysis.service.AcademicSectionGenerationService academicGeneration;
+    @org.springframework.beans.factory.annotation.Autowired private com.researchassistant.project.service.ResearchProjectService projectService;
+    @org.springframework.beans.factory.annotation.Autowired private com.researchassistant.academic.context.ProjectDecisionService decisions;
+    @org.springframework.beans.factory.annotation.Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     public MethodologyService(
             ProjectAuthorizationService authorizationService,
@@ -71,6 +75,8 @@ public class MethodologyService {
     public MethodologyResponse create(UUID projectId, User user, CreateMethodologyRequest request) {
         ProjectAuthorizationContext context = authorizationService.requireProjectEditor(projectId, user);
         Methodology methodology = new Methodology();
+        if(jdbc!=null)jdbc.queryForObject("select id from research_projects where id=? for update",UUID.class,projectId);
+        methodology.setRevisionNumber(methodologyRepository.findAllByProjectIdOrderByRevisionNumberDesc(projectId).stream().mapToInt(Methodology::getRevisionNumber).max().orElse(0)+1);
         methodology.setProject(context.project());
         if (request.researchProblemId() != null) {
             ResearchProblem problem = problemRepository.findById(request.researchProblemId()).orElseThrow(() -> new ResourceNotFoundException("Research problem not found."));
@@ -86,6 +92,26 @@ public class MethodologyService {
         methodology.setRationale(request.rationale());
         methodology.setOrigin(origin(request.origin()));
         methodology.setCreatedBy(user);
+        if(request.projectDetails()!=null){
+            boolean approved=methodology.getOrigin()==ContentOrigin.USER;
+            if(approved){
+                var brief=com.researchassistant.project.dto.ProjectBriefDto.from(context.project().getProjectBrief());
+                if(brief==null)brief=com.researchassistant.project.dto.ProjectBriefDto.empty();
+                var details=new ArrayList<>(brief.customDetails());
+                for(var incoming:request.projectDetails()){
+                    if(incoming.values().isEmpty())continue; // Blank optional form rows are not a decision-withdrawal action.
+                    var old=details.stream().filter(d->com.researchassistant.academic.context.ProjectDecisionService.key(d.label()).equals(com.researchassistant.academic.context.ProjectDecisionService.key(incoming.label()))).findFirst();
+                    if(old.isPresent()){details.remove(old.get());var d=old.get();details.add(new com.researchassistant.project.dto.ProjectBriefDto.Detail(d.label(),incoming.value(),d.fieldKey(),d.type(),d.category(),d.status(),incoming.values(),d.options()));}
+                    else if(!incoming.values().isEmpty())details.add(incoming);
+                }
+                if(details.size()>40)throw new IllegalArgumentException("Project Brief supports up to forty custom details. Review existing fields before adding more.");
+                projectService.updateProjectBrief(projectId,user,brief.withCustomDetails(details));
+            }
+            for(var detail:request.projectDetails())if(!detail.values().isEmpty()){
+                boolean same=decisions.forProject(projectId).stream().anyMatch(d->d.status().equals("APPROVED")&&com.researchassistant.academic.context.ProjectDecisionService.key(d.label()).equals(com.researchassistant.academic.context.ProjectDecisionService.key(detail.label()))&&d.value().equals(String.join("; ",detail.values())));
+                if(!same)decisions.create(projectId,user,new com.researchassistant.academic.context.ProjectDecisionService.Request(detail.label(),String.join("; ",detail.values()),approved?com.researchassistant.academic.context.ProjectDecisionService.Origin.USER_APPROVED:com.researchassistant.academic.context.ProjectDecisionService.Origin.AI_PROPOSED));
+            }
+        }
         return response(methodologyRepository.save(methodology));
     }
 
@@ -275,127 +301,25 @@ public class MethodologyService {
         return methodResponse(method);
     }
 
-    @Transactional
-    public Map<String, Object> generateMethodology(UUID projectId, User user) {
-        ProjectAuthorizationContext context = authorizationService.requireProjectEditor(projectId, user);
-        ResearchProject project = context.project();
-        String title = project.getTitle() != null ? project.getTitle() : "Research Study";
-        String researchType = project.getResearchType() != null ? project.getResearchType() : "SOFTWARE_SYSTEM_PROJECT";
-        boolean isSoftware = "SOFTWARE_SYSTEM_PROJECT".equalsIgnoreCase(researchType);
-
-        String problem = problemRepository.findAllByProjectId(projectId).stream()
-                .max(Comparator.comparing(ResearchProblem::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder())))
-                .map(ResearchProblem::getStatement)
-                .orElse(project.getDescription() != null ? project.getDescription() : "");
-
-        List<String> objectives = objectiveRepository.findAllByProjectId(projectId).stream()
-                .sorted(Comparator.comparingInt(ResearchObjective::getDisplayOrder))
-                .map(ResearchObjective::getText)
-                .toList();
-
-        // Call RAG if available
-        String groundedText = null;
-        RagQueryService ragService = ragQueryServiceProvider.getIfAvailable();
-        if (ragService != null) {
-            try {
-                String prompt = "Synthesize an empirical and technical methodology for this project based on the uploaded literature.\n"
-                        + "Project Title: " + title + "\n"
-                        + "Research Type: " + researchType + "\n"
-                        + "Problem: " + problem + "\n"
-                        + "Objectives: " + String.join("; ", objectives) + "\n\n"
-                        + "Provide a comprehensive methodology specification covering:\n"
-                        + "1. Research Approach & Methodological Paradigm\n"
-                        + "2. Design Classification & Operational Workflow\n"
-                        + "3. Target Population & Domain Context\n"
-                        + "4. Sampling Strategy & Recommended Sample Size\n"
-                        + "5. Data Collection Strategy & Measurement Instruments\n"
-                        + (isSoftware ? "6. System Architecture & Tech Stack\n7. Functional Specifications & Testing Strategy" : "6. Data Analysis Plan & Validity Measures");
-
-                SubmitRagQueryRequest ragRequest = new SubmitRagQueryRequest(
-                        prompt,
-                        RetrievalScopeType.PROJECT_ALL_DOCUMENTS,
-                        null,
-                        10,
-                        title + " methodology architecture sampling data collection"
-                );
-                GroundedAnswerResponse answer = ragService.submitForProject(projectId, user, ragRequest, "Generate Research Methodology");
-                if (answer != null && answer.answer() != null && !answer.answer().isBlank()) {
-                    groundedText = answer.answer();
-                }
-            } catch (Exception ignored) {
-                // Graceful fallback to domain synthesis
-            }
-        }
-
-        // Formulate structured methodology attributes
-        ResearchApproach approach = isSoftware ? ResearchApproach.MIXED_METHODS : ResearchApproach.QUANTITATIVE;
-        ResearchDesignType designType = isSoftware ? ResearchDesignType.CASE_STUDY : ResearchDesignType.MIXED_METHODS_EXPLORATORY_SEQUENTIAL;
-        String designDesc = groundedText != null ? groundedText :
-                (isSoftware
-                        ? "This project adopts a Design Science Research Methodology (DSRM) combining agile iterative system development with empirical stakeholder evaluation to address direct farmer-to-buyer agricultural marketplace challenges."
-                        : "This study utilizes an exploratory sequential mixed-methods design integrating quantitative surveys with qualitative key-informant interviews.");
-
-        String targetPop = isSoftware
-                ? "Smallholder agricultural producers, commercial crop buyers, cooperative managers, and regional market extension officers."
-                : "Active agricultural producers, market intermediaries, and local agribusiness enterprises within the study area.";
-
-        String samplingTech = "Stratified Purposive Sampling combined with Snowball Sampling for hard-to-reach rural producer communities.";
-        int sampleSize = 180;
-        String dataColStrat = "Multi-source triangulation incorporating structured survey questionnaires, semi-structured key-informant interviews, transactional log analytics, and user acceptance testing (UAT) sessions.";
-
-        String sysArch = isSoftware
-                ? "Three-tier modular microservices architecture: (1) Presentation layer built with React/TypeScript; (2) Application and API service layer powered by Spring Boot REST microservices with Redis caching; (3) Persistence layer leveraging PostgreSQL with spatial indexing."
-                : "Decentralized data management repository with secure encrypted cloud storage.";
-
-        String funcReq = isSoftware
-                ? "User registration and verified profile management (farmers, buyers, logistics); Real-time commodity listing with pricing, grade, and geographic availability; Direct order placement and escrow transaction negotiation; Automated SMS/USSD notification bridge for non-smartphone producers; Visual sales analytics dashboard."
-                : "Standardized data intake forms, audit logging, and researcher access control.";
-
-        String techStack = isSoftware
-                ? "Frontend: React 18, TypeScript, TailwindCSS/Vanilla CSS; Backend: Java 21, Spring Boot 3, Spring Security (JWT/TOTP); Database: PostgreSQL 16; Infrastructure: Docker, Redis, Nginx."
-                : "R, Python (Pandas/Scikit-learn), SPSS, and Postgres.";
-
-        String testStrat = isSoftware
-                ? "Comprehensive testing strategy: Unit and integration testing using JUnit 5 and Mockito; API contract testing; Automated frontend end-to-end tests; System usability scale (SUS) evaluation with 30 representative agricultural users."
-                : "Cronbach's alpha reliability analysis, content validity indexing (CVI), and triangulated member checking.";
-
-        // Upsert Methodology entity
-        List<Methodology> existing = methodologyRepository.findAllByProjectIdOrderByRevisionNumberDesc(projectId);
-        Methodology m = existing.isEmpty() ? new Methodology() : existing.get(0);
-        if (m.getProject() == null) {
-            m.setProject(project);
-            m.setCreatedBy(user);
-        }
-        m.setTitle(title + " Methodology");
-        m.setApproach(approach);
-        m.setDesignType(designType);
-        m.setDesignDescription(designDesc);
-        m.setStudySetting(project.getStudyArea() != null ? project.getStudyArea() : "Agricultural value chain districts");
-        m.setRationale("Selected design provides direct alignment with the study objectives, enabling both rigorous technical artifact evaluation and empirical stakeholder assessment.");
-        m.setOrigin(ContentOrigin.AI_GENERATED);
-        methodologyRepository.save(m);
-
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("approach", approach.name());
-        result.put("designType", designType.name());
-        result.put("designDescription", designDesc);
-        result.put("studySetting", m.getStudySetting());
-        result.put("rationale", m.getRationale());
-        result.put("targetPopulation", targetPop);
-        result.put("samplingTechnique", samplingTech);
-        result.put("sampleSize", sampleSize);
-        result.put("dataCollectionStrategy", dataColStrat);
-        result.put("systemArchitecture", sysArch);
-        result.put("functionalRequirements", funcReq);
-        result.put("techStack", techStack);
-        result.put("testingStrategy", testStrat);
-        return result;
+    /** Same canonical engine as document sections; provider failures propagate and no project data is saved. */
+    public Map<String,Object> generateMethodology(UUID projectId,User user) {
+        return previewMethod(projectId,user,com.researchassistant.analysis.entity.SectionSemanticPurpose.METHODOLOGY,"Methodology Draft");
     }
-
+    private Map<String,Object> previewMethod(UUID projectId,User user,com.researchassistant.analysis.entity.SectionSemanticPurpose purpose,String heading) {
+        var project=authorizationService.requireProjectEditor(projectId,user).project();
+        var draft=academicGeneration.generate(new com.researchassistant.analysis.service.AcademicSectionGenerationService.AcademicSectionGenerationContext(
+            project.getWorkspace().getId(),project.getWorkspaceType(),projectId,project.getAcademicProjectType(),null,null,
+            purpose.defaultSectionType(),purpose,
+            com.researchassistant.analysis.entity.SectionGenerationPolicy.CONTEXTUAL_AI,heading,null,null,
+            project.getTitle(),project.getDescription(),project.getResearchAim(),List.of(),List.of(),null,project.getStudyArea(),project.getResearchType(),null,0,0,
+            "Follow the actual project type and active institutional requirements; template headings never supply facts.","PROJECT_ALL_DOCUMENTS",Set.of(),
+            "Produce a reviewable methodology draft from supplied project facts and USER-APPROVED decisions. Keep approved choices. Missing population, sample size, methods, tools, technology, dates and results remain unknown. Clearly separate optional AI suggestions from approved decisions. Never invent values to fill required headings. This is a preview; nothing is saved.",10,"PREVIEW"),user);
+        var result=new LinkedHashMap<String,Object>();result.put("draftText",draft.draftText());result.put("previewQueryId",draft.previewQueryId());result.put("citations",draft.citations());result.put("status","AI_PROPOSED");result.put("persisted",false);return result;
+    }
     public Object generateDataCollection(UUID methodologyId, User user) {
         Methodology methodology = methodology(methodologyId);
         authorizationService.requireProjectEditor(methodology.getProject().getId(), user);
-        throw new RagCapabilityUnavailableException("Data collection method generation is not enabled.");
+        return previewMethod(methodology.getProject().getId(),user,com.researchassistant.analysis.entity.SectionSemanticPurpose.DATA_COLLECTION_METHOD,"Data Collection Methods Draft");
     }
 
     private Methodology methodology(UUID id) { return methodologyRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Methodology not found.")); }

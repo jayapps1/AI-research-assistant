@@ -20,18 +20,21 @@ import java.util.UUID;
 public class ProjectReferenceRegistryService {
 
     private final ReferenceEntryRepository entryRepository;
+    private final com.researchassistant.reference.metadata.ReferenceMetadataAssessmentService metadata;
     private final ReferenceAuthorRepository authorRepository;
     private final ProjectReferenceRepository projectReferenceRepository;
     private final ReferenceSourceLinkRepository sourceLinkRepository;
     private final ReferenceNormalizationService normalizationService;
+    @org.springframework.beans.factory.annotation.Autowired private com.researchassistant.reference.metadata.ReferenceIdentityService identities;
 
     public ProjectReferenceRegistryService(
             ReferenceEntryRepository entryRepository,
             ReferenceAuthorRepository authorRepository,
             ProjectReferenceRepository projectReferenceRepository,
             ReferenceSourceLinkRepository sourceLinkRepository,
-            ReferenceNormalizationService normalizationService
+            ReferenceNormalizationService normalizationService, com.researchassistant.reference.metadata.ReferenceMetadataAssessmentService metadata
     ) {
+        this.metadata=metadata;
         this.entryRepository = entryRepository;
         this.authorRepository = authorRepository;
         this.projectReferenceRepository = projectReferenceRepository;
@@ -42,12 +45,22 @@ public class ProjectReferenceRegistryService {
     @Transactional
     public ProjectReference ensureForDocument(Document document, DocumentVersion version, User user) {
         ResearchProject project = document.getProject();
-        ProjectReference existingProjectReference = sourceLinkRepository.findFirstByDocumentId(document.getId())
+        var sourceBinding=sourceLinkRepository.findFirstByDocumentIdAndDocumentVersionId(document.getId(),version.getId()).or(()->sourceLinkRepository.findFirstByDocumentId(document.getId()));
+        ProjectReference existingProjectReference = sourceBinding
                 .flatMap(link -> projectReferenceRepository.findByProjectIdAndReferenceId(project.getId(), link.getReference().getId()))
                 .orElse(null);
         if (existingProjectReference != null) {
+            if(document.getCurrentVersion()!=null&&!document.getCurrentVersion().getId().equals(version.getId()))return existingProjectReference;
+            if(sourceLinkRepository.findFirstByDocumentIdAndDocumentVersionId(document.getId(),version.getId()).isEmpty()){
+                var previous=sourceBinding.map(ReferenceSourceLink::getDocumentVersion).orElse(null);
+                boolean sameBytes=previous!=null&&previous.getChecksumSha256()!=null&&previous.getChecksumSha256().equals(version.getChecksumSha256());
+                if(!sameBytes&&(identities==null||identities.matchVersion(existingProjectReference,version)!=com.researchassistant.reference.metadata.BibliographicIdentity.Match.MATCH))throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY,"SOURCE_VERSION_IDENTITY_REVIEW: This file version has not been verified as the same work. Review it or add it as a separate source.");
+                var link=new ReferenceSourceLink();link.setReference(existingProjectReference.getReference());link.setDocument(document);link.setDocumentVersion(version);link.setType(ReferenceSourceLinkType.FULL_TEXT);sourceLinkRepository.saveAndFlush(link);
+            }
+            if(identities!=null){var anchor=identities.anchor(existingProjectReference);if(anchor!=null&&com.researchassistant.reference.metadata.BibliographicIdentity.compare(anchor,documentMetadata(document))==com.researchassistant.reference.metadata.BibliographicIdentity.Match.MISMATCH){metadata.synchronizeDocuments(existingProjectReference);return existingProjectReference;}}
             ReferenceEntry lockedReference = lockReference(existingProjectReference.getReference());
             syncReferenceFromDocument(lockedReference, document);
+            metadata.synchronizeDocuments(existingProjectReference);
             String currentKey = existingProjectReference.getCitationKey();
             if (currentKey == null
                     || currentKey.startsWith("refnd")
@@ -63,10 +76,13 @@ public class ProjectReferenceRegistryService {
         ReferenceEntry reference = normalizedDoi == null
                 ? null
                 : entryRepository.findAllByNormalizedDoiForUpdate(normalizedDoi, PageRequest.of(0, 1)).stream().findFirst().orElse(null);
+        if(reference!=null&&com.researchassistant.reference.metadata.BibliographicIdentity.compare(documentMetadata(document),metadata.values(reference))!=com.researchassistant.reference.metadata.BibliographicIdentity.Match.MATCH){reference=null;normalizedDoi=null;document.setDoi(null);document.setBibliographicMetadataStatus(ReferenceMetadataStatus.NEEDS_REVIEW);}
         if (reference == null) {
             reference = buildReference(document, normalizedDoi, user);
             reference = entryRepository.save(reference);
             saveAuthors(reference, document.getAuthors());
+            authorRepository.flush();
+            metadata.seedExtracted(reference);
         } else {
             reference = lockReference(reference);
             syncReferenceFromDocument(reference, document);
@@ -92,8 +108,10 @@ public class ProjectReferenceRegistryService {
             link.setType(ReferenceSourceLinkType.FULL_TEXT);
             sourceLinkRepository.save(link);
         }
+        if(identities!=null){projectReferenceRepository.flush();sourceLinkRepository.flush();identities.anchor(projectReference);}
         return projectReference;
     }
+    private com.researchassistant.reference.metadata.CitationMetadata documentMetadata(Document d){return new com.researchassistant.reference.metadata.CitationMetadata(resolveType(d.getSourceType()),d.getBibliographicTitle(),com.researchassistant.reference.metadata.CitationMetadata.parseAuthors(d.getAuthors()),d.getPublicationYear(),d.getJournal(),d.getPublisher(),d.getVolume(),d.getIssue(),d.getPages(),d.getDoi(),d.getUrl());}
 
     private ReferenceEntry buildReference(Document document, String normalizedDoi, User user) {
         ReferenceEntry entry = new ReferenceEntry();
@@ -125,13 +143,14 @@ public class ProjectReferenceRegistryService {
     }
 
     private void syncReferenceFromDocument(ReferenceEntry reference, Document document) {
-        if (reference.getMetadataStatus() == ReferenceMetadataStatus.VERIFIED
-                || "USER_CONFIRMED".equals(reference.getMetadataSource())
-                || "RIS".equals(reference.getMetadataSource()) || "BIBTEX".equals(reference.getMetadataSource())
-                || "DOI".equals(reference.getMetadataSource())) {
+        metadata.seedExtracted(reference);
+        if(com.researchassistant.reference.metadata.ReferenceMetadataQuality.rank(reference.getMetadataSource())>=80
+                ||metadata.provenance(reference.getId()).values().stream().anyMatch(v->com.researchassistant.reference.metadata.ReferenceMetadataQuality.rank(v)>=80)) {
+            reference.setMetadataStatus(metadata.assess(reference).status());
+            reference.setMetadataReviewStatus(reference.getMetadataStatus().name());
             return;
         }
-        if (canReplaceTitle(reference.getTitle(), document.getBibliographicTitle()) || (strongMetadata(document) && !isBlank(document.getBibliographicTitle()))) {
+        if (canReplaceTitle(reference.getTitle(), document.getBibliographicTitle()) || titleContinuation(reference.getTitle(),document.getBibliographicTitle()) || (strongMetadata(document) && !isBlank(document.getBibliographicTitle()))) {
             reference.setTitle(document.getBibliographicTitle().trim());
         }
         if (strongMetadata(document) || isBlank(reference.getContainerTitle()) || "Source details pending".equalsIgnoreCase(reference.getContainerTitle())) {
@@ -144,6 +163,10 @@ public class ProjectReferenceRegistryService {
         if ((strongMetadata(document) || isBlank(reference.getIssue()))) reference.setIssue(blankToNull(document.getIssue()));
         if ((strongMetadata(document) || isBlank(reference.getPages()))) reference.setPages(blankToNull(document.getPages()));
         if ((strongMetadata(document) || isBlank(reference.getPublisher())) && !isBlank(document.getPublisher())) reference.setPublisher(document.getPublisher().trim());
+        if(isBlank(document.getDoi())&&document.getBibliographicMetadataSource()!=null
+                &&(document.getBibliographicMetadataSource().contains("DOI_PENDING")||document.getBibliographicMetadataSource().contains("MISMATCH")||document.getBibliographicMetadataSource().contains("CANDIDATES_REJECTED"))){
+            reference.setDoi(null);reference.setNormalizedDoi(null);
+        }
         if ((strongMetadata(document) || isBlank(reference.getDoi())) && !isBlank(document.getDoi())) reference.setDoi(blankToNull(document.getDoi()));
         if ((strongMetadata(document) || isBlank(reference.getNormalizedDoi())) && !isBlank(document.getDoi())) reference.setNormalizedDoi(normalizationService.normalizeDoi(document.getDoi()));
         if ((strongMetadata(document) || isBlank(reference.getUrl()))) reference.setUrl(blankToNull(document.getUrl()));
@@ -157,10 +180,17 @@ public class ProjectReferenceRegistryService {
         if (!isBlank(document.getAuthors())) {
             syncAuthors(reference, splitAuthors(document.getAuthors()));
         }
+        authorRepository.flush();
+        reference.setMetadataStatus(metadata.assess(reference).status());
+        reference.setMetadataReviewStatus(reference.getMetadataStatus().name());
     }
 
+    private boolean titleContinuation(String current,String candidate){
+        String old=normalizationService.normalizeTitle(current),next=normalizationService.normalizeTitle(candidate);
+        return old!=null&&next!=null&&next.startsWith(old+" ");
+    }
     private boolean strongMetadata(Document document) {
-        return java.util.Set.of("USER_CONFIRMED", "DOI", "RIS", "BIBTEX").contains(String.valueOf(document.getBibliographicMetadataSource()));
+        return java.util.Set.of("USER_CONFIRMED", "DOI", "RIS", "BIBTEX", "ENDNOTE_XML", "ENDNOTE_TAGGED").contains(String.valueOf(document.getBibliographicMetadataSource()));
     }
 
     private void syncAuthors(ReferenceEntry reference, List<String> desiredNames) {
@@ -367,23 +397,9 @@ public class ProjectReferenceRegistryService {
     }
 
     private ReferenceMetadataStatus metadataStatus(Document document) {
-        if (document.getBibliographicMetadataStatus() == ReferenceMetadataStatus.VERIFIED) {
-            return ReferenceMetadataStatus.VERIFIED;
-        }
-        boolean hasCore = !isBlank(document.getAuthors())
-                && document.getPublicationYear() != null
-                && !isBlank(document.getBibliographicTitle());
-        boolean hasAny = !isBlank(document.getAuthors())
-                || document.getPublicationYear() != null
-                || !isBlank(document.getBibliographicTitle())
-                || !isBlank(document.getJournal())
-                || !isBlank(document.getConference())
-                || !isBlank(document.getDoi())
-                || !isBlank(document.getPublisher());
-        if (hasCore && (!isBlank(document.getJournal()) || !isBlank(document.getConference()) || !isBlank(document.getDoi()) || !isBlank(document.getPublisher()))) {
-            return ReferenceMetadataStatus.COMPLETE;
-        }
-        return hasAny ? ReferenceMetadataStatus.PARTIAL : ReferenceMetadataStatus.INCOMPLETE;
+        return new com.researchassistant.document.metadata.BibliographicMetadata(document.getBibliographicTitle(),document.getAuthors(),document.getPublicationYear(),
+                document.getJournal(),document.getConference(),document.getPublisher(),document.getVolume(),document.getIssue(),document.getPages(),document.getDoi(),null,null,
+                document.getUrl(),document.getSourceType(),null,document.getBibliographicMetadataSource(),document.getBibliographicMetadataConfidence()==null?0:document.getBibliographicMetadataConfidence()).status();
     }
 
     private String uniqueCitationKey(UUID projectId, ReferenceEntry reference, String authors, UUID existingProjectReferenceId) {

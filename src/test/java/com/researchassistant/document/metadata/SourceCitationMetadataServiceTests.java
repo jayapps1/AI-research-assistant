@@ -3,55 +3,26 @@ import com.researchassistant.document.entity.Document;
 import com.researchassistant.document.service.*;
 import com.researchassistant.reference.entity.*;
 import com.researchassistant.reference.service.*;
-import com.researchassistant.security.audit.SecurityAuditService;
+import com.researchassistant.reference.metadata.*;
 import org.junit.jupiter.api.Test;
 import java.util.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
-
 class SourceCitationMetadataServiceTests {
-    private final DocumentAuthorizationService auth=mock(DocumentAuthorizationService.class);
-    private final ProjectReferenceRegistryService registry=mock(ProjectReferenceRegistryService.class);
-    private final Document document=new Document();
-    private final ReferenceEntry entry=new ReferenceEntry();
-    private final com.researchassistant.identity.entity.User user=new com.researchassistant.identity.entity.User();
-    private final UUID id=UUID.randomUUID();
-    private SourceCitationMetadataService service(List<BibliographicMetadataProvider> providers) {
-        document.setProject(new com.researchassistant.project.entity.ResearchProject());
-        when(auth.requireDocumentEditor(id,user)).thenReturn(new DocumentAuthorizationContext(document,null));
-        var link=new ProjectReference(); link.setReference(entry);
-        when(registry.ensureForDocument(document,null,user)).thenReturn(link);
-        return new SourceCitationMetadataService(auth,new ReferenceInteroperabilityService(new ReferenceNormalizationService()),registry,providers,mock(SecurityAuditService.class),mock(com.researchassistant.cache.CacheInvalidationService.class));
-    }
-    @Test void risImportAttachesStructuredMetadataToExistingSource() {
-        service(List.of()).apply(id,user,new SourceCitationMetadataService.ImportMetadataRequest(ReferenceImportFormat.RIS,
-            "TY  - JOUR\nTI  - Agricultural Market Access\nAU  - Ridolfi, A\nPY  - 2018\nJO  - Agricultural Systems\nER  - ",null));
-        assertThat(document.getBibliographicTitle()).isEqualTo("Agricultural Market Access");
-        assertThat(document.getPublicationYear()).isEqualTo(2018);
-        assertThat(document.getBibliographicMetadataSource()).isEqualTo("RIS");
-        verify(registry,times(2)).ensureForDocument(document,null,user);
-    }
-    @Test void bibtexImportIsNotDocumentContent() {
-        service(List.of()).apply(id,user,new SourceCitationMetadataService.ImportMetadataRequest(ReferenceImportFormat.BIBTEX,
-            "@article{market, title={Agricultural Market Access}, author={Ridolfi, A}, year={2018}, journal={Agricultural Systems}}",null));
-        assertThat(document.getBibliographicTitle()).isEqualTo("Agricultural Market Access");
-        assertThat(document.getBibliographicMetadataSource()).isEqualTo("BIBTEX");
-    }
-    @Test void doiUsesVerifiedProviderMetadata() {
-        var provider=mock(BibliographicMetadataProvider.class); when(provider.available()).thenReturn(true);
-        when(provider.resolve(any())).thenReturn(Optional.of(new BibliographicMetadata("Agricultural Market Access","Ridolfi",2018,"Agricultural Systems",null,null,null,null,null,"10.1000/market",null,null,null,"JOURNAL_ARTICLE",null,"CROSSREF",.99)));
-        service(List.of(provider)).apply(id,user,new SourceCitationMetadataService.ImportMetadataRequest(null,null,"10.1000/market"));
-        assertThat(document.getDoi()).isEqualTo("10.1000/market");
-        assertThat(document.getBibliographicMetadataSource()).isEqualTo("DOI");
-    }
-    @Test void confirmedMetadataCannotBeOverwritten() {
-        var service=service(List.of()); entry.setMetadataSource("USER_CONFIRMED");
-        assertThatThrownBy(()->service.apply(id,user,new SourceCitationMetadataService.ImportMetadataRequest(null,null,"10.1000/market"))).hasMessageContaining("protected");
-        assertThat(entry.getMetadataSource()).isEqualTo("USER_CONFIRMED");
-    }
-    @Test void unavailableDoiDoesNotFabricateDetails() {
-        var service=service(List.of());
-        assertThatThrownBy(()->service.apply(id,user,new SourceCitationMetadataService.ImportMetadataRequest(null,null,"10.1000/market"))).hasMessageContaining("could not be verified");
-        assertThat(document.getBibliographicTitle()).isNull();
-    }
+ @Test void uploadImportsUseTheSameReviewWorkflowAndPreserveItsConfirmationGate(){
+  var auth=mock(DocumentAuthorizationService.class);var registry=mock(ProjectReferenceRegistryService.class);var review=mock(ReferenceMetadataEnrichmentService.class);
+  var user=new com.researchassistant.identity.entity.User();var document=new Document();var id=UUID.randomUUID();var link=new ProjectReference();link.setId(UUID.randomUUID());
+  when(auth.requireDocumentEditor(id,user)).thenReturn(new DocumentAuthorizationContext(document,null));
+  when(registry.ensureForDocument(document,null,user)).thenReturn(link);
+  var service=new SourceCitationMetadataService(auth,registry,review);
+  var proposal=UUID.randomUUID();var tree=new com.fasterxml.jackson.databind.ObjectMapper();
+  var change=new ReferenceMetadataEnrichmentService.Change("title",tree.valueToTree("Old"),tree.valueToTree("Corrected"),"PDF","BIBTEX",false,true);
+  when(review.preview(eq(link.getId()),eq(user),any())).thenReturn(new ReferenceMetadataEnrichmentService.Preview(proposal,null,null,"BIBTEX",List.of(change),null,false,List.of(),"SAME_PUBLICATION","DOI_UNKNOWN"));
+  service.apply(id,user,new SourceCitationMetadataService.ImportMetadataRequest(ReferenceImportFormat.BIBTEX,"record",null));
+  verify(review).apply(eq(link.getId()),eq(user),argThat(r->r.proposalId().equals(proposal)&&r.fields().equals(List.of("title"))&&!r.replaceStrongerMetadata()));
+  reset(review);
+  when(review.preview(eq(link.getId()),eq(user),any())).thenReturn(new ReferenceMetadataEnrichmentService.Preview(proposal,null,null,"BIBTEX",List.of(change),null,true,List.of(),"PROBABLE_MATCH","DOI_PENDING"));
+  assertThatThrownBy(()->service.apply(id,user,new SourceCitationMetadataService.ImportMetadataRequest(ReferenceImportFormat.BIBTEX,"record",null))).hasMessageContaining("confirmation");
+  verify(review,never()).apply(any(),any(),any());
+ }
 }

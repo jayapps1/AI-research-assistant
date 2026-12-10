@@ -161,15 +161,35 @@ export type AcademicProjectType =
   | 'GENERAL_ACADEMIC_PROJECT'
   | 'OTHER';
 
+export interface ProjectBriefCustomField {
+  fieldKey?: string;
+  label: string;
+  value: string;
+  type?: 'TEXT' | 'LONG_TEXT' | 'NUMBER' | 'DATE' | 'BOOLEAN' | 'SINGLE_SELECT' | 'MULTI_VALUE' | 'URL';
+  category?: string;
+  status?: 'IDEA' | 'PLANNED' | 'PREFERRED' | 'CONFIRMED' | 'IMPLEMENTED' | 'TESTED' | 'VERIFIED';
+  values?: string[];
+  options?: string[];
+}
 export interface ProjectBrief {
   developmentType?: 'WEB_APPLICATION' | 'MOBILE_APPLICATION' | 'DESKTOP_APPLICATION' | 'API_BACKEND' | 'AI_ML_SYSTEM' | 'IOT_SYSTEM' | 'NETWORK_SECURITY_SYSTEM' | 'OTHER';
+  developmentTypes?: ('WEB_APPLICATION' | 'MOBILE_APPLICATION' | 'DESKTOP_APPLICATION' | 'API_BACKEND' | 'AI_ML_SYSTEM' | 'IOT_SYSTEM' | 'NETWORK_SECURITY_SYSTEM' | 'OTHER')[];
+  otherDevelopmentType?: string;
   problemBeingAddressed?: string;
   proposedSolution?: string;
-  targetUsers?: string;
-  coreFeatures?: string;
+  targetUsers?: string[];
+  coreFeatures?: string[];
   scope?: string;
   projectContext?: string;
   expectedOutput?: string;
+  scopeBoundaries?: string[];
+  expectedOutputs?: string[];
+  expectedImpacts?: string[];
+  revenueStreams?: string[];
+  stakeholders?: string[];
+  customDetails?: ProjectBriefCustomField[];
+  conflicts?: string[];
+  contextSummary?: string;
 }
 
 export interface ResearchProject {
@@ -215,6 +235,19 @@ export interface ResearchProject {
   updatedAt?: string;
   memberCount?: number;
   readinessStatus?: string;
+}
+
+export interface AcademicSectionGuidanceResponse {
+  purpose: string;
+  title: string;
+  purposeSummary: string;
+  usuallyInclude: string[];
+  avoid: string[];
+  citationGuidance: string;
+  proposalGuidance: string;
+  whatAiUses: string[];
+  temporarySuggestions: string[];
+  helperText: string;
 }
 
 export interface ProjectMember {
@@ -965,6 +998,7 @@ export interface ChapterStructureResponse {
 }
 
 export interface ReportStructureResponse {
+  type?: string;
   id: UUID;
   projectId: UUID;
   title: string;
@@ -990,6 +1024,7 @@ export interface ReorderStructureRequest {
 }
 
 export interface UpdateReportSettingsRequest {
+  documentType?: string;
   citationStyle?: string;
   includeUncitedReferences?: boolean;
   literatureMatrixInclusion?: LiteratureMatrixInclusion;
@@ -1295,6 +1330,8 @@ export interface ListOfTablesItem {
 }
 
 export interface GeneratedDraftResponse {
+  draftContentJson?: string;
+  artifacts?: Array<{ id: string; type: string; instruction: string; status: string; code?: string; message?: string }>;
   draftText: string;
   sourceIds: string[];
   safetyPolicy: string;
@@ -1303,7 +1340,13 @@ export interface GeneratedDraftResponse {
   savedAt: string;
   previewQueryId?: string;
 }
+export interface SectionGuidance {
+  purpose: string; title: string; helperText: string; temporarySuggestions: string[]; proposalGuidance?: string;
+}
 export interface SectionGenerationCapabilities {
+  guidance?: SectionGuidance;
+  supportedCommands?: import('../features/projects/AcademicCommandRegistry').AcademicCommandDefinition[];
+  documentType?: string;
   semanticPurpose: string;
   generationPolicy: string;
   requiresSourceRetrieval: boolean;

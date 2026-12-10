@@ -447,7 +447,7 @@ public class ReportExportService {
                 addPageNumberFooter(doc);
             }
             if (version.getContentJson() != null && richTextService.isValidDocumentJson(version.getContentJson())) {
-                renderDocumentJsonToDocx(doc, version.getContentJson(), finalVersionMarkdown(version));
+                renderDocumentJsonToDocx(doc, finalVersionContent(version), finalVersionMarkdown(version));
             } else {
                 markdownRenderer.renderMarkdown(doc, finalVersionMarkdown(version), null);
             }
@@ -616,7 +616,7 @@ public class ReportExportService {
             PdfCursor cursor = new PdfCursor(doc, font, profile.isUploadedGuideline() ? profile : null);
             float y = cursor.y;
             if (version.getContentJson() != null && richTextService.isValidDocumentJson(version.getContentJson())) {
-                y = renderDocumentJsonToPdf(doc, cursor, y, version.getContentJson(), finalVersionMarkdown(version));
+                y = renderDocumentJsonToPdf(doc, cursor, y, finalVersionContent(version), finalVersionMarkdown(version));
             } else {
                 y = renderMarkdownToPdf(cursor, y, finalVersionMarkdown(version));
             }
@@ -668,7 +668,7 @@ public class ReportExportService {
             writeDocxHeading(doc, inlineText(node), Math.max(1, Math.min(4, node.path("attrs").path("level").asInt(1))), false);
             return;
         }
-        if ("paragraph".equals(type)) {
+        if ("paragraph".equals(type) || "caption".equals(type)) {
             String text = inlineText(node);
             if (!text.isBlank()) {
                 paragraph(doc, text, ParagraphAlignment.BOTH, false, 12);
@@ -780,7 +780,7 @@ public class ReportExportService {
             if (y - cursor.bottomY < keepWithNext) { cursor.newPage(); y = cursor.topY; }
             return pdfLine(cursor, level == 1 ? 14 : level == 2 ? 12 : 11, level == 1 ? 60 : level == 2 ? 65 : 70, y - 6, inlineText(node));
         }
-        if ("paragraph".equals(type)) {
+        if ("paragraph".equals(type) || "caption".equals(type)) {
             for (String line : wrap(inlineText(node), cursor.wrapChars(95))) {
                 y = ensurePage(cursor, y);
                 y = pdfLine(cursor, 11, 70, y, line);
@@ -807,15 +807,23 @@ public class ReportExportService {
             return y;
         }
         if ("table".equals(type)) {
-            for (JsonNode row : node.path("content")) {
-                y = ensurePage(cursor, y);
-                java.util.ArrayList<String> cells = new java.util.ArrayList<>();
-                for (JsonNode cell : row.path("content")) {
-                    cells.add(inlineText(cell));
+            int columns=1;for(JsonNode row:node.path("content"))columns=Math.max(columns,row.path("content").size());
+            float cellWidth=470f/columns;
+            for(JsonNode row:node.path("content")) {
+                var lines=new java.util.ArrayList<java.util.List<String>>();int count=1;
+                for(JsonNode cell:row.path("content")){var wrapped=wrap(inlineText(cell),Math.max(8,(int)(cellWidth/5)-2));lines.add(wrapped);count=Math.max(count,wrapped.size());}
+                for(int start=0;start<count;start+=32) {
+                    int segment=Math.min(32,count-start);float rowHeight=segment*12+10;
+                    if(y-rowHeight<cursor.bottomY){cursor.newPage();y=cursor.topY;}
+                    for(int c=0;c<columns;c++) {
+                        cursor.contentStream.setStrokingColor(java.awt.Color.LIGHT_GRAY);cursor.contentStream.addRect(70+c*cellWidth,y-rowHeight,cellWidth,rowHeight);cursor.contentStream.stroke();
+                        var cellLines=c<lines.size()?lines.get(c):java.util.List.<String>of();
+                        for(int line=start;line<Math.min(cellLines.size(),start+segment);line++)pdfLine(cursor,9,74+c*cellWidth,y-12-(line-start)*12,cellLines.get(line));
+                    }
+                    y-=rowHeight;
                 }
-                y = pdfLine(cursor, 10, 70, y, String.join("    ", cells));
             }
-            return y;
+            return y-8;
         }
         for (JsonNode child : node.path("content")) {
             y = renderPdfNode(doc, cursor, y, child);
@@ -918,10 +926,13 @@ public class ReportExportService {
         }
     }
 
+    private String finalVersionContent(ReportDocumentVersion version) {
+        return reportDocumentCompiler==null?version.getContentJson():reportDocumentCompiler.refreshWorkingDocumentMetadata(version);
+    }
     private String finalVersionMarkdown(ReportDocumentVersion version) {
         String markdown = version.getContentJson() == null || version.getContentJson().isBlank()
                 ? null
-                : richTextService.documentJsonToMarkdown(version.getContentJson());
+                : richTextService.documentJsonToMarkdown(finalVersionContent(version));
         if (markdown == null || markdown.isBlank()) {
             markdown = version.getPlainText() == null ? "" : version.getPlainText();
         }
@@ -1088,10 +1099,7 @@ public class ReportExportService {
     private Map<UUID, ReferenceEntry> citedReferences(ResearchReport report) {
         Map<UUID, ReferenceEntry> references = new LinkedHashMap<>();
         for (ResearchReportCitation citation : citationRepository.findAllBySectionChapterReportIdOrderByCitationOrdinalAsc(report.getId())) {
-            ReferenceEntry reference = citation.getReference();
-            if (reference == null && citation.getProjectReference() != null) {
-                reference = citation.getProjectReference().getReference();
-            }
+            ReferenceEntry reference = citation.getProjectReference() != null ? citation.getProjectReference().getReference() : citation.getReference();
             if (reference != null) {
                 references.putIfAbsent(reference.getId(), reference);
             }
@@ -1166,6 +1174,7 @@ public class ReportExportService {
             ProjectReference projectReference = projectReferenceRepository.findById(referenceOrProjectReferenceId)
                     .filter(pr -> pr.getProject().getId().equals(projectId))
                     .or(() -> projectReferenceRepository.findByProjectIdAndReferenceId(projectId, referenceOrProjectReferenceId))
+                    .or(() -> projectReferenceRepository.findByProjectIdAndAliasId(projectId, referenceOrProjectReferenceId))
                     .orElse(null);
             String replacement = "";
             if (projectReference != null && projectReference.getReference() != null) {
@@ -1183,17 +1192,14 @@ public class ReportExportService {
                 ? CitationContext.NUMERIC
                 : CitationContext.IN_TEXT_PARENTHETICAL;
         var formatted = citationFormattingService.format(reference, style, context, number);
-        if (!formatted.metadataComplete() && context != CitationContext.NUMERIC) {
+        if (!formatted.metadataComplete()) {
             return "";
         }
         return formatted.text();
     }
 
     private String displayCitation(ResearchReportCitation citation, CitationStyle style, Map<UUID, Integer> referenceNumbers) {
-        ReferenceEntry reference = citation.getReference();
-        if (reference == null && citation.getProjectReference() != null) {
-            reference = citation.getProjectReference().getReference();
-        }
+        ReferenceEntry reference = citation.getProjectReference() != null ? citation.getProjectReference().getReference() : citation.getReference();
         if (reference == null) {
             return "";
         }
@@ -1202,7 +1208,7 @@ public class ReportExportService {
                 ? CitationContext.NUMERIC
                 : CitationContext.IN_TEXT_PARENTHETICAL;
         var formatted = citationFormattingService.format(reference, style, context, number);
-        if (!formatted.metadataComplete() && context != CitationContext.NUMERIC) {
+        if (!formatted.metadataComplete()) {
             return "";
         }
         return formatted.text();

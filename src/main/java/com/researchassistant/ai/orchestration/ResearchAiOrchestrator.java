@@ -96,6 +96,8 @@ public class ResearchAiOrchestrator {
             return unavailable;
         }
 
+        AiTaskRequest enriched=contextBuilder.enrich(request,user);
+        if(enriched!=null)request=enriched;
         AiTaskResult<T> result = generationProvider.generate(request, responseType);
         usageRecordingService.recordRequest(user, request, result);
         return result;

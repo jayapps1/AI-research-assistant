@@ -25,6 +25,8 @@ export function InsertCitationModal({
   onSelectReference,
 }: InsertCitationModalProps) {
   const [searchTerm, setSearchTerm] = useState('');
+  const [inserting, setInserting] = useState(false);
+  const [insertError, setInsertError] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const referencesQuery = useQuery({
@@ -35,7 +37,7 @@ export function InsertCitationModal({
 
   const referencesList = useMemo(() => {
     const raw = referencesQuery.data?.content ?? (referencesQuery.data as any) ?? [];
-    return Array.isArray(raw) ? raw : [];
+    return Array.isArray(raw) ? raw.filter((ref: any) => ref.relevanceStatus !== 'EXCLUDED') : [];
   }, [referencesQuery.data]);
 
   const filteredReferences = useMemo(() => {
@@ -52,32 +54,21 @@ export function InsertCitationModal({
     });
   }, [referencesList, searchTerm]);
 
-  const handleSelect = (ref: any) => {
-    const authors = Array.isArray(ref.authors) ? ref.authors : [];
-    const firstAuthor = authors[0]?.familyName || authors[0]?.literalName || 'Author';
-    const year = ref.year || 'n.d.';
-
-    let label: string;
-    if (citationStyle === 'IEEE' || citationStyle === 'NUMERIC_APA' || citationStyle === 'VANCOUVER') {
-      label = ref.citationKey || `[${ref.id.slice(0, 4)}]`;
-    } else if (citationStyle === 'MLA_9') {
-      label = `(${firstAuthor})`;
-    } else {
-      label = authors.length > 2 ? `(${firstAuthor} et al., ${year})` : `(${firstAuthor}, ${year})`;
-    }
-
-    onSelectReference({
-      id: ref.id,
-      citationKey: ref.citationKey,
-      label,
-      title: ref.title || 'Untitled Reference',
-    });
-    onClose();
+  const handleSelect = async (ref: any) => {
+    if (inserting || ref.availableForCitation === false) return;
+    setInserting(true); setInsertError('');
+    try {
+      const result = await reportApi.formatCitation({ referenceId: ref.projectReferenceId || ref.id, style: citationStyle,
+        context: ['IEEE', 'NUMERIC_APA', 'VANCOUVER'].includes(citationStyle) ? 'NUMERIC' : 'IN_TEXT_PARENTHETICAL', citationNumber: 1 });
+      onSelectReference({ id: ref.id, citationKey: ref.citationKey, label: typeof result.text === 'string' ? result.text : '', title: ref.title || 'Untitled Reference' });
+      onClose();
+    } catch (error) { setInsertError(error instanceof Error ? error.message : 'Citation could not be inserted.'); }
+    finally { setInserting(false); }
   };
 
   return (
     <Modal title="Insert Academic Citation" open={open} onClose={onClose}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', minWidth: '480px', maxWidth: '640px' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', minWidth: 0, width: '100%', maxWidth: '640px' }}>
         <p className="muted" style={{ fontSize: '0.88rem' }}>
           Select a reference from your project library to insert a structured, dynamic citation into the document.
         </p>
@@ -122,7 +113,7 @@ export function InsertCitationModal({
                 ? ref.authors.map((a: any) => a.familyName || a.literalName).filter(Boolean).join(', ')
                 : '';
               const isAvailable = ref.availableForCitation !== false;
-              const isComplete = ref.metadataStatus === 'VERIFIED' || (ref.title && ref.year && authors);
+              const isComplete = ref.citationReady === true;
 
               return (
                 <div
@@ -147,9 +138,9 @@ export function InsertCitationModal({
                     <div style={{ display: 'flex', gap: '0.25rem', flexShrink: 0 }}>
                       {ref.citationKey && <Badge style={{ fontFamily: 'monospace', fontSize: '0.72rem' }}>{ref.citationKey}</Badge>}
                       {isComplete ? (
-                        <Badge tone="success" style={{ fontSize: '0.7rem' }}>Complete</Badge>
+                        <Badge tone="success" style={{ fontSize: '0.7rem' }}>Citation ready</Badge>
                       ) : (
-                        <Badge tone="warning" style={{ fontSize: '0.7rem' }}>Incomplete</Badge>
+                        <Badge tone="warning" style={{ fontSize: '0.7rem' }}>Citation metadata needs review</Badge>
                       )}
                     </div>
                   </div>
@@ -171,6 +162,8 @@ export function InsertCitationModal({
           )}
         </div>
 
+        {insertError && <p role="alert">{insertError}</p>}
+        <p className="muted">A source needing metadata review keeps its structured reference binding; its citation label appears after correction.</p>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
@@ -178,7 +171,7 @@ export function InsertCitationModal({
           <Button
             type="button"
             variant="primary"
-            disabled={!selectedId}
+            disabled={inserting || !selectedId || filteredReferences.find((r: any) => r.id === selectedId)?.availableForCitation === false}
             onClick={() => {
               const selected = filteredReferences.find((r: any) => r.id === selectedId);
               if (selected) handleSelect(selected);

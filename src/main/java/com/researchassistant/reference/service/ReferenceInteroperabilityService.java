@@ -22,11 +22,12 @@ public class ReferenceInteroperabilityService {
     }
 
     public List<CreateReferenceRequest> parse(ReferenceImportFormat format, String content) {
+        if(content==null||content.length()>1000000)throw new IllegalArgumentException("Citation metadata must be supplied and must not exceed 1 MB.");
         return switch (format) {
             case RIS -> parseRis(content);
             case BIBTEX -> parseBibtex(content);
             case ENDNOTE_XML -> parseEndnoteXml(content);
-            case ENDNOTE_TAGGED -> throw new IllegalArgumentException("EndNote tagged import is modeled but not implemented.");
+            case ENDNOTE_TAGGED -> parseEndnoteTagged(content);
         };
     }
 
@@ -106,8 +107,8 @@ public class ReferenceInteroperabilityService {
             case "techreport" -> ReferenceType.REPORT;
             default -> ReferenceType.OTHER;
         };
-        List<AuthorRequest> authors = Arrays.stream(f.getOrDefault("author", "").split("\\s+and\\s+"))
-                .filter(s -> !s.isBlank()).map(this::parseAuthor).toList();
+        List<AuthorRequest> authors = splitBibtexAuthors(f.getOrDefault("author", "")).stream()
+                .filter(s -> !s.isBlank()).flatMap(s -> s.trim().startsWith("{")?java.util.stream.Stream.of(parseAuthor(s)):com.researchassistant.reference.metadata.CitationMetadata.parseAuthors(s).stream()).toList();
         return new CreateReferenceRequest(type, f.getOrDefault("title", "Untitled reference"), firstNonNull(f.get("journal"), f.get("booktitle")),
                 parseYear(f.get("year")), f.get("volume"), f.get("number"), f.get("pages"), f.get("publisher"),
                 f.get("address"), f.get("edition"), f.get("institution"), f.get("booktitle"), null, f.get("language"),
@@ -129,16 +130,43 @@ public class ReferenceInteroperabilityService {
             List<CreateReferenceRequest> result = new ArrayList<>();
             for (int i = 0; i < records.getLength(); i++) {
                 org.w3c.dom.Node record = records.item(i);
-                result.add(new CreateReferenceRequest(ReferenceType.OTHER, text(record, "title", "Untitled reference"),
-                        text(record, "secondary-title", null), parseYear(text(record, "year", null)), null, null,
+                var authorNodes=((org.w3c.dom.Element)record).getElementsByTagName("author");
+                var parsedAuthors=new ArrayList<AuthorRequest>();for(int n=0;n<authorNodes.getLength();n++)parsedAuthors.add(parseAuthor(authorNodes.item(n).getTextContent()));
+                String kind=text(record,"ref-type","");
+                var typeNodes=((org.w3c.dom.Element)record).getElementsByTagName("ref-type");
+                if(typeNodes.getLength()>0&&((org.w3c.dom.Element)typeNodes.item(0)).hasAttribute("name"))kind=((org.w3c.dom.Element)typeNodes.item(0)).getAttribute("name");
+                result.add(new CreateReferenceRequest(endnoteType(kind), text(record, "title", "Untitled reference"),
+                        text(record, "secondary-title", text(record,"full-title",null)), parseYear(text(record, "year", null)), text(record,"volume",null), text(record,"number",null),
                         text(record, "pages", null), text(record, "publisher", null), null, null, null, null, null,
                         null, text(record, "electronic-resource-num", null), text(record, "url", null), null, null,
-                        null, null, ReferenceMetadataStatus.PARTIAL, com.researchassistant.common.enums.ContentOrigin.IMPORTED, List.of()));
+                        null, null, ReferenceMetadataStatus.PARTIAL, com.researchassistant.common.enums.ContentOrigin.IMPORTED, parsedAuthors));
             }
             return result;
         } catch (Exception exception) {
             throw new IllegalArgumentException("Invalid or unsafe EndNote XML.");
         }
+    }
+
+    private List<CreateReferenceRequest> parseEndnoteTagged(String content) {
+        var records=new ArrayList<Map<String,List<String>>>();Map<String,List<String>> current=new LinkedHashMap<>();
+        for(String line:content.replace("\r","").split("\n")) {
+            if(line.startsWith("%0")&&!current.isEmpty()){records.add(current);current=new LinkedHashMap<>();}
+            if(line.matches("^%[A-Za-z0-9@]\\s+.*"))current.computeIfAbsent(line.substring(1,2),k->new ArrayList<>()).add(line.substring(3).trim());
+        }
+        if(!current.isEmpty())records.add(current);
+        return records.stream().map(r->new CreateReferenceRequest(endnoteType(first(r,"0","")),first(r,"T","Untitled reference"),first(r,"J",first(r,"B",null)),
+                parseYear(first(r,"D",null)),first(r,"V",null),first(r,"N",null),first(r,"P",null),first(r,"I",null),null,null,null,null,null,null,
+                first(r,"R",null),first(r,"U",null),first(r,"@",null),null,null,null,ReferenceMetadataStatus.PARTIAL,
+                com.researchassistant.common.enums.ContentOrigin.IMPORTED,r.getOrDefault("A",List.of()).stream().map(this::parseAuthor).toList())).toList();
+    }
+    private ReferenceType endnoteType(String value) {
+        String type=Objects.toString(value,"").toLowerCase(Locale.ROOT);
+        if(type.contains("journal")||type.equals("17"))return ReferenceType.JOURNAL_ARTICLE;
+        if(type.contains("book")||type.equals("6"))return ReferenceType.BOOK;
+        if(type.contains("report")||type.equals("13"))return ReferenceType.REPORT;
+        if(type.contains("thesis")||type.equals("9"))return ReferenceType.THESIS;
+        if(type.contains("conference"))return ReferenceType.CONFERENCE_PAPER;
+        return ReferenceType.OTHER;
     }
 
     public String exportRis(List<ReferenceExportView> refs) {
@@ -233,7 +261,8 @@ public class ReferenceInteroperabilityService {
         char quote = body.charAt(i);
         if (quote == '{') {
             int end = findMatchingBrace(body, i);
-            return new ParsedValue(stripOuter(body.substring(i, end + 1)), end + 1);
+            if(end<0)throw new IllegalArgumentException("Unbalanced BibTeX braces.");
+            return new ParsedValue(body.substring(i + 1, end).trim(), end + 1);
         }
         if (quote == '"') {
             int end = i + 1;
@@ -254,16 +283,27 @@ public class ReferenceInteroperabilityService {
         return -1;
     }
 
+    private List<String> splitBibtexAuthors(String value) {
+        var result=new ArrayList<String>();int depth=0,start=0,cursor=0;
+        var separators=java.util.regex.Pattern.compile("\\s+and\\s+",java.util.regex.Pattern.CASE_INSENSITIVE).matcher(value);
+        while(separators.find()) {
+            while(cursor<separators.start()) {char c=value.charAt(cursor++);if(c=='{')depth++;else if(c=='}')depth--;}
+            if(depth==0){result.add(value.substring(start,separators.start()));start=separators.end();}
+            cursor=separators.end();
+        }
+        result.add(value.substring(start));return result;
+    }
+
     private AuthorRequest parseAuthor(String value) {
         if (value == null || value.isBlank()) return new AuthorRequest(null, null, null, null, null, false, null, AuthorRole.AUTHOR);
         String v = stripOuter(value.trim());
+        if(value.trim().startsWith("{")&&value.trim().endsWith("}")||v.matches("(?i).*\\b(?:organization|organisation|university|institute|ministry|department|agency|association|committee)\\b.*"))
+            return new AuthorRequest(null,null,null,null,v,true,null,AuthorRole.AUTHOR);
         if (v.contains(",")) {
             String[] p = v.split(",", 2);
             return new AuthorRequest(p[0].trim(), p[1].trim(), null, null, null, false, null, AuthorRole.AUTHOR);
         }
-        String[] p = v.split("\\s+");
-        if (p.length == 1) return new AuthorRequest(null, null, null, null, v, true, null, AuthorRole.ORGANIZATION);
-        return new AuthorRequest(p[p.length - 1], String.join(" ", Arrays.copyOf(p, p.length - 1)), null, null, null, false, null, AuthorRole.AUTHOR);
+        return com.researchassistant.reference.metadata.CitationMetadata.parseAuthors(v).getFirst();
     }
 
     private Integer parseYear(String value) {

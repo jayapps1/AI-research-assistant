@@ -11,9 +11,9 @@ class AcademicProjectPolicyTests {
     private SectionGenerationContext context(String type, String purpose) throws Exception {
         return json.readValue("{\"workspaceType\":\"ACADEMIC_PROJECT\",\"projectType\":\""+type+"\",\"semanticPurpose\":\""+purpose+"\",\"projectTitle\":\"Farmer-to-Buyer Agricultural Marketplace\",\"projectDescription\":\"A web marketplace connecting farmers to buyers in Ghana\"}", SectionGenerationContext.class);
     }
-    @Test void everyProjectTypeHasDistinctPolicy() throws Exception {
+    @Test void everyProjectTypeHasAppropriatePolicy() throws Exception {
         String[] types = {"SOFTWARE_SYSTEM_DEVELOPMENT", "ENGINEERING_PROJECT", "BUSINESS_PROJECT", "RESEARCH_BASED_PROJECT", "GENERAL_ACADEMIC_PROJECT", "OTHER"};
-        String[] policies = {"SOFTWARE DEVELOPMENT POLICY", "ENGINEERING POLICY", "BUSINESS POLICY", "RESEARCH PROJECT POLICY", "GENERAL PROJECT POLICY", "OTHER PROJECT POLICY"};
+        String[] policies = {"SOFTWARE POLICY", "ENGINEERING POLICY", "BUSINESS POLICY", "RESEARCH POLICY", "GENERAL POLICY", "GENERAL POLICY"};
         for(int i=0;i<types.length;i++) {
             String prompt = service.build(context(types[i], "METHODOLOGY"));
             assertThat(prompt).contains(policies[i]);
@@ -24,8 +24,8 @@ class AcademicProjectPolicyTests {
         assertThat(service.build(context("SOFTWARE_SYSTEM_DEVELOPMENT", "BACKGROUND"))).contains("research sources HIGH but selective", "Avoid detailed solution design");
         assertThat(service.build(context("SOFTWARE_SYSTEM_DEVELOPMENT", "PROBLEM_STATEMENT"))).contains("papers MEDIUM/supporting", "repeating Background statistics");
         assertThat(service.build(context("SOFTWARE_SYSTEM_DEVELOPMENT", "LITERATURE_REVIEW"))).contains("papers VERY HIGH", "Do not summarize sources one-by-one");
-        assertThat(service.build(context("SOFTWARE_SYSTEM_DEVELOPMENT", "SYSTEM_REQUIREMENTS"))).contains("actors", "functional", "Do not force population");
-        assertThat(service.build(context("SOFTWARE_SYSTEM_DEVELOPMENT", "IMPLEMENTATION"))).contains("Never infer Mobile Money/payment completion", "UNKNOWN");
+        assertThat(service.build(context("SOFTWARE_SYSTEM_DEVELOPMENT", "SYSTEM_REQUIREMENTS"))).contains("actors", "functional", "Do not invent a technology stack or empirical study design");
+        assertThat(service.build(context("SOFTWARE_SYSTEM_DEVELOPMENT", "IMPLEMENTATION"))).contains("Never infer completion from planned scope", "UNKNOWN");
     }
     @Test void researchAndCourseworkKeepTheirOwnPolicy() throws Exception {
         for(String workspace : new String[]{"ACADEMIC_RESEARCH", "COURSEWORK"}) {

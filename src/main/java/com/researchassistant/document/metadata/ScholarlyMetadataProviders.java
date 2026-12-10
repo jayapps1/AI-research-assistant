@@ -122,7 +122,12 @@ class CrossrefMetadataProvider extends AbstractScholarlyMetadataProvider {
         if (url == null) return Optional.empty();
         return getJson(url).map(root -> doi != null ? root.path("message") : root.path("message").path("items").path(0))
                 .filter(JsonNode::isObject)
-                .map(message -> mergeSeed(seed, toMetadata(message)));
+                .map(this::toMetadata);
+    }
+    @Override public List<BibliographicMetadata> candidates(BibliographicMetadata seed) {
+        if(normalizationService.normalizeDoi(seed.doi())!=null)return resolve(seed).stream().toList();
+        if(seed.title()==null||seed.title().isBlank())return List.of();
+        return getJson("https://api.crossref.org/works?rows=5&query.title="+encoded(seed.title())).map(root->{var out=new ArrayList<BibliographicMetadata>();root.path("message").path("items").forEach(node->{if(node.isObject())out.add(toMetadata(node));});return List.copyOf(out);}).orElse(List.of());
     }
 
     private BibliographicMetadata toMetadata(JsonNode message) {
@@ -143,7 +148,7 @@ class CrossrefMetadataProvider extends AbstractScholarlyMetadataProvider {
                 text(message, "publisher"),
                 text(message, "volume"),
                 text(message, "issue"),
-                text(message, "page"),
+                text(message, "page")!=null?text(message, "page"):text(message,"article-number"),
                 doi,
                 firstArrayText(message, "ISBN"),
                 firstArrayText(message, "ISSN"),
@@ -187,7 +192,7 @@ class DataCiteMetadataProvider extends AbstractScholarlyMetadataProvider {
         return getJson("https://api.datacite.org/dois/" + encoded(doi))
                 .map(root -> root.path("data").path("attributes"))
                 .filter(JsonNode::isObject)
-                .map(attributes -> mergeSeed(seed, toMetadata(attributes, doi)));
+                .map(attributes -> toMetadata(attributes, doi));
     }
 
     private BibliographicMetadata toMetadata(JsonNode attributes, String doi) {
@@ -263,7 +268,12 @@ class OpenAlexMetadataProvider extends AbstractScholarlyMetadataProvider {
         if (url == null) return Optional.empty();
         return getJson(url).map(root -> doi != null ? root : root.path("results").path(0))
                 .filter(JsonNode::isObject)
-                .map(work -> mergeSeed(seed, toMetadata(work)));
+                .map(this::toMetadata);
+    }
+    @Override public List<BibliographicMetadata> candidates(BibliographicMetadata seed) {
+        if(normalizationService.normalizeDoi(seed.doi())!=null)return resolve(seed).stream().toList();
+        if(seed.title()==null||seed.title().isBlank())return List.of();
+        return getJson("https://api.openalex.org/works?per-page=5&search="+encoded(seed.title())).map(root->{var out=new ArrayList<BibliographicMetadata>();root.path("results").forEach(node->{if(node.isObject())out.add(toMetadata(node));});return List.copyOf(out);}).orElse(List.of());
     }
 
     private BibliographicMetadata toMetadata(JsonNode work) {

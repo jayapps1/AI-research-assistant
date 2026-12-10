@@ -1,0 +1,21 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ProjectContextSummary } from './ProjectContextSummary';
+import { projectApi } from '../../api/endpoints';
+vi.mock('../../api/endpoints', () => ({ projectApi: { academicContext: vi.fn() } }));
+afterEach(() => { cleanup(); vi.resetAllMocks(); });
+it('loads saved project facts on demand and isolates the summary when the project changes', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  vi.mocked(projectApi.academicContext).mockImplementation(async id => ({ summary: id === 'a' ? 'Programming Language: Java' : 'Study Population: Declared participants', documentType: 'PROJECT_PROPOSAL', policy: 'GENERAL', fingerprint: id }));
+  const page = (id: string) => <QueryClientProvider client={client}><ProjectContextSummary projectId={id} /></QueryClientProvider>;
+  const { rerender } = render(page('a'));
+  expect(projectApi.academicContext).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByText('Saved Project Context Summary'));
+  expect(await screen.findByText('Programming Language: Java')).toBeInTheDocument();
+  rerender(page('b'));
+  expect(screen.queryByText('Programming Language: Java')).not.toBeInTheDocument();
+  expect(await screen.findByText('Study Population: Declared participants')).toBeInTheDocument();
+  expect(projectApi.academicContext).toHaveBeenCalledWith('b');client.clear();
+});

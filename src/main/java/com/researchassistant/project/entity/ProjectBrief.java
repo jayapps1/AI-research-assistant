@@ -3,6 +3,10 @@ import jakarta.persistence.*;
 import lombok.*;
 @Embeddable @Getter @Setter @NoArgsConstructor
 public class ProjectBrief {
+@ElementCollection
+@CollectionTable(name="project_brief_items", joinColumns=@JoinColumn(name="project_id"))
+@OrderColumn(name="display_order")
+private java.util.List<ProjectBriefItem> items = new java.util.ArrayList<>();
 @Enumerated(EnumType.STRING)
 @Column(name="brief_development_type", length=40)
 private DevelopmentType developmentType;

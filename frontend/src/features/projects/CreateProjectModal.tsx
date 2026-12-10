@@ -7,7 +7,7 @@ import { useForm, type FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { BookOpen, CheckCircle2, ClipboardList, Eye, FileText, GraduationCap, Sparkles, UploadCloud } from 'lucide-react';
-import { academicTemplateApi, projectApi, reportApi } from '../../api/endpoints';
+import { academicTemplateApi, projectApi, reportApi, workspaceApi } from '../../api/endpoints';
 import { Badge, Button, Field, Input, LoadingButton, Modal, Select, Textarea } from '../../components/ui';
 import { ErrorState } from '../../components/states';
 import { useWorkspace } from '../workspaces/WorkspaceProvider';
@@ -24,8 +24,6 @@ import { TemplateReviewModal } from '../templates/TemplateReviewModal';
 import {
   FINAL_DOCUMENT_LABELS,
   PROJECT_TYPE_LABELS,
-  WORKSPACE_TYPE_LABELS,
-  finalDocumentLabel,
   templateSupportsWorkspace,
 } from './workspaceMeta';
 
@@ -164,6 +162,9 @@ function clean(value?: string) {
 
 export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreated }: CreateProjectModalProps) {
   const [projectBrief, setProjectBrief] = useState<ProjectBrief>({});
+  const [documentType, setDocumentType] = useState('');
+  const [pendingDraft, setPendingDraft] = useState<any>(null);
+  const [draftStatus, setDraftStatus] = useState<string | null>(null);
   const formId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const navigate = useNavigate();
@@ -202,7 +203,14 @@ export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreate
     if (open) {
       setStep(1);
       setProjectBrief({});
+      setDocumentType('');
       form.reset(defaultValues(targetWorkspaceId));
+
+      workspaceApi.getDraft?.()?.then((draft) => {
+        if (draft && (draft.title || draft.workspaceType || (draft.currentStep && draft.currentStep > 1))) {
+          setPendingDraft(draft);
+        }
+      }).catch(() => {});
     }
   }, [open, targetWorkspaceId, form]);
 
@@ -214,6 +222,67 @@ export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreate
       form.setValue('reportTemplateId', '');
     }
   }, [compatibleTemplates, form, open, workspaceType]);
+
+  // Debounced draft autosave
+  useEffect(() => {
+    if (!open || pendingDraft) return;
+    const timer = setTimeout(() => {
+      const values = form.getValues();
+      if (values.title || values.description || step > 1) {
+        setDraftStatus('Saving...');
+        workspaceApi.saveDraft?.({
+          workspaceType: values.workspaceType,
+          title: values.title,
+          projectType: values.projectType,
+          documentType: documentType,
+          description: values.description,
+          problem: values.researchAim,
+          institution: values.institution,
+          department: values.department,
+          programme: values.programme,
+          citationStyle: values.citationStyle,
+          currentStep: step,
+          draftDataJson: JSON.stringify(projectBrief),
+        })?.then(() => {
+          setDraftStatus('Draft saved');
+        })?.catch(() => {
+          setDraftStatus(null);
+        });
+      }
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [open, step, form.watch('title'), form.watch('description'), form.watch('institution'), form.watch('department'), form.watch('programme'), form.watch('citationStyle'), projectBrief, documentType, pendingDraft]);
+
+  const handleResumeDraft = (draft: any) => {
+    if (!draft) return;
+    if (draft.currentStep) setStep(draft.currentStep as 1 | 2 | 3);
+    if (draft.documentType) setDocumentType(draft.documentType);
+    if (draft.draftDataJson) {
+      try {
+        const parsedBrief = JSON.parse(draft.draftDataJson);
+        setProjectBrief(parsedBrief);
+      } catch (e) { void e; }
+    }
+    form.reset({
+      workspaceId: targetWorkspaceId,
+      workspaceType: (draft.workspaceType as any) || 'ACADEMIC_RESEARCH',
+      title: draft.title || '',
+      description: draft.description || '',
+      institution: draft.institution || '',
+      department: draft.department || '',
+      programme: draft.programme || '',
+      projectType: draft.projectType || 'GENERAL_ACADEMIC_PROJECT',
+      citationStyle: draft.citationStyle || 'APA_7',
+    });
+    setPendingDraft(null);
+  };
+
+  const handleDiscardDraft = async () => {
+    setPendingDraft(null);
+    try {
+      await workspaceApi.discardDraft?.();
+    } catch (e) { void e; }
+  };
 
   const [templateSource, setTemplateSource] = useState<'BUILTIN' | 'UPLOAD_GUIDELINE' | 'BLANK'>('BUILTIN');
   const [uploadedGuideline, setUploadedGuideline] = useState<AcademicDocumentGuidelineResponse | null>(null);
@@ -264,7 +333,8 @@ export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreate
         projectType: values.workspaceType === 'ACADEMIC_PROJECT'
           ? (clean(values.projectType) as AcademicProjectType | undefined)
           : undefined,
-        projectBrief: values.workspaceType === 'ACADEMIC_PROJECT' ? projectBrief : undefined,
+        projectBrief,
+        documentType: documentType || undefined,
         institution: clean(values.institution),
         department: clean(values.department),
         programme: clean(values.programme),
@@ -283,6 +353,9 @@ export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreate
         keywords: values.workspaceType === 'ACADEMIC_RESEARCH' ? clean(values.keywords) : undefined,
       }),
     onSuccess: async (newProject, variables) => {
+      try {
+        await workspaceApi.discardDraft();
+      } catch (e) { void e; }
       if (templateSource === 'UPLOAD_GUIDELINE' && uploadedGuideline && approvedTemplate) {
         try {
           await academicTemplateApi.updateGuideline(uploadedGuideline.id, approvedTemplate);
@@ -386,6 +459,7 @@ export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreate
       closeDisabled={createMutation.isPending}
       footer={
         <>
+          {draftStatus && <span className="muted" style={{ fontSize: '0.78rem', marginRight: 'auto' }}>{draftStatus}</span>}
           <Button type="button" variant="secondary" onClick={step === 1 ? handleClose : () => setStep((value) => (value === 3 ? 2 : 1))} disabled={createMutation.isPending}>
             {step === 1 ? 'Cancel' : 'Back'}
           </Button>
@@ -408,6 +482,25 @@ export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreate
         </>
       }
     >
+      {pendingDraft && (
+        <div className="alert info" style={{ marginBottom: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div>
+            <strong>Unfinished Workspace Draft Found</strong>
+            <p style={{ margin: '4px 0 0 0', fontSize: '0.85rem' }}>
+              <strong>{pendingDraft.title || 'Untitled Workspace'}</strong> (Last Step: {pendingDraft.currentStep === 3 ? 'Template' : pendingDraft.currentStep === 2 ? 'Details' : 'Type'})
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+            <Button type="button" variant="primary" className="btn-compact" onClick={() => handleResumeDraft(pendingDraft)}>
+              Continue Draft
+            </Button>
+            <Button type="button" variant="secondary" className="btn-compact" onClick={() => void handleDiscardDraft()}>
+              Discard Draft
+            </Button>
+          </div>
+        </div>
+      )}
+
       {isQuotaError ? (
         <div className="alert warning" style={{ marginBottom: 16 }}>
           <strong>Plan Quota Exceeded</strong>
@@ -507,7 +600,10 @@ export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreate
               />
             </Field>
 
-            {workspaceType === 'ACADEMIC_PROJECT' && <ProjectBriefFields value={projectBrief} onChange={setProjectBrief} software={form.watch('projectType') === 'SOFTWARE_SYSTEM_DEVELOPMENT'} />}
+            <Field label="Document Type"><Select aria-label="Document Type" value={documentType} onChange={e => setDocumentType(e.target.value)}>
+              <option value="">Use template / workspace default</option>
+              {['PROJECT_PROPOSAL','RESEARCH_PROPOSAL','FINAL_PROJECT_REPORT','THESIS','DISSERTATION','COURSEWORK_REPORT','OTHER'].map(type => <option key={type} value={type}>{type.replaceAll('_', ' ')}</option>)}
+            </Select></Field>
             <Field label={workspaceType === 'COURSEWORK' ? 'Description / Instructions' : 'Description / General project overview'} error={form.formState.errors.description?.message}>
               <Textarea
                 placeholder={workspaceType === 'COURSEWORK' ? 'Brief instructions, scope, grading notes, or assignment context.' : 'Brief overview, context, or expected output.'}
@@ -517,9 +613,33 @@ export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreate
               />
             </Field>
 
+            <div style={{ marginTop: 12, padding: '12px', background: 'var(--surface-sunken, rgba(0,0,0,0.02))', borderRadius: '8px', border: '1px solid var(--border-subtle, #e2e8f0)' }}>
+              <strong style={{ fontSize: '0.88rem', display: 'block', marginBottom: 8, color: 'var(--primary)' }}>Academic Identity & Formatting</strong>
+              <div className="create-project-field-grid">
+                <Field label="Institution" error={form.formState.errors.institution?.message}>
+                  <Input placeholder="e.g., Takoradi Technical University" {...form.register('institution')} disabled={createMutation.isPending || !targetWorkspaceId} />
+                </Field>
+                <Field label="Citation Style">
+                  <Select {...form.register('citationStyle')} disabled={createMutation.isPending || !targetWorkspaceId}>
+                    {CITATION_STYLES.map((c) => (
+                      <option key={c.id} value={c.id}>{c.label}</option>
+                    ))}
+                  </Select>
+                </Field>
+              </div>
+              <div className="create-project-field-grid" style={{ marginTop: 8 }}>
+                <Field label="Department" error={form.formState.errors.department?.message}>
+                  <Input placeholder="e.g., Computer Science" {...form.register('department')} disabled={createMutation.isPending || !targetWorkspaceId} />
+                </Field>
+                <Field label="Programme" error={form.formState.errors.programme?.message}>
+                  <Input placeholder="e.g., B.Tech Information Technology" {...form.register('programme')} disabled={createMutation.isPending || !targetWorkspaceId} />
+                </Field>
+              </div>
+            </div>
+
             {workspaceType === 'ACADEMIC_RESEARCH' ? (
               <>
-                <div className="create-project-field-grid">
+                <div className="create-project-field-grid" style={{ marginTop: 12 }}>
                   <Field label="Study Area / Domain" error={form.formState.errors.studyArea?.message}>
                     <Input placeholder="Agriculture, public health, education..." {...form.register('studyArea')} disabled={createMutation.isPending || !targetWorkspaceId} />
                   </Field>
@@ -542,7 +662,7 @@ export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreate
 
             {workspaceType === 'ACADEMIC_PROJECT' ? (
               <>
-                <div className="create-project-field-grid">
+                <div className="create-project-field-grid" style={{ marginTop: 12 }}>
                   <Field label="Project Type" error={form.formState.errors.projectType?.message}>
                     <Select {...form.register('projectType')} disabled={createMutation.isPending || !targetWorkspaceId}>
                       {PROJECT_TYPES.map((t) => (
@@ -550,24 +670,13 @@ export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreate
                       ))}
                     </Select>
                   </Field>
-                  <Field label="Institution" error={form.formState.errors.institution?.message}>
-                    <Input {...form.register('institution')} disabled={createMutation.isPending || !targetWorkspaceId} />
-                  </Field>
-                </div>
-                <div className="create-project-field-grid">
-                  <Field label="Department" error={form.formState.errors.department?.message}>
-                    <Input {...form.register('department')} disabled={createMutation.isPending || !targetWorkspaceId} />
-                  </Field>
-                  <Field label="Programme" error={form.formState.errors.programme?.message}>
-                    <Input {...form.register('programme')} disabled={createMutation.isPending || !targetWorkspaceId} />
+                  <Field label="Supervisor" error={form.formState.errors.supervisor?.message}>
+                    <Input {...form.register('supervisor')} disabled={createMutation.isPending || !targetWorkspaceId} />
                   </Field>
                 </div>
                 <div className="create-project-field-grid">
                   <Field label="Academic Year" error={form.formState.errors.academicYear?.message}>
                     <Input placeholder="2026/2027" {...form.register('academicYear')} disabled={createMutation.isPending || !targetWorkspaceId} />
-                  </Field>
-                  <Field label="Supervisor" error={form.formState.errors.supervisor?.message}>
-                    <Input {...form.register('supervisor')} disabled={createMutation.isPending || !targetWorkspaceId} />
                   </Field>
                 </div>
               </>
@@ -575,7 +684,7 @@ export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreate
 
             {workspaceType === 'COURSEWORK' ? (
               <>
-                <div className="create-project-field-grid">
+                <div className="create-project-field-grid" style={{ marginTop: 12 }}>
                   <Field label="Course Name" error={form.formState.errors.courseName?.message}>
                     <Input placeholder="Software Engineering" {...form.register('courseName')} disabled={createMutation.isPending || !targetWorkspaceId} />
                   </Field>
@@ -591,16 +700,10 @@ export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreate
                     <Input type="date" {...form.register('deadline')} disabled={createMutation.isPending || !targetWorkspaceId} />
                   </Field>
                 </div>
-                <div className="create-project-field-grid">
-                  <Field label="Institution" error={form.formState.errors.institution?.message}>
-                    <Input {...form.register('institution')} disabled={createMutation.isPending || !targetWorkspaceId} />
-                  </Field>
-                  <Field label="Department" error={form.formState.errors.department?.message}>
-                    <Input {...form.register('department')} disabled={createMutation.isPending || !targetWorkspaceId} />
-                  </Field>
-                </div>
               </>
             ) : null}
+
+            <ProjectBriefFields workspaceType={workspaceType as import('../../types/api').AcademicWorkspaceType} value={projectBrief} onChange={setProjectBrief} projectType={workspaceType === 'ACADEMIC_RESEARCH' ? 'RESEARCH_BASED_PROJECT' : form.watch('projectType') as AcademicProjectType} />
           </section>
         ) : null}
 
@@ -741,63 +844,29 @@ export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreate
 
             {/* Use Skilite Scholar Template */}
             {templateSource === 'BUILTIN' && (
-              <div className="create-project-field-grid">
-                <Field label={`${finalDocumentLabel(workspaceType)} Template`}>
-                  <Select {...form.register('reportTemplateId')} disabled={createMutation.isPending || !targetWorkspaceId}>
-                    <option value="">Default {finalDocumentLabel(workspaceType)}</option>
-                    {compatibleTemplates.map((tpl) => (
-                      <option key={tpl.id} value={tpl.id}>{tpl.name}</option>
-                    ))}
-                  </Select>
-                </Field>
-
-                <Field label="Citation Style">
-                  <Select {...form.register('citationStyle')} disabled={createMutation.isPending || !targetWorkspaceId}>
-                    {CITATION_STYLES.map((c) => (
-                      <option key={c.id} value={c.id}>{c.label}</option>
-                    ))}
-                  </Select>
-                </Field>
-              </div>
+              <Field label={`${FINAL_DOCUMENT_LABELS[workspaceType]} Template`} error={form.formState.errors.reportTemplateId?.message}>
+                <Select {...form.register('reportTemplateId')} disabled={createMutation.isPending || !targetWorkspaceId}>
+                  {compatibleTemplates.map((template) => (
+                    <option key={template.id} value={template.id}>
+                      {template.name} ({(template as any).code || template.id})
+                    </option>
+                  ))}
+                </Select>
+              </Field>
             )}
-
-            {/* Start Blank */}
-            {templateSource === 'BLANK' && (
-              <div style={{ marginBottom: '16px' }}>
-                <Field label="Citation Style">
-                  <Select {...form.register('citationStyle')} disabled={createMutation.isPending || !targetWorkspaceId}>
-                    {CITATION_STYLES.map((c) => (
-                      <option key={c.id} value={c.id}>{c.label}</option>
-                    ))}
-                  </Select>
-                </Field>
-                <div className="muted" style={{ fontSize: '0.85rem', marginTop: '6px' }}>
-                  Starting blank creates a clean report. You can attach an institutional guideline or define custom chapters anytime later.
-                </div>
-              </div>
-            )}
-
-            <div className="workspace-create-summary">
-              <strong>{WORKSPACE_TYPE_LABELS[workspaceType]}</strong>
-              <span>
-                {templateSource === 'UPLOAD_GUIDELINE' && uploadedGuideline
-                  ? `Custom Guideline: ${uploadedGuideline.originalFileName}`
-                  : templateSource === 'BLANK'
-                  ? 'Blank Report Structure'
-                  : finalDocumentLabel(workspaceType)}
-              </span>
-            </div>
           </section>
         ) : null}
       </form>
 
-      {uploadedGuideline && (
+      {uploadedGuideline && approvedTemplate && (
         <TemplateReviewModal
-          isOpen={isReviewOpen}
           guideline={uploadedGuideline}
+          isOpen={isReviewOpen}
           onClose={() => setIsReviewOpen(false)}
           onApproveAndApply={async (updated) => {
             setApprovedTemplate(updated);
+            if (updated.institution !== 'NOT_SPECIFIED') form.setValue('institution', updated.institution);
+            if (updated.department !== 'NOT_SPECIFIED') form.setValue('department', updated.department);
             setIsReviewOpen(false);
           }}
         />

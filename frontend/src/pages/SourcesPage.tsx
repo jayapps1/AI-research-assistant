@@ -152,7 +152,7 @@ export function SourcesPage() {
             if (currentItem.metadataFile || currentItem.metadataDoi) {
               try {
                 await documentApi.importCitationMetadata(result.id, {
-                  format: currentItem.metadataFile?.name.toLowerCase().endsWith('.ris') ? 'RIS' : 'BIBTEX',
+                  format: currentItem.metadataFile?.name.toLowerCase().endsWith('.ris') ? 'RIS' : currentItem.metadataFile?.name.toLowerCase().endsWith('.bib') ? 'BIBTEX' : currentItem.metadataFile?.name.toLowerCase().endsWith('.xml') ? 'ENDNOTE_XML' : 'ENDNOTE_TAGGED',
                   content: await currentItem.metadataFile?.text(), doi: currentItem.metadataDoi || undefined,
                 });
               } catch (metadataError) {
@@ -361,8 +361,8 @@ export function SourcesPage() {
           )}
 
           <details><summary>Citation metadata (optional, for one source)</summary>
-            <p className="muted">Choose metadata before selecting a single research paper. For batches, review each source after upload. Metadata never supplies research content.</p>
-            <Field label="RIS / BibTeX metadata"><Input type="file" accept=".ris,.bib" onChange={e => setMetadataFile(e.target.files?.[0])} /></Field>
+            <p className="muted">Optional: add metadata with a single paper now, or enrich the existing reference later in Project References. A PDF remains usable for research when its citation metadata needs review.</p>
+            <Field label="RIS / BibTeX / EndNote metadata"><Input type="file" accept=".ris,.bib,.xml,.enw,.txt" onChange={e => setMetadataFile(e.target.files?.[0])} /></Field>
             <Field label="DOI (optional)"><Input value={metadataDoi} onChange={e => setMetadataDoi(e.target.value)} /></Field>
           </details>
           <div style={{ display: 'flex', gap: 16, alignItems: 'flex-end', flexWrap: 'wrap' }}>
@@ -537,7 +537,7 @@ export function SourcesPage() {
                     {doc.currentVersion?.mimeType ? shortMime(doc.currentVersion.mimeType) : doc.type ?? 'File'} • v{doc.currentVersion?.versionNumber ?? doc.version ?? 1} • {formatBytes(doc.currentVersion?.fileSizeBytes)}
                     {doc.pageCount ? <div>{doc.pageCount} pages • {doc.chunkCount ?? 0} chunks</div> : null}
                   </td>
-                  <td><StatusBadge doc={doc} /></td>
+                  <td><StatusBadge doc={doc} /><div className="muted" style={{ fontSize: '.75rem', marginTop: 5 }}>Research content: {doc.status === 'READY' ? 'Ready' : doc.status?.replaceAll('_', ' ')}<br />Citation metadata: {['VERIFIED', 'RESOLVED'].includes(doc.bibliographicMetadataStatus || '') ? doc.bibliographicMetadataStatus : 'Needs review'}</div>{!showTrash && <Button type="button" variant="secondary" className="btn-compact" onClick={() => navigate(paths.references)}>Review Metadata</Button>}</td>
                   <td className="muted" style={{ fontSize: '0.82rem' }}>{formatDate(doc.updatedAt ?? doc.currentVersion?.uploadedAt ?? doc.uploadedAt)}</td>
                   <td style={{ textAlign: 'right' }}>
                     <details style={{ display: 'inline-block', position: 'relative' }}>
@@ -768,7 +768,7 @@ function DetailGrid({ doc }: { doc: DocumentItem }) {
     ['URL', doc.url ?? 'Missing metadata'],
     ['Source type', doc.sourceType ?? 'Missing metadata'],
     ['Keywords', doc.keywords ?? 'Missing metadata'],
-    ['Reference metadata status', doc.bibliographicMetadataStatus ?? 'INCOMPLETE'],
+    ['Citation metadata status', doc.bibliographicMetadataStatus ?? 'INCOMPLETE'],
     ['Metadata source', doc.bibliographicMetadataSource ?? 'Not scanned'],
     ['Metadata confidence', typeof doc.bibliographicMetadataConfidence === 'number' ? `${Math.round(doc.bibliographicMetadataConfidence * 100)}%` : 'Not scored'],
     ['Original filename', filename(doc)],

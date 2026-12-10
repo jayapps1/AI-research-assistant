@@ -956,6 +956,88 @@ class ResearchProjectControllerIntegrationTests {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.projectBrief.projectContext").value("Northern Ghana"))
                 .andExpect(jsonPath("$.projectType").value("SOFTWARE_SYSTEM_DEVELOPMENT"));
         assertThat(projectRepository.findById(created.id()).orElseThrow().getProjectBrief().getProjectContext()).isEqualTo("Northern Ghana");
+        mockMvc.perform(get("/api/v1/projects/{id}/dashboard",created.id()).header("Authorization","Bearer "+token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.project.projectBrief.projectContext").value("Northern Ghana"));
+    }
+
+    @Test
+    void structuredBriefArraysAndConfirmedDocumentTypeRoundTripThroughHttp() throws Exception {
+        UserResponse owner=createUser(); String token=login(owner.email()).accessToken();
+        WorkspaceResponse workspace=createWorkspace(token);
+        String response=mockMvc.perform(post("/api/v1/workspaces/{workspaceId}/projects",workspace.id())
+                .header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"title":"Structured brief HTTP acceptance","workspaceType":"ACADEMIC_PROJECT",
+                     "projectType":"SOFTWARE_SYSTEM_DEVELOPMENT","documentType":"PROJECT_PROPOSAL",
+                     "projectBrief":{"developmentType":"WEB_APPLICATION","targetUsers":[" Farmer ","Buyer","Farmer",""],
+                     "coreFeatures":["Ordering","Payments"],"expectedOutputs":["Web Application","Proposal"],
+                     "customDetails":[{"label":"Deployment Context","value":"District offices"}]}}
+                    """))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.projectBrief.targetUsers.length()").value(2))
+                .andExpect(jsonPath("$.projectBrief.targetUsers[0]").value("Farmer"))
+                .andExpect(jsonPath("$.projectBrief.coreFeatures[1]").value("Payments"))
+                .andExpect(jsonPath("$.projectBrief.customDetails[0].value").value("District offices"))
+                .andReturn().getResponse().getContentAsString();
+        var created=objectMapper.readValue(response,ResearchProjectResponse.class);
+        mockMvc.perform(post("/api/v1/projects/{id}/reports/ensure",created.id()).header("Authorization","Bearer "+token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.type").value("PROJECT_PROPOSAL"));
+        mockMvc.perform(get("/api/v1/projects/{id}",created.id()).header("Authorization","Bearer "+token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.projectBrief.expectedOutputs[1]").value("Proposal"));
+        mockMvc.perform(get("/api/v1/projects/{id}/dashboard",created.id()).header("Authorization","Bearer "+token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.project.projectBrief.targetUsers[1]").value("Buyer"))
+                .andExpect(jsonPath("$.project.projectBrief.customDetails[0].value").value("District offices"));
+    }
+
+    @Autowired org.springframework.jdbc.core.JdbcTemplate purgeJdbc;
+
+    @Test void authenticatedPermanentDeleteRemovesMultipleDevelopmentTypes() throws Exception {
+        var owner=createUser();
+        String token=login(owner.email()).accessToken(); // normal application authentication
+        var workspace=createWorkspace(token);
+        var project=createProject(token,workspace.id(),"Disposable multi-type purge HTTP acceptance");
+        projectRepository.flush();
+        purgeJdbc.update("insert into project_brief_development_types values (?,'WEB_APPLICATION'),(?,'MOBILE_APPLICATION')",project.id(),project.id());
+        assertThat(purgeJdbc.queryForObject("select count(*) from project_brief_development_types where project_id=?",Long.class,project.id())).isEqualTo(2L);
+        mockMvc.perform(post("/api/v1/projects/{id}/trash",project.id()).header("Authorization","Bearer "+token))
+                .andExpect(status().isOk());
+        projectRepository.flush(); // this test shares a transaction across requests; real HTTP commits the trash request
+        mockMvc.perform(delete("/api/v1/projects/{id}/permanent",project.id()).header("Authorization","Bearer "+token)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"confirmation\":\"DELETE\"}"))
+                .andExpect(status().isNoContent());
+        assertThat(purgeJdbc.queryForObject("select count(*) from project_brief_development_types where project_id=?",Long.class,project.id())).isZero();
+        assertThat(projectRepository.existsById(project.id())).isFalse();
+    }
+
+
+    @Test void authenticatedMetadataPreviewAndApplyUsePlainJsonAndKeepReferenceIdentity() throws Exception {
+        var owner=createUser();String token=login(owner.email()).accessToken();var workspace=createWorkspace(token);
+        var project=createProject(token,workspace.id(),"Disposable metadata HTTP acceptance");
+        var response=mockMvc.perform(post("/api/v1/projects/{id}/references",project.id()).header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"type\":\"REPORT\",\"title\":\"Evaluation of community transport access\",\"origin\":\"IMPORTED\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        var created=objectMapper.readTree(response);String reference=created.path("projectReferenceId").asText();
+        String citation="@techreport{x,title={Evaluation of community transport access},author={Mensah, Ama},year={2024}}";
+        var rawPreview=mockMvc.perform(post("/api/v1/references/{id}/metadata/preview",reference).header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("source","BIBTEX","content",citation))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var preview=objectMapper.readTree(rawPreview);var fields=new java.util.ArrayList<String>();
+        for(var change:preview.path("changes")){
+            fields.add(change.path("field").asText());
+            if(change.path("field").asText().equals("authors")){
+                assertThat(change.path("proposed").isArray()).isTrue();
+                assertThat(change.path("proposed").path(0).path("familyName").asText()).isEqualTo("Mensah");
+            }
+        }
+        mockMvc.perform(post("/api/v1/references/{id}/metadata/apply",reference).header("Authorization","Bearer "+token).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("proposalId",preview.path("proposalId").asText(),"fields",fields,"replaceStrongerMetadata",false,"confirmIdentifierChange",true))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.projectReferenceId").value(reference));
+        mockMvc.perform(get("/api/v1/references/{id}",reference).header("Authorization","Bearer "+token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.projectReferenceId").value(reference)).andExpect(jsonPath("$.citationReady").value(true));
+        var history=mockMvc.perform(get("/api/v1/references/{id}/metadata/history",reference).header("Authorization","Bearer "+token))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var audit=objectMapper.readTree(history);
+        assertThat(audit.path("corrections").size()).isGreaterThan(0);
+        for(var field:audit.path("fields"))if(field.path("field_name").asText().equals("title"))assertThat(field.path("current_value").asText()).isEqualTo("Evaluation of community transport access");
     }
 
     private void setWorkspaceMembershipStatus(

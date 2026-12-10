@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HomeDashboard, ProjectsPage, ProjectDashboard } from './DashboardPages';
 import { ResearchWorkflowPage } from './ResearchPages';
-import { dashboardApi, projectApi, reportApi, researchApi, workspaceApi } from '../api/endpoints';
+import { billingApi, dashboardApi, projectApi, reportApi, researchApi, workspaceApi } from '../api/endpoints';
 import { WorkspaceProvider } from '../features/workspaces/WorkspaceProvider';
 
 vi.mock('../api/endpoints', () => ({
@@ -20,6 +20,7 @@ vi.mock('../api/endpoints', () => ({
     mine: vi.fn(),
     create: vi.fn(),
     get: vi.fn(),
+    updateBrief: vi.fn(),
     members: vi.fn(),
     tasks: vi.fn(),
     allMyTasks: vi.fn(),
@@ -78,6 +79,8 @@ describe('DashboardPages Suite', () => {
       { id: 'ws-123', name: 'Personal Workspace', type: 'PERSONAL' },
     ]);
     vi.mocked(reportApi.templates).mockResolvedValue([]);
+    vi.mocked(billingApi.subscription).mockResolvedValue({ planCode: 'FREE' } as never);
+    vi.mocked(billingApi.usage).mockResolvedValue({} as never);
   });
 
   describe('HomeDashboard', () => {
@@ -142,7 +145,7 @@ describe('DashboardPages Suite', () => {
       expect(screen.getByText('Audit literature matrix')).toBeInTheDocument();
     });
 
-    it('opens CreateProjectModal when Create Workspace button is clicked', async () => {
+    it('opens CreateProjectModal from the existing academic workspace action', async () => {
       const user = userEvent.setup();
       vi.mocked(dashboardApi.userDashboard).mockResolvedValue({
         greeting: 'Welcome back',
@@ -170,7 +173,7 @@ describe('DashboardPages Suite', () => {
         expect(screen.getByText('Welcome back')).toBeInTheDocument();
       });
 
-      const newProjectBtn = screen.getAllByRole('button', { name: /Create Workspace/i })[0];
+      const newProjectBtn = await screen.findByRole('button', { name: 'Create Academic Workspace' });
       await user.click(newProjectBtn);
 
       expect(await screen.findByRole('dialog', { name: /Create Workspace/i })).toBeInTheDocument();
@@ -285,6 +288,55 @@ describe('DashboardPages Suite', () => {
       expect(screen.getByText('33%')).toBeInTheDocument();
       expect(screen.getByText('Measurement Instruments')).toBeInTheDocument();
       expect(screen.getByText('10 Ready')).toBeInTheDocument();
+    });
+  });
+
+  describe('Project Brief Settings', () => {
+    it('saves and reloads simple additional details and edits/removes them without schema controls', async () => {
+      const user = userEvent.setup();
+      const project = { id:'details-project',title:'Additional details settings',workspaceType:'ACADEMIC_PROJECT',projectType:'SOFTWARE_SYSTEM_DEVELOPMENT',status:'ACTIVE',projectBrief:{customDetails:[{fieldKey:'database',label:'Database',value:'PostgreSQL'}]} };
+      vi.mocked(dashboardApi.projectDashboard).mockImplementation(async () => ({project,currentUserRole:'LEAD',memberCount:1,documents:{total:0,ready:0,processing:0,failed:0},tasks:{total:0,todo:0,inProgress:0,inReview:0,completed:0,overdue:0},researchProgress:{completedStages:0,totalStages:18,percentComplete:0},recentActivities:[]}) as never);
+      vi.mocked(projectApi.updateBrief).mockImplementation(async (_id, brief) => {
+        project.projectBrief = structuredClone(brief) as typeof project.projectBrief;
+        return project as never;
+      });
+      renderWithProviders(<Routes><Route path="/app/projects/:projectId" element={<ProjectDashboard />} /></Routes>,{route:'/app/projects/details-project'});
+      await screen.findByText('Additional details settings');
+      await user.click(screen.getAllByRole('button',{name:'Edit Setup'})[0]);
+      await user.click(screen.getByText(/Project Brief.*Optional/));
+      expect(screen.getByLabelText('Field Value 1')).toHaveValue('PostgreSQL');
+      await user.click(screen.getByRole('button',{name:'+ Add Field'}));
+      await user.click(screen.getByLabelText('Field Title 2'));await user.paste('Fire Appliance Type');
+      await user.click(screen.getByLabelText('Field Value 2'));await user.paste('Water Tender');
+      await user.click(screen.getByRole('button',{name:'Save Project Brief'}));
+      await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(project.projectBrief.customDetails).toHaveLength(2);
+      await user.click(screen.getAllByRole('button',{name:'Edit Setup'})[0]);
+      await user.click(screen.getByText(/Project Brief.*Optional/));
+      expect(screen.getByLabelText('Field Value 2')).toHaveValue('Water Tender');
+      await user.clear(screen.getByLabelText('Field Value 2'));await user.click(screen.getByLabelText('Field Value 2'));await user.paste('Rescue Tender');
+      await user.click(screen.getByRole('button',{name:'Remove field 1'}));
+      await user.click(screen.getByRole('button',{name:'Save Project Brief'}));
+      await waitFor(()=>expect(projectApi.updateBrief).toHaveBeenCalledTimes(2));
+      expect(project.projectBrief.customDetails).toEqual([expect.objectContaining({label:'Fire Appliance Type',value:'Rescue Tender'})]);
+    });
+    it('reloads the persistent structured brief and saves added actors through the brief endpoint', async () => {
+      vi.mocked(dashboardApi.projectDashboard).mockResolvedValue({
+        project: { id:'settings-project',title:'Structured settings',workspaceType:'ACADEMIC_PROJECT',projectType:'SOFTWARE_SYSTEM_DEVELOPMENT',status:'ACTIVE',projectBrief:{targetUsers:['Farmer','Buyer']} },
+        currentUserRole:'LEAD',memberCount:1,documents:{total:0,ready:0,processing:0,failed:0},
+        tasks:{total:0,todo:0,inProgress:0,inReview:0,completed:0,overdue:0},
+        researchProgress:{completedStages:0,totalStages:18,percentComplete:0},recentActivities:[],
+      } as never);
+      vi.mocked(projectApi.updateBrief).mockResolvedValue({id:'settings-project',title:'Structured settings'});
+      renderWithProviders(<Routes><Route path="/app/projects/:projectId" element={<ProjectDashboard />} /></Routes>,{route:'/app/projects/settings-project'});
+      await screen.findByText('Structured settings');
+      await userEvent.click(screen.getAllByRole('button',{name:'Edit Setup'})[0]);
+      await userEvent.click(screen.getByText(/Project Brief.*Optional/));
+      expect(screen.getByLabelText('Actor 1')).toHaveValue('Farmer');
+      await userEvent.click(screen.getByRole('button',{name:'+ Add Actor'}));
+      await userEvent.type(screen.getByLabelText('Actor 3'),'Logistics Provider');
+      await userEvent.click(screen.getByRole('button',{name:'Save Project Brief'}));
+      await waitFor(()=>expect(projectApi.updateBrief).toHaveBeenCalledWith('settings-project',expect.objectContaining({targetUsers:['Farmer','Buyer','Logistics Provider']})));
     });
   });
 

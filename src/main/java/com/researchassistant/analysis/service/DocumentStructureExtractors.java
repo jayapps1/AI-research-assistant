@@ -20,6 +20,26 @@ public class DocumentStructureExtractors {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.researchassistant.evidence.service.ProjectEvidenceNumberingService artifactNumbering;
+    private boolean structuredArtifacts(ResearchReportSection section,List<FigureEntry> figures,List<TableEntry> tables) {
+        String raw=section.getContentJson();if(raw==null||!raw.contains("evidenceId"))return false;
+        try {
+            var labels=artifactNumbering==null?java.util.Map.<java.util.UUID,String>of():artifactNumbering.computeDynamicLabelsForReport(section.getChapter().getReport().getId());
+            var seen=new java.util.HashSet<String>();int before=(figures==null?tables.size():figures.size());
+            collectArtifacts(new com.fasterxml.jackson.databind.ObjectMapper().readTree(raw),section,labels,seen,figures,tables);
+            return (figures==null?tables.size():figures.size())>before;
+        }catch(com.fasterxml.jackson.core.JsonProcessingException e){return false;}
+    }
+    private void collectArtifacts(com.fasterxml.jackson.databind.JsonNode node,ResearchReportSection section,java.util.Map<java.util.UUID,String> labels,java.util.Set<String> seen,List<FigureEntry> figures,List<TableEntry> tables) {
+        String type=node.path("type").asText();String id=node.path("attrs").path("evidenceId").asText();
+        if(!id.isBlank()&&seen.add(id))try {
+            String label=labels.get(java.util.UUID.fromString(id));
+            if(type.equals("figure")&&figures!=null)figures.add(new FigureEntry(label==null?"Figure "+(figures.size()+1):label,node.path("attrs").path("caption").asText("Project illustration"),section.getHeading()));
+            if(type.equals("table")&&tables!=null)tables.add(new TableEntry(label==null?"Table "+(tables.size()+1):label,node.path("attrs").path("caption").asText("Project table"),section.getHeading()));
+        }catch(IllegalArgumentException ignored){ }
+        node.path("content").forEach(child->collectArtifacts(child,section,labels,seen,figures,tables));
+    }
     public record FigureEntry(String number, String caption, String sectionHeading) {}
     public record TableEntry(String number, String caption, String sectionHeading) {}
 
@@ -28,6 +48,7 @@ public class DocumentStructureExtractors {
         int defaultFigureIndex = 1;
 
         for (ResearchReportSection section : sections) {
+            if(structuredArtifacts(section,figures,null))continue;
             String content = section.getContent();
             String contentJson = section.getContentJson();
 
@@ -69,6 +90,7 @@ public class DocumentStructureExtractors {
         int defaultTableIndex = 1;
 
         for (ResearchReportSection section : sections) {
+            if(structuredArtifacts(section,null,tables))continue;
             String content = section.getContent();
             String contentJson = section.getContentJson();
 

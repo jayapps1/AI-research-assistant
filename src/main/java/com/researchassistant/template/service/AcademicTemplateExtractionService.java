@@ -228,12 +228,16 @@ public class AcademicTemplateExtractionService {
     }
 
     private String detectDocumentType(String text) {
+        // Suggest only a document kind explicitly identified in the guideline.
+        String heading = text.substring(0, Math.min(5000, text.length())).toLowerCase(Locale.ROOT);
+        if (heading.matches("(?s).*\\bproject\\s+proposal\\b.*")) return "PROJECT_PROPOSAL";
+        if (heading.matches("(?s).*\\bresearch\\s+proposal\\b.*")) return "RESEARCH_PROPOSAL";
         Matcher m = DOC_TYPE_PATTERN.matcher(text);
         if (m.find()) {
             String matched = m.group(1).trim();
             return Character.toUpperCase(matched.charAt(0)) + matched.substring(1);
         }
-        return "Project Report";
+        return "NOT_SPECIFIED";
     }
 
     private String detectCitationStyle(String text) {

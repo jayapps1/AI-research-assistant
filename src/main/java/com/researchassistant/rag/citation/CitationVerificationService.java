@@ -90,6 +90,7 @@ public class CitationVerificationService {
         List<Integer> verifiedOrdinals = citedOrdinals.stream()
                 .filter(byOrdinal::containsKey)
                 .toList();
+        for(int ordinal:verifiedOrdinals){String claim=ClaimEvidenceTrace.claims(draft,ordinal);var item=byOrdinal.get(ordinal);var support=ClaimSupportValidator.assess(claim,item.getTextSnapshot());if(support.status()==ClaimSupportValidator.Status.UNSUPPORTED&&!claim.matches("(?is).*\\b(?:proposed|planned|this project will)\\b.*")&&(support.reason().contains("quantitative")||support.reason().contains("context/location")))errors.add("Claim support failed for [E"+ordinal+"]: "+support.reason());}
         return new CitationVerificationResult(
                 errors.isEmpty(),
                 errors,
