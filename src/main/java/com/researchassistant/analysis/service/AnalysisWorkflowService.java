@@ -2318,7 +2318,7 @@ public class AnalysisWorkflowService {
             }
             try {
                 var childRequest = new GenerateSectionRequest(request == null ? null : request.documentIds(), null, child.id(), child.title(),
-                        request == null ? null : request.sourceScope(), request == null ? null : request.instructions(), request == null ? null : request.evidenceLimit(), "PREVIEW");
+                        request == null ? null : request.sourceScope(), request == null ? null : request.instructions(), request == null ? null : request.evidenceLimit(), "PREVIEW", request == null ? List.of() : request.visualReferenceIds());
                 results.add(new SubsectionDraftResponse(child.id(), child.title(), revision, generateSection(child.id(), user, childRequest), null, null));
             } catch (RuntimeException exception) {
                 log.error("Subsection preview failed: sectionId={} requestId={}", child.id(), org.slf4j.MDC.get("requestId"), exception);
@@ -2358,6 +2358,8 @@ public class AnalysisWorkflowService {
         return new HierarchyRepairResponse(recovery.id(), changed);
     }
 
+    @org.springframework.beans.factory.annotation.Autowired private com.researchassistant.evidence.service.TemporaryVisualReferenceService visualReferences;
+
     private record PreparedSection(AcademicSectionGenerationService.AcademicSectionGenerationContext context, GeneratedDraftResponse deterministic) {}
 
     public GeneratedDraftResponse generateSection(UUID sectionId, User user, GenerateSectionRequest request) {
@@ -2365,7 +2367,7 @@ public class AnalysisWorkflowService {
         // transaction open across retrieval or a paid provider request.
         var prepared = transactionTemplate.execute(tx -> prepareSection(sectionId, user, request));
         return prepared.deterministic() != null ? prepared.deterministic()
-                : academicSectionGenerationService.generate(prepared.context(), user);
+                : academicSectionGenerationService.generate(prepared.context(), user, request == null ? List.of() : request.visualReferenceIds());
     }
 
     private PreparedSection prepareSection(UUID sectionId, User user, GenerateSectionRequest request) {
@@ -2465,6 +2467,9 @@ public class AnalysisWorkflowService {
                 request != null ? request.evidenceLimit() : null,
                 request != null ? request.applyMode() : "REPLACE"
         );
+        if (request != null && request.visualReferenceIds() != null && !request.visualReferenceIds().isEmpty()) {
+            visualReferences.validateSelection(projectId, sectionId, request.visualReferenceIds(), user);
+        }
         log.info("Section generation context: projectId={} reportId={} chapterId={} sectionId={} parentSectionId={} purpose={} policy={} documentType={} scope={} requestId={}",
                 projectId, report.getId(), section.getChapter().getId(), sectionId,
                 section.getParentSection()==null?null:section.getParentSection().getId(), purpose, policy,

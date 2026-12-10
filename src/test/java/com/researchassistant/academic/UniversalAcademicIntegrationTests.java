@@ -192,13 +192,13 @@ class UniversalAcademicIntegrationTests {
         project(workspace,type,workspace.equals("COURSEWORK")?"COURSEWORK_REPORT":"PROJECT_PROPOSAL","Declared Approach","Approved method");
         projects.updateProjectBrief(projectId,user,json.readValue("{\"proposedSolution\":\"Supplied project approach\",\"coreFeatures\":[\"First declared activity\",\"Second declared activity\"],\"customDetails\":[{\"label\":\"Data Collection Method\",\"value\":\"Approved method\"}]}",ProjectBriefDto.class));
         UUID parent=node(null,"Approach",null,SectionSemanticPurpose.METHODOLOGY),target=node(parent,"Procedure",null,SectionSemanticPurpose.METHODOLOGY),sibling=node(parent,"Other approach",null,SectionSemanticPurpose.METHODOLOGY);
-        String temporary="Keep this concise.\n/table summarize the supplied methods\n/image create a proposed process diagram\n/chart show participant responses";
+        String temporary="Keep this concise.\n/table summarize the supplied methods\n/diagram create a proposed process diagram\n/chart show participant responses";
         var request=new GenerateSectionRequest(List.of(),null,target,null,"NONE",temporary,5,"PREVIEW");
         var draft=reports.generateSection(target,user,request);
         assertThat(draft.artifacts()).extracting(com.researchassistant.academic.artifact.SectionArtifactService.Outcome::status).containsExactly("READY","READY","FAILED");
         assertThat(draft.artifacts().get(2).code()).isEqualTo("CHART_DATA_REQUIRED");
         assertThat(draft.draftContentJson()).contains("\"type\":\"table\"","\"type\":\"figure\"","data:image/png;base64,");
-        assertThat(requests.getFirst().question()).contains("Keep this concise.").doesNotContain("/table","/image","/chart");
+        assertThat(requests.getFirst().question()).contains("Keep this concise.").doesNotContain("/table","/diagram","/chart");
         assertThat(jdbc.queryForObject("select count(*) from project_evidence where project_id=?",Long.class,projectId)).isZero();
         assertThatThrownBy(()->generation.savePreview(sibling,user,new SaveGeneratedPreviewRequest(draft.previewQueryId(),1))).hasMessageContaining("different section");
         generation.savePreview(target,user,new SaveGeneratedPreviewRequest(draft.previewQueryId(),1));
@@ -212,10 +212,34 @@ class UniversalAcademicIntegrationTests {
         var compiled=reports.prepareFinalDocument(reportId,user);
         assertThat(compiled.contentJson()).contains("\"type\":\"table\"","\"type\":\"figure\"","Approved method","data:image/png;base64,");
     }
+    @Test void explicitBranchesTakePriorityOverInvalidModelGeneratedDefinition() throws Exception {
+        project("ACADEMIC_PROJECT","ENGINEERING_PROJECT","PROJECT_PROPOSAL","Process","Review Approval");
+        UUID section=node(null,"Proposed procedure",null,SectionSemanticPurpose.METHODOLOGY);
+        doAnswer(invocation->{
+            var original=answer(invocation.getArgument(2));
+            String body="The proposed process will follow the supplied workflow.\n```academic_diagram\n{\"artifactIndex\":0,\"nodes\":[{\"id\":\"a\",\"label\":\"Review\",\"type\":\"DECISION\"},{\"id\":\"b\",\"label\":\"Approval\"}],\"edges\":[{\"from\":\"a\",\"to\":\"b\"}]}\n```";
+            return new GroundedAnswerResponse(original.queryId(),null,body,RagQueryStatus.COMPLETED,List.of(),null,OffsetDateTime.now());
+        }).when(rag).submitProjectContext(eq(projectId),eq(user),any(),anyString());
+        var request=new GenerateSectionRequest(List.of(),null,section,null,"NONE","/flowchart Start([Start]) --> Review{Valid?}; Review -->|Yes| Approval([Approval]); Review -->|No| Start",5,"PREVIEW");
+        var draft=reports.generateSection(section,user,request);
+        assertThat(draft.artifacts()).hasSize(1);
+        var artifact=draft.artifacts().getFirst();
+        assertThat(artifact.status()).isEqualTo("READY");
+        assertThat(artifact.provenance().path("diagramDefinition").path("edges").toString()).contains("Yes","No");
+        assertThat(jdbc.queryForObject("select count(*) from project_evidence where project_id=?",Integer.class,projectId)).isZero();
+    }
+
+    @Test void unavailableIllustrationProviderFailsBeforeAnyTextCall() throws Exception {
+        project("ACADEMIC_PROJECT","OTHER","PROJECT_PROPOSAL","Method","Declared method");
+        UUID target=node(null,"Methods",null,SectionSemanticPurpose.METHODOLOGY);
+        assertThatThrownBy(()->reports.generateSection(target,user,new GenerateSectionRequest(List.of(),null,target,null,"NONE","/image explain the project concept",5,"PREVIEW")))
+            .isInstanceOfSatisfying(com.researchassistant.common.error.CodedApiException.class,e->assertThat(e.getCode()).isEqualTo("IMAGE_GENERATION_UNAVAILABLE"));
+        assertThat(requests).isEmpty();
+    }
     @Test void chartsUseSuppliedNumbersAndEmpiricalImagesAreNeverFabricated() throws Exception {
         project("ACADEMIC_RESEARCH","RESEARCH_BASED_PROJECT","RESEARCH_PROPOSAL","Method","Declared method");
         UUID target=node(null,"Methods",null,SectionSemanticPurpose.METHODOLOGY);
-        var draft=reports.generateSection(target,user,new GenerateSectionRequest(List.of(),null,target,null,"NONE","/chart Yes=12, No=8\n/image show the actual study location",5,"PREVIEW"));
+        var draft=reports.generateSection(target,user,new GenerateSectionRequest(List.of(),null,target,null,"NONE","/chart Yes=12, No=8\n/diagram show the actual study location",5,"PREVIEW"));
         assertThat(draft.artifacts().getFirst().status()).isEqualTo("READY");
         assertThat(draft.artifacts().getFirst().provenance().path("values").toString()).isEqualTo("[12.0,8.0]");
         assertThat(draft.artifacts().get(1).code()).isEqualTo("EMPIRICAL_IMAGE_REQUIRED");
@@ -226,7 +250,7 @@ class UniversalAcademicIntegrationTests {
         project("ACADEMIC_PROJECT","ENGINEERING_PROJECT","PROJECT_PROPOSAL","Material","Declared material");
         projects.updateProjectBrief(projectId,user,json.readValue("{\"proposedSolution\":\"Proposed design\",\"coreFeatures\":[\"Component A\",\"Component B\"],\"customDetails\":[{\"label\":\"Method\",\"value\":\"Approved method\"}]}",ProjectBriefDto.class));
         UUID target=node(null,"Design procedure",null,SectionSemanticPurpose.METHODOLOGY);
-        var draft=reports.generateSection(target,user,new GenerateSectionRequest(List.of(),null,target,null,"NONE","/table describe supplied methods\n/image show the proposed process\n/chart Yes=12, No=8",5,"PREVIEW"));
+        var draft=reports.generateSection(target,user,new GenerateSectionRequest(List.of(),null,target,null,"NONE","/table describe supplied methods\n/diagram show the proposed process\n/chart Yes=12, No=8",5,"PREVIEW"));
         generation.savePreview(target,user,new SaveGeneratedPreviewRequest(draft.previewQueryId(),1));
         var keys=jdbc.queryForList("select storage_key from project_evidence where project_id=? and storage_key is not null",String.class,projectId);
         assertThat(keys).hasSize(2);assertThat(keys).allMatch(artifactStorage::exists);
@@ -374,8 +398,12 @@ class UniversalAcademicIntegrationTests {
         var capability=generation.capabilities(target,user);
         assertThat(capability.guidance().purpose()).isEqualTo("METHODOLOGY");
         assertThat(capability.guidance().helperText()).contains("methodology");
-        assertThat(capability.supportedCommands()).isEqualTo(com.researchassistant.academic.artifact.CommandDefinitionRegistry.ALL_COMMANDS);
-        String commands=capability.supportedCommands().stream().map(c->c.command()+" Yes=12, No=8").collect(java.util.stream.Collectors.joining("\n"));
+        assertThat(capability.supportedCommands()).isEqualTo(com.researchassistant.academic.artifact.CommandDefinitionRegistry.ALL_COMMANDS.stream().filter(c->!c.executionType().equals("IMAGE")).toList());
+        for(var command:capability.supportedCommands()) {
+            assertThat(com.researchassistant.academic.artifact.CommandDefinitionRegistry.find(command.command())).contains(command);
+            assertThat(command.argumentPolicy()).isNotBlank();assertThat(command.artifactType()).isNotBlank();
+        }
+        String commands=capability.supportedCommands().stream().map(c->c.command()+(c.executionType().equals("FLOWCHART")?" Start -> Intake -> Review -> End":" Yes=12, No=8")).collect(java.util.stream.Collectors.joining("\n"));
         var draft=reports.generateSection(target,user,new GenerateSectionRequest(List.of(),null,target,null,"ALL_PROJECT_DOCUMENTS",commands,5,"PREVIEW"));
         assertThat(draft.artifacts()).hasSize(capability.supportedCommands().size());
         for(var artifact:draft.artifacts()) {

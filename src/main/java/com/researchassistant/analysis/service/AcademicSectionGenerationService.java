@@ -228,7 +228,12 @@ public class AcademicSectionGenerationService {
     /**
      * Central generation execution method.
      */
+    @org.springframework.beans.factory.annotation.Autowired private com.researchassistant.evidence.service.TemporaryVisualReferenceService visualReferences;
+
     public GeneratedDraftResponse generate(AcademicSectionGenerationContext context, User user) {
+        return generate(context, user, List.of());
+    }
+    public GeneratedDraftResponse generate(AcademicSectionGenerationContext context, User user, List<UUID> visualReferenceIds) {
         ResearchProject project = context.projectId() == null ? null : transactionTemplate.execute(tx ->
                 authorizationService.requireProjectEditor(context.projectId(), user).project());
         if (context.targetSectionId() != null) {
@@ -270,6 +275,8 @@ public class AcademicSectionGenerationService {
             }
         }
         var temporary=com.researchassistant.academic.artifact.GenerationInstructions.parse(context.customInstructions());
+        if(temporary.artifacts().stream().anyMatch(r->r.type().equals("IMAGE"))&&(artifactService==null||!artifactService.imageGenerationAvailable()))
+            throw new com.researchassistant.evidence.service.VisualReferenceException("IMAGE_GENERATION_UNAVAILABLE","AI image generation is not currently available. Use /diagram for a technical figure.");
         boolean citationRequested=temporary.artifacts().stream().anyMatch(r->r.type().equals("CITATION"));
         boolean tableEvidence=temporary.artifacts().stream().anyMatch(r->r.type().equals("TABLE")&&r.instruction().toLowerCase(java.util.Locale.ROOT).matches(".*(?:review|literature|studies|systems|sources|theories|competitor).*"));
         boolean mixed=policy==SectionGenerationPolicy.CONTEXTUAL_AI&&Set.of(SectionSemanticPurpose.METHODOLOGY,SectionSemanticPurpose.POPULATION_SAMPLING,SectionSemanticPurpose.DATA_COLLECTION_METHOD,SectionSemanticPurpose.RESEARCH_INSTRUMENT,SectionSemanticPurpose.CONCEPTUAL_FRAMEWORK).contains(purpose);
@@ -336,9 +343,13 @@ public class AcademicSectionGenerationService {
                 figureContexts
         );
 
-        String prompt = promptService.build(promptContext, hierarchy.container()) + hierarchy.contract() + projectBriefContext + approvedContext(context)
+        String prompt = promptService.build(promptContext, hierarchy.container()) + (visualReferences == null ? "" : visualReferences.promptContext(context.projectId(), context.targetSectionId(), visualReferenceIds, user)) + hierarchy.contract() + projectBriefContext + approvedContext(context)
                 + (gapService == null || context.projectId() == null || context.workspaceType()==AcademicWorkspaceType.COURSEWORK&&purpose!=SectionSemanticPurpose.RESEARCH_GAP ? "" : gapService.context(context.projectId()));
         if(!temporary.artifacts().isEmpty())prompt+="\nAPPLICATION ARTIFACT CONTRACT: The application will create the requested artifacts separately from this prose using scoped evidence/project facts. Do not output placeholder artifacts or assert a figure, table or chart exists until it is attached.\n";
+        if(temporary.artifacts().stream().anyMatch(r->Set.of("DIAGRAM","FLOWCHART").contains(r.type()))) {
+            prompt+="\nTECHNICAL FIGURE METADATA: In the SAME response after the academic prose, add a fenced academic_diagram JSON block for each requested technical figure. This is renderer metadata, not report prose. Schema: {\"artifactIndex\":0,\"title\":\"Short descriptive title\",\"nodes\":[{\"id\":\"n1\",\"label\":\"EXACT supplied component name\",\"type\":\"PROCESS\",\"group\":\"Layer name\"}],\"edges\":[{\"from\":\"n1\",\"to\":\"n2\",\"label\":\"relationship\"}]}. Use 2-32 nodes, at most 64 directed relationships. Node types: PROCESS, TERMINATOR, DECISION, INPUT_OUTPUT, DATABASE. Architecture must group the project's actual components into appropriate layers and show only supplied or clearly proposed relationships. Preserve reference labels and approved technologies verbatim; do not invent components, empirical values or completed work. For workflow decisions include at least two distinctly labelled outgoing branches. Use Start and End terminals. Group names must come from supplied context or standard layer roles. Do not include executable code, styling, images or Mermaid in this metadata. Do not invent a figure number.\n";
+            for(int i=0;i<temporary.artifacts().size();i++){var a=temporary.artifacts().get(i);if(Set.of("DIAGRAM","FLOWCHART").contains(a.type()))prompt+="Technical artifactIndex="+i+" type="+a.type()+" requested focus: "+a.instruction()+"\n";}
+        }
         if(citationRequested)prompt+="\nCITATION REQUIREMENT: Support relevant section claims using only supplied scholarly evidence bindings. Never invent a citation. Requested focus: "+String.join("; ",temporary.artifacts().stream().filter(r->r.type().equals("CITATION")).map(r->r.instruction()).toList());
         String retrievalQuery = promptService.buildRetrievalQuery(promptContext);
         if(tableEvidence||citationRequested)retrievalQuery+=" "+String.join(" ",temporary.artifacts().stream().map(r->r.instruction()).toList());
@@ -386,7 +397,7 @@ public class AcademicSectionGenerationService {
         if(artifactService!=null&&!temporary.artifacts().isEmpty()) {
             if(context.targetSectionId()==null)throw new IllegalArgumentException("Artifact commands need a selected canonical section.");
             String normalized=normalizeGeneratedBody(context.targetSectionId(),context.sectionTitle(),boundReportText(answer));
-            var preview=artifactService.preview(answer.queryId(),context.targetSectionId(),canonical,user,context.customInstructions(),normalized,temporary);
+            var preview=artifactService.preview(answer.queryId(),context.targetSectionId(),canonical,user,context.customInstructions(),normalized,temporary,visualReferenceIds==null?List.of():visualReferenceIds,visualReferences==null?List.of():visualReferences.artifactConcepts(context.projectId(),context.targetSectionId(),visualReferenceIds,user));
             if(!"PREVIEW".equals(mode)) {
                 var saved="APPEND".equals(mode)?persistGeneratedSectionAppend(context.targetSectionId(),answer,user):persistGeneratedSection(context.targetSectionId(),answer,user,true);
                 return new GeneratedDraftResponse(saved.draftText(),saved.sourceIds(),saved.safetyPolicy(),saved.citations(),saved.retrievalSummary(),saved.savedAt(),answer.queryId(),preview.contentJson(),preview.artifacts());
@@ -448,7 +459,7 @@ public class AcademicSectionGenerationService {
                             || eligibleSubsections(section).stream().anyMatch(child -> promptService.requiresSourceRetrieval(child.resolveSemanticPurpose(), child.resolveGenerationPolicy())), promptService.generationBasis(section.resolveSemanticPurpose()),
                     hierarchy.container() ? "STRUCTURAL_CONTAINER" : "LEAF", children, hierarchy.container() && hierarchy.introductionAllowed(), eligibleSubsections(section).size(), repair, section.getRevisionNumber(),
                     hierarchy.container() && SectionGenerationHierarchy.hasBody(section) && !repair ? "Existing parent content is preserved. Review it manually before moving or replacing subsection content." : null, AcademicDocumentPolicy.resolve(section.getChapter().getReport()).name(), guidance(sectionId,user),
-                    com.researchassistant.academic.artifact.CommandDefinitionRegistry.ALL_COMMANDS.stream().filter(c -> c.available() && c.executionSupported() && (!Set.of("IMAGE","DIAGRAM","FLOWCHART").contains(c.executionType()) || diagramsEnabledForCommands)).toList());
+                    com.researchassistant.academic.artifact.CommandDefinitionRegistry.ALL_COMMANDS.stream().filter(c -> c.available() && c.executionSupported() && (!c.executionType().equals("IMAGE") || artifactService!=null&&artifactService.imageGenerationAvailable()) && (!Set.of("IMAGE","DIAGRAM","FLOWCHART").contains(c.executionType()) || diagramsEnabledForCommands)).toList());
         });
     }
 

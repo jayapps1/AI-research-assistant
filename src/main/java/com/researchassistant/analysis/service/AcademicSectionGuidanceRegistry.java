@@ -224,7 +224,7 @@ public class AcademicSectionGuidanceRegistry {
                     List.of("Manufactured literature citations for standard frameworks", "Describing architecture without visual diagrams"),
                     "LOW.",
                     proposalGuidanceText, defaultWhatAiUses,
-                    List.of("Explain component responsibilities.", "Describe integration boundaries.", "Explain component interactions."),
+                    List.of("Explain architecture layers.", "Explain component responsibilities.", "Describe data flow and external integrations.", "Use the attached architecture reference without inferring hidden components.", "Add a proposed architecture diagram with /diagram.", "Explain approved technology choices."),
                     "Explain the proposed system structure, major components, responsibilities, interactions, data flow and external integration boundaries."
             );
 

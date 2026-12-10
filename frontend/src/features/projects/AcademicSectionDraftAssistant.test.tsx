@@ -1,17 +1,20 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reportApi, documentApi } from '../../api/endpoints';
+import { visualReferenceApi } from '../../api/visualReferences';
 import { TemporaryGenerationInstructions } from './TemporaryGenerationInstructions';
 import { AcademicSectionDraftAssistant } from './AcademicSectionDraftAssistant';
 vi.mock('../../api/endpoints', () => ({ reportApi: { generationCapabilities: vi.fn(), generateSection: vi.fn(), saveGeneratedPreview: vi.fn(), generateSubsections: vi.fn(), repairObjectiveHierarchy: vi.fn() }, documentApi: { list: vi.fn() } }));
+vi.mock('../../api/visualReferences', () => ({ visualReferenceApi: { upload: vi.fn(), content: vi.fn(), remove: vi.fn() } }));
 vi.mock('../../components/AssistantResponse', () => ({ AssistantResponse: ({ content, ariaLabel }: { content: string; ariaLabel: string }) => <article aria-label={ariaLabel}>{content}</article> }));
 const result = { draftText: 'The reviewed academic draft.', previewQueryId: 'query-1', sourceIds: [], safetyPolicy: 'PREVIEW', savedAt: '2026-12-03T00:00:00Z', citations: [{ number: 1, documentId: 'doc-1', documentTitle: 'Research paper', metadataComplete: false }] };
 const clients: QueryClient[] = [];
 afterEach(() => { cleanup(); clients.splice(0).forEach(c => c.clear()); });
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(visualReferenceApi.content).mockRejectedValue(new Error('No thumbnail'));
   vi.mocked(reportApi.generationCapabilities).mockResolvedValue({ semanticPurpose: 'OBJECTIVES', generationPolicy: 'PROJECT_DERIVED_AI', requiresSourceRetrieval: false, generationBasis: ['Project Brief', 'Approved Problem Statement', 'Project Aim / existing objectives', 'Active Template'] });
   vi.mocked(reportApi.generateSection).mockResolvedValue(result);
   vi.mocked(reportApi.saveGeneratedPreview).mockResolvedValue(result);
@@ -25,6 +28,22 @@ function setup(hasContent = true) {
 }
 async function ready() { await waitFor(() => expect(screen.getByRole('button', { name: 'Generate Preview' })).toBeEnabled(), { timeout: 5000 }); }
 describe('Academic Section Draft Assistant', () => {
+  it('includes only enabled references and preserves them and instructions after recoverable generation errors', async () => {
+    const user=userEvent.setup(); setup(false); await ready();
+    vi.mocked(visualReferenceApi.upload).mockResolvedValue({id:'ref-1',sourceType:'TEMP_UPLOAD',originalFilename:'architecture.png',mimeType:'image/png',analysisStatus:'COMPLETED',contentUrl:'/ref',expiresAt:'2027-01-01'});
+    fireEvent.change(screen.getByLabelText('Upload visual reference'),{target:{files:[new File(['image'],'architecture.png',{type:'image/png'})]}});
+    await screen.findByText('architecture.png'); await ready();
+    await user.type(screen.getByLabelText('Temporary generation instructions'),'Describe visible layers');
+    vi.mocked(reportApi.generateSection).mockRejectedValue({message:'Retry generation'});
+    await user.click(screen.getByRole('button',{name:'Generate Preview'}));
+    await screen.findByText('Retry generation');
+    expect(reportApi.generateSection).toHaveBeenLastCalledWith('section-1',expect.objectContaining({visualReferenceIds:['ref-1']}));
+    expect(screen.getByLabelText('Temporary generation instructions')).toHaveValue('Describe visible layers');
+    expect(screen.getByRole('checkbox',{name:'Use in generation'})).toBeChecked();
+    await user.click(screen.getByRole('checkbox',{name:'Use in generation'}));
+    await user.click(screen.getByRole('button',{name:'Generate Preview'}));
+    await waitFor(()=>expect(reportApi.generateSection).toHaveBeenLastCalledWith('section-1',expect.objectContaining({visualReferenceIds:[]})));
+  });
   it('previews without persistence then saves the stored result without a second generation', async () => {
     const user=userEvent.setup(); const { onSaved }=setup(); await ready();
     await user.type(screen.getByLabelText('Temporary generation instructions'), 'Focus on Ghana');

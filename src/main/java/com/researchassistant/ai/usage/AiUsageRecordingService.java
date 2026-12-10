@@ -41,6 +41,12 @@ public class AiUsageRecordingService {
 
     @Transactional
     public <T> AiRequest recordRequest(User user, AiTaskRequest taskRequest, AiTaskResult<T> result) {
+        return recordRequest(user,taskRequest,result,null);
+    }
+
+    /** Provider-specific modality pricing uses the same request and cost ledger, never a second charge. */
+    @Transactional
+    public <T> AiRequest recordRequest(User user,AiTaskRequest taskRequest,AiTaskResult<T> result,AiProviderCostCalculator.CostBreakdown suppliedCost) {
         Workspace workspace = workspaceRepository.findById(taskRequest.workspaceId()).orElse(null);
         ResearchProject project = taskRequest.projectId() == null
                 ? null
@@ -68,7 +74,7 @@ public class AiUsageRecordingService {
 
         record = requestRepository.save(record);
 
-        calculateAndRecordCost(record);
+        if(suppliedCost==null)calculateAndRecordCost(record);else recordCost(record,suppliedCost);
         return record;
     }
 
@@ -85,6 +91,10 @@ public class AiUsageRecordingService {
                 request.getCachedInputTokens()
         );
 
+        recordCost(request,breakdown);
+    }
+
+    private void recordCost(AiRequest request,AiProviderCostCalculator.CostBreakdown breakdown) {
         AiUsageCost cost = new AiUsageCost();
         cost.setRequest(request);
         cost.setCurrency(breakdown.currency());

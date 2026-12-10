@@ -42,6 +42,9 @@ public class StorageObjectDownloadService {
     ) {
         StorageObjectEntity object = repository.findById(storageObjectId)
                 .orElseThrow(() -> new ResourceNotFoundException("Storage object not found."));
+        // Temporary references require creator/section/expiry checks on their dedicated content route.
+        if(object.getStorageKey()!=null&&object.getStorageKey().contains("/temporary-visuals/"))
+            throw new ResourceNotFoundException("Storage object not found.");
         authorizeRead(object, user);
         if (object.getStatus() != StorageObjectStatus.AVAILABLE) {
             throw new ResourceNotFoundException("Storage object not found.");

@@ -1,3 +1,4 @@
+import { TemporaryVisualReferences, type SelectedVisualReference } from './TemporaryVisualReferences';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { documentApi, reportApi } from '../../api/endpoints';
@@ -14,6 +15,8 @@ function DraftAssistantForSection({ section, chapterTitle, projectId, hasContent
 }) {
   const sectionId = String(section.id);
   const [instructions, setInstructions] = useState('');
+  const [visualReferences, setVisualReferences] = useState<SelectedVisualReference[]>([]);
+  const [visualBusy, setVisualBusy] = useState(false);
   const [scope, setScope] = useState<'ALL_PROJECT_DOCUMENTS' | 'SELECTED_DOCUMENTS'>('ALL_PROJECT_DOCUMENTS');
   const [selected, setSelected] = useState<string[]>([]);
   const [preview, setPreview] = useState<{ result: GeneratedDraftResponse; revision: number } | null>(null);
@@ -44,6 +47,7 @@ function DraftAssistantForSection({ section, chapterTitle, projectId, hasContent
     sourceScope: needsSources ? scope : 'NONE',
     documentIds: needsSources && scope === 'SELECTED_DOCUMENTS' ? selected : undefined,
     instructions: instructions.trim() || undefined, applyMode: mode,
+    visualReferenceIds: visualReferences.filter(r => r.enabled).map(r => r.id),
     generationType: isContainer ? 'PARENT_INTRODUCTION' : undefined,
   });
   };
@@ -91,7 +95,7 @@ function DraftAssistantForSection({ section, chapterTitle, projectId, hasContent
       onSaved();
     },
   });
-  const busy = generate.isPending || save.isPending || generateChildren.isPending || retryChild.isPending || saveChildren.isPending || repair.isPending;
+  const busy = visualBusy || generate.isPending || save.isPending || generateChildren.isPending || retryChild.isPending || saveChildren.isPending || repair.isPending;
   const noSelection = needsSources && scope === 'SELECTED_DOCUMENTS' && selected.length === 0;
   const blocked = busy || !capabilities.data || noSelection || Boolean(validation);
   return <Modal title="AI Section Draft Assistant" open onClose={onClose} closeDisabled={busy} className="section-draft-modal" footer={<div className="draft-actions">
@@ -152,6 +156,7 @@ function DraftAssistantForSection({ section, chapterTitle, projectId, hasContent
         </> : capabilities.data && <details className="draft-basis"><summary>Generation Basis</summary><ul>{capabilities.data.generationBasis.map(basis => <li key={basis}>{basis}</li>)}</ul></details>}
         <TemporaryGenerationInstructions value={instructions} onChange={setInstructions}
           sectionPurpose={capabilities.data?.semanticPurpose || String(section.semanticPurpose || section.type || '')}
+          visualReferences={<TemporaryVisualReferences projectId={projectId} sectionId={sectionId} value={visualReferences} onChange={setVisualReferences} disabled={busy} onBusy={setVisualBusy} />}
           guidance={capabilities.data?.guidance} commands={capabilities.data?.supportedCommands} disabled={busy} />
         {validation && <p role="alert" className="alert info">{validation}</p>}
         {hasContent && <label><input type="checkbox" checked={confirmReplace} onChange={e => setConfirmReplace(e.target.checked)} /> Confirm replacement of existing section content for Generate & Save</label>}

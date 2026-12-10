@@ -4,6 +4,9 @@ import com.researchassistant.evidence.dto.ProjectEvidenceDtos.ProjectImageAnalys
 
 public interface ProjectImageAnalysisProvider {
 
+    default ProjectImageAnalysisResult analyzeImage(byte[] bytes,String mime,String filename,String section,com.researchassistant.project.entity.ResearchProject project,com.researchassistant.identity.entity.User user) {
+        return analyzeImage(bytes,mime,filename,section,project.getTitle(),project.getDescription());
+    }
     boolean isAvailable();
 
     String providerName();

@@ -70,6 +70,17 @@ public class AiProviderBudgetService {
         );
     }
 
+    /** Explicit estimated costs for modalities with different input/output prices. */
+    @Transactional(readOnly = true)
+    public void checkBudgetBeforeCall(BigDecimal estimatedCostUsd) {
+        if(!budgetEnabled)return;
+        if(estimatedCostUsd==null||estimatedCostUsd.signum()<0)throw new IllegalArgumentException("A nonnegative provider cost estimate is required.");
+        BigDecimal spent=costRepository.sumTotalCostByCurrency("USD");
+        if(spent==null)spent=BigDecimal.ZERO;
+        if(spent.add(estimatedCostUsd).compareTo(budgetLimitUsd)>0)
+            throw new AiDevelopmentBudgetExceededException(spent,budgetLimitUsd,estimatedCostUsd);
+    }
+
     @Transactional(readOnly = true)
     public void checkBudgetBeforeCall(String provider, String model, int estimatedInputTokens, int maxOutputTokens) {
         if (!budgetEnabled) {

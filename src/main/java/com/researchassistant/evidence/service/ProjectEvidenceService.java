@@ -26,15 +26,8 @@ import java.util.*;
 @Service
 public class ProjectEvidenceService {
 
-    private static final long MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB
-    private static final Set<String> ALLOWED_IMAGE_MIMES = Set.of(
-            "image/png",
-            "image/jpeg",
-            "image/jpg",
-            "image/webp",
-            "image/gif",
-            "image/svg+xml"
-    );
+    private static final long MAX_FILE_SIZE_BYTES = ReferenceImagePolicy.MAX_BYTES;
+    private static final Set<String> ALLOWED_IMAGE_MIMES = ReferenceImagePolicy.MIMES;
 
     private final ProjectEvidenceRepository evidenceRepository;
     private final ResearchProjectRepository projectRepository;
@@ -63,6 +56,20 @@ public class ProjectEvidenceService {
         this.storageObjectMetadataService = storageObjectMetadataService;
         this.numberingService = numberingService;
         this.authorizationService = authorizationService;
+    }
+
+    @Transactional(readOnly=true)
+    public void requireScopedReport(UUID projectId,UUID reportId,User user) {
+        authorizationService.requireProjectMember(projectId,user);
+        reportRepository.findById(reportId).filter(r->r.getProject().getId().equals(projectId))
+            .orElseThrow(()->new ResourceNotFoundException("Report not found in this project."));
+    }
+
+    @Transactional(readOnly=true)
+    public void requireScopedEvidence(UUID projectId,UUID evidenceId,User user) {
+        authorizationService.requireProjectMember(projectId,user);
+        evidenceRepository.findById(evidenceId).filter(e->e.getProject().getId().equals(projectId))
+            .orElseThrow(()->new ResourceNotFoundException("Evidence not found in this project."));
     }
 
     @Transactional
@@ -101,6 +108,7 @@ public class ProjectEvidenceService {
                     .orElseThrow(() -> new ResourceNotFoundException("Report section not found: " + sectionId));
         }
 
+        if(section!=null&&!section.getChapter().getReport().getProject().getId().equals(projectId))throw new IllegalArgumentException("Section does not belong to this project.");
         byte[] bytes;
         try {
             bytes = file.getBytes();

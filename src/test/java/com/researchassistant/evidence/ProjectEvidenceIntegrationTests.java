@@ -107,6 +107,37 @@ class ProjectEvidenceIntegrationTests extends IntegrationTestSupport {
         report = analysisWorkflowService.ensureReportInitialized(project.id(), primaryUser);
     }
 
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate referenceJdbc;
+    @Autowired private com.researchassistant.analysis.repository.ResearchReportSectionRepository referenceSections;
+
+    @Test
+    void temporaryUploadStoresBinaryWithoutCreatingPermanentEvidenceAndExpires() throws Exception {
+        var target=referenceSections.findAllByChapterReportId(report.id()).getFirst();
+        long original=evidenceRepository.countByProjectId(project.id());
+        byte[] png=new com.researchassistant.academic.artifact.AcademicArtifactRenderer().diagram(List.of("Visible node A","Visible node B"));
+        var file=new MockMultipartFile("file","reference.png","image/png",png);
+        var response=mockMvc.perform(multipart("/api/v1/projects/{projectId}/visual-references/upload",project.id())
+            .file(file).param("sectionId",target.getId().toString()).header("Authorization",userToken))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.sourceType").value("TEMP_UPLOAD"))
+            .andReturn().getResponse().getContentAsString();
+        UUID id=UUID.fromString(objectMapper.readTree(response).path("id").asText());
+        assertThat(evidenceRepository.countByProjectId(project.id())).isEqualTo(original);
+        assertThat(referenceJdbc.queryForObject("select count(*) from temporary_visual_references r join storage_objects s on s.id=r.storage_object_id where r.id=? and s.status='AVAILABLE'",Long.class,id)).isEqualTo(1L);
+        mockMvc.perform(get("/api/v1/projects/{projectId}/visual-references/{id}/content",project.id(),id).header("Authorization",userToken))
+            .andExpect(status().isOk()).andExpect(content().bytes(png));
+        referenceJdbc.update("update temporary_visual_references set expires_at=now()-interval '1 second' where id=?",id);
+        mockMvc.perform(get("/api/v1/projects/{projectId}/visual-references/{id}/content",project.id(),id).header("Authorization",userToken))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("TEMP_VISUAL_REFERENCE_EXPIRED"));
+    }
+
+    @Test
+    void temporaryUploadRejectsForeignProjectSection() throws Exception {
+        var file=new MockMultipartFile("file","reference.png","image/png",new com.researchassistant.academic.artifact.AcademicArtifactRenderer().diagram(List.of("A","B")));
+        mockMvc.perform(multipart("/api/v1/projects/{projectId}/visual-references/upload",project.id())
+            .file(file).param("sectionId",UUID.randomUUID().toString()).header("Authorization",userToken))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("REFERENCE_NOT_FOUND"));
+    }
+
     @Test
     @DisplayName("Uploads real image file evidence, persists StorageObject, and computes dynamic Figure label")
     void uploadEvidenceImage_persistsStorageObjectAndComputesLabel() throws Exception {

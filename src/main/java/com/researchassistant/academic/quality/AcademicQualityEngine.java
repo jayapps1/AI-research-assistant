@@ -22,6 +22,10 @@ public class AcademicQualityEngine {
             boolean container=sections.stream().anyMatch(child->s.id().equals(child.parentId()));
             if(s.required()&&body.isBlank()&&!container)add(issues,"ERROR","TEMPLATE_REQUIRED_SECTION_EMPTY","Complete the template-required section: "+s.heading()+".",s.id());
             if(body.isBlank())continue;
+            var transitions=java.util.regex.Pattern.compile("(?im)(?:^|[.!?]\\s+)(furthermore|moreover|in addition|it is important to note|it is worth noting)\\b").matcher(body);
+            var counts=new java.util.HashMap<String,Integer>();while(transitions.find())counts.merge(transitions.group(1).toLowerCase(java.util.Locale.ROOT),1,Integer::sum);
+            if(counts.values().stream().anyMatch(n->n>=3))add(issues,"WARNING","REPEATED_FORMULAIC_TRANSITION","Review repeated transitions and vary paragraph openings; wording was not automatically replaced.",s.id());
+            if(body.matches("(?is).*\\b(?:TODO|TBD|insert (?:figure|citation|text) here|Figure X\\.X)\\b.*"))add(issues,"WARNING","UNRESOLVED_DRAFT_PLACEHOLDER","Resolve draft placeholders and figure bindings before finalizing.",s.id());
             if(body.matches("(?s).*\\[E\\d+].*"))add(issues,"ERROR","INTERNAL_EVIDENCE_MARKER","Internal evidence identifiers remain in academic prose. Restore canonical reference bindings before finalization.",s.id());
             if(s.savedContext()!=null&&!s.savedContext().equals(fingerprint))add(issues,"WARNING","STALE_PROJECT_CONTEXT","Project facts, document type, template or evidence changed after this section was generated. Review it before regenerating; saved text has been preserved.",s.id());
             if(!AcademicDocumentPolicy.completionClaims(body).isEmpty()) {

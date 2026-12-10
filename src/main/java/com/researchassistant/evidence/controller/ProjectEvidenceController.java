@@ -84,6 +84,7 @@ public class ProjectEvidenceController {
             Authentication authentication
     ) {
         User user = userResolver.requireActiveUser(authentication);
+        evidenceService.requireScopedEvidence(projectId,evidenceId,user);
         return ResponseEntity.ok(evidenceService.getEvidence(evidenceId, user));
     }
 
@@ -95,6 +96,7 @@ public class ProjectEvidenceController {
             Authentication authentication
     ) {
         User user = userResolver.requireActiveUser(authentication);
+        evidenceService.requireScopedEvidence(projectId,evidenceId,user);
         return ResponseEntity.ok(evidenceService.updateEvidence(evidenceId, request, user));
     }
 
@@ -105,6 +107,7 @@ public class ProjectEvidenceController {
             Authentication authentication
     ) {
         User user = userResolver.requireActiveUser(authentication);
+        evidenceService.requireScopedEvidence(projectId,evidenceId,user);
         evidenceService.deleteEvidence(evidenceId, user);
         return ResponseEntity.noContent().build();
     }
@@ -126,22 +129,27 @@ public class ProjectEvidenceController {
             Authentication authentication
     ) {
         User user = userResolver.requireActiveUser(authentication);
+        evidenceService.requireScopedEvidence(projectId,evidenceId,user);
         return ResponseEntity.ok(imageAnalysisService.analyzeEvidence(evidenceId, user));
     }
 
     @GetMapping("/reports/{reportId}/list-of-figures")
     public ResponseEntity<List<ListOfFiguresItem>> getListOfFigures(
             @PathVariable UUID projectId,
-            @PathVariable UUID reportId
+            @PathVariable UUID reportId,
+            Authentication authentication
     ) {
+        evidenceService.requireScopedReport(projectId,reportId,userResolver.requireActiveUser(authentication));
         return ResponseEntity.ok(evidenceListService.generateListOfFigures(reportId));
     }
 
     @GetMapping("/reports/{reportId}/list-of-tables")
     public ResponseEntity<List<ListOfTablesItem>> getListOfTables(
             @PathVariable UUID projectId,
-            @PathVariable UUID reportId
+            @PathVariable UUID reportId,
+            Authentication authentication
     ) {
+        evidenceService.requireScopedReport(projectId,reportId,userResolver.requireActiveUser(authentication));
         return ResponseEntity.ok(evidenceListService.generateListOfTables(reportId));
     }
 }

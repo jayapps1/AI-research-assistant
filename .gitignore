@@ -55,5 +55,8 @@ run_server.cmd
 frontend/dist_*/
 /draft-assistant-*.png
 /scratch-token.txt
+/local-backend-*.pom.xml
+/.local-builds/
+/.local-acceptance/
 /purge-*.txt
 /purge-final-db-check.sql

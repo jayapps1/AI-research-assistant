@@ -409,6 +409,11 @@ public class AcademicGeneratedFigureService {
     }
 
     private byte[] renderSimplePng(GeneratedFigureSpec spec) {
+        if(spec.definition().stripLeading().matches("(?is)^(?:flowchart|graph)\\s+.*")) {
+            var definition=com.researchassistant.academic.artifact.AcademicDiagramDefinition.mermaid(spec.definition());
+            if(spec.figureType().toUpperCase(java.util.Locale.ROOT).contains("FLOW"))definition.requireFlowchartSemantics();
+            return new com.researchassistant.academic.artifact.AcademicDiagramRenderer().render(new com.researchassistant.academic.artifact.AcademicDiagramDefinition(spec.title(),definition.nodes(),definition.edges()));
+        }
         return new com.researchassistant.academic.artifact.AcademicArtifactRenderer().diagram(extractDiagramLabels(spec.definition()));
     }
 
@@ -423,15 +428,15 @@ public class AcademicGeneratedFigureService {
 
     private List<String> extractDiagramLabels(String definition) {
         List<String> labels = new ArrayList<>();
-        Matcher bracketed = Pattern.compile("\\[([^\\[\\]]{2,80})]").matcher(definition);
-        while (bracketed.find() && labels.size() < 4) {
+        Matcher bracketed = Pattern.compile("\\[([^\\[\\]]{2,240})]").matcher(definition);
+        while (bracketed.find() && labels.size() < 24) {
             labels.add(bracketed.group(1).trim());
         }
         if (!labels.isEmpty()) return labels;
         for (String line : definition.split("\\R")) {
             String cleaned = line.replaceAll("[-=]+>", " ").replaceAll("[();{}]", " ").replaceAll("\\s+", " ").trim();
-            if (!cleaned.isBlank() && !cleaned.toLowerCase(Locale.ROOT).startsWith("flowchart") && labels.size() < 4) {
-                labels.add(shortText(cleaned, 40));
+            if (!cleaned.isBlank() && !cleaned.toLowerCase(Locale.ROOT).startsWith("flowchart") && labels.size() < 24) {
+                labels.add(cleaned);
             }
         }
         return labels;

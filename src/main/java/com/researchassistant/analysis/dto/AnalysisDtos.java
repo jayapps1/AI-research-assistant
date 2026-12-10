@@ -158,7 +158,12 @@ public final class AnalysisDtos {
     }
     public record GenerateSectionRequest(List<UUID> documentIds, String generationType, UUID targetNodeId,
                                          String targetNodeTitle, String sourceScope, String instructions,
-                                         Integer evidenceLimit, String applyMode) {}
+                                         Integer evidenceLimit, String applyMode, List<UUID> visualReferenceIds) {
+        public GenerateSectionRequest(List<UUID> documentIds, String generationType, UUID targetNodeId,
+                String targetNodeTitle, String sourceScope, String instructions, Integer evidenceLimit, String applyMode) {
+            this(documentIds, generationType, targetNodeId, targetNodeTitle, sourceScope, instructions, evidenceLimit, applyMode, List.of());
+        }
+    }
     public record UpdateTitlePageDetailsRequest(
             String title, String authorName, String studentId, String institutionName,
             String departmentName, String degreeProgram, String supervisorName,

@@ -6,6 +6,7 @@ import { getSemanticPurposeGuidance } from './AcademicSectionGuidance';
 import type { SectionGuidance } from '../../types/api';
 
 export interface TemporaryGenerationInstructionsProps {
+  visualReferences?: React.ReactNode;
   value: string; onChange: (value: string) => void; sectionPurpose?: string;
   guidance?: SectionGuidance; commands?: AcademicCommandDefinition[]; disabled?: boolean;
 }
@@ -20,7 +21,7 @@ function InstructionMenu({ label, children, disabled }: { label: string; childre
     </DropdownMenu.Portal>
   </DropdownMenu.Root>;
 }
-export function TemporaryGenerationInstructions({ value, onChange, sectionPurpose, guidance, commands=[], disabled }: TemporaryGenerationInstructionsProps) {
+export function TemporaryGenerationInstructions({ value, onChange, sectionPurpose, guidance, commands=[], disabled, visualReferences }: TemporaryGenerationInstructionsProps) {
   const input=useRef<HTMLTextAreaElement>(null);
   const id=useId();
   const [autocomplete,setAutocomplete]=useState(false);
@@ -71,6 +72,7 @@ export function TemporaryGenerationInstructions({ value, onChange, sectionPurpos
         {filtered.map((command,index)=><li key={command.command} id={`${id}-${index}`} role="option" aria-selected={index===active} onMouseDown={e=>e.preventDefault()} onClick={()=>insert(command.command)}>{command.command} / {command.label}</li>)}
       </ul>}
     </div>
+    {visualReferences}
     <div className="instruction-quick-insert" aria-label="Quick insert">
       <span className="muted">Quick insert</span>
       {supported.filter(c=>c.primaryVisible).map(c=><Button key={c.command} type="button" variant="secondary" disabled={disabled} title={c.description} onClick={()=>insert(c.command)}>{c.command}</Button>)}

@@ -179,6 +179,14 @@ app:
       temperature: ${AI_GENERATION_TEMPERATURE:0.2}
       max-output-tokens: ${AI_GENERATION_MAX_OUTPUT_TOKENS:4096}
       timeout: ${AI_GENERATION_TIMEOUT:PT60S}
+    artifacts:
+      images:
+        enabled: ${AI_IMAGE_GENERATION_ENABLED:true}
+        model: ${AI_IMAGE_MODEL:gpt-image-2.6-sunburst}
+        quality: ${AI_IMAGE_QUALITY:high}
+        text-input-price: ${AI_IMAGE_TEXT_INPUT_PRICE:5}
+        image-input-price: ${AI_IMAGE_INPUT_PRICE:8}
+        output-price: ${AI_IMAGE_OUTPUT_PRICE:30}
     embedding:
       enabled: ${AI_EMBEDDING_ENABLED:${AI_EMBEDDINGS_ENABLED:false}}
       provider: ${AI_EMBEDDING_PROVIDER:${AI_EMBEDDINGS_PROVIDER:none}}

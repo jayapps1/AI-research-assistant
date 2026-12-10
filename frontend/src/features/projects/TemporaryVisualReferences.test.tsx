@@ -1,0 +1,25 @@
+import { useState } from 'react';
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { TemporaryVisualReferences, type SelectedVisualReference } from './TemporaryVisualReferences';
+import { visualReferenceApi } from '../../api/visualReferences';
+import { projectEvidenceApi } from '../../api/endpoints';
+vi.mock('../../api/visualReferences', () => ({ visualReferenceApi: { upload: vi.fn(), select: vi.fn(), importUrl: vi.fn(), analyze: vi.fn(), remove: vi.fn(), content: vi.fn() } }));
+vi.mock('../../api/endpoints', () => ({ projectEvidenceApi: { list: vi.fn() } }));
+const reference = { id: 'ref', sourceType: 'TEMP_UPLOAD' as const, originalFilename: 'architecture.png', mimeType: 'image/png', analysisStatus: 'COMPLETED', analysisJson: 'Visible layers', contentUrl: '/reference/content', expiresAt: '2027-01-01' };
+const clients: QueryClient[] = [];
+afterEach(() => { cleanup(); clients.splice(0).forEach(c => c.clear()); });
+beforeEach(() => { vi.resetAllMocks(); vi.mocked(visualReferenceApi.content).mockRejectedValue(new Error('no thumbnail')); vi.mocked(visualReferenceApi.upload).mockResolvedValue(reference); vi.mocked(visualReferenceApi.remove).mockResolvedValue({} as never); });
+function Harness() {
+ const [value, setValue] = useState<SelectedVisualReference[]>([]); const [busy, setBusy] = useState(false);
+ return <><TemporaryVisualReferences projectId="p" sectionId="s" value={value} onChange={setValue} disabled={busy} onBusy={setBusy} /><output aria-label="Selected IDs">{value.filter(r => r.enabled).map(r => r.id).join(',')}</output></>;
+}
+function setup() { const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); clients.push(client); render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>); }
+describe('Temporary visual references', () => {
+ it('opens file selection from an accessible upload button', () => { setup(); expect(screen.getByLabelText('Visual references')).toBeInTheDocument(); const input = screen.getByLabelText('Upload visual reference'); const click = vi.spyOn(input, 'click'); fireEvent.click(screen.getByRole('button', { name: 'Upload image' })); expect(click).toHaveBeenCalledOnce(); });
+ it('uploads, displays analysis, toggles use and removes without touching project evidence', async () => { setup(); fireEvent.change(screen.getByLabelText('Upload visual reference'), { target: { files: [new File(['image'], 'architecture.png', { type: 'image/png' })] } }); expect(await screen.findByText('architecture.png')).toBeInTheDocument(); expect(screen.getByText(/Analysed/)).toBeInTheDocument(); expect(screen.getByLabelText('Selected IDs')).toHaveTextContent('ref'); fireEvent.click(screen.getByRole('checkbox', { name: 'Use in generation' })); expect(screen.getByLabelText('Selected IDs')).toBeEmptyDOMElement(); fireEvent.click(screen.getByRole('button', { name: 'Remove architecture.png' })); await waitFor(() => expect(screen.queryByText('architecture.png')).toBeNull()); });
+ it('rejects invalid MIME and oversize uploads', async () => { setup(); const input = screen.getByLabelText('Upload visual reference'); fireEvent.change(input, { target: { files: [new File(['html'], 'x.html', { type: 'text/html' })] } }); expect(screen.getByRole('alert')).toHaveTextContent('PNG'); const huge = new File(['x'], 'x.png', { type: 'image/png' }); Object.defineProperty(huge, 'size', { value: 26 * 1024 * 1024 }); fireEvent.change(input, { target: { files: [huge] } }); expect(screen.getByRole('alert')).toHaveTextContent('25 MB'); expect(visualReferenceApi.upload).not.toHaveBeenCalled(); });
+ it('validates URLs before importing', () => { setup(); fireEvent.click(screen.getByRole('button', { name: 'Image URL' })); fireEvent.change(screen.getByLabelText('Public HTTPS image URL'), { target: { value: 'file:///private' } }); fireEvent.click(screen.getByRole('button', { name: 'Add URL' })); expect(screen.getByRole('alert')).toHaveTextContent('HTTPS'); expect(visualReferenceApi.importUrl).not.toHaveBeenCalled(); });
+ it('selects analyzed existing evidence through the existing library', async () => { vi.mocked(projectEvidenceApi.list).mockResolvedValue([{ id: 'e', originalFilename: 'architecture.png', caption: 'Architecture Reference', mimeType: 'image/png', evidenceType: 'DIAGRAM', aiAnalysisStatus: 'COMPLETED' }] as never); vi.mocked(visualReferenceApi.select).mockResolvedValue({ ...reference, sourceType: 'PROJECT_EVIDENCE' }); setup(); fireEvent.click(screen.getByRole('button', { name: 'Existing project image' })); fireEvent.click(await screen.findByRole('button', { name: /Architecture Reference/ })); await waitFor(() => expect(screen.getByLabelText('Selected IDs')).toHaveTextContent('ref')); expect(visualReferenceApi.select).toHaveBeenCalledWith('p', 's', 'e'); expect(visualReferenceApi.analyze).not.toHaveBeenCalled(); expect(visualReferenceApi.upload).not.toHaveBeenCalled(); });
+});

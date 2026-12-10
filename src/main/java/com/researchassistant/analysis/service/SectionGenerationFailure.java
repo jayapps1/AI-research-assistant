@@ -7,6 +7,7 @@ import org.springframework.web.server.ResponseStatusException;
 /** Same provider codes as the direct API; batch generation retains successful siblings. */
 record SectionGenerationFailure(String code, String message) {
     static SectionGenerationFailure classify(RuntimeException error) {
+        if(error instanceof com.researchassistant.common.error.CodedApiException coded)return new SectionGenerationFailure(coded.getCode(),coded.getMessage());
         if(error instanceof AiGenerationException ai) return new SectionGenerationFailure(ai.getCode(),ai.getMessage());
         if(error instanceof RagCapabilityUnavailableException) return new SectionGenerationFailure("AI_PROVIDER_NOT_CONFIGURED","AI service is unavailable or disabled.");
         if(error instanceof com.researchassistant.rag.exception.RagVerificationException)

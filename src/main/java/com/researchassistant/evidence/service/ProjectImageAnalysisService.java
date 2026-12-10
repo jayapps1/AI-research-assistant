@@ -53,6 +53,9 @@ public class ProjectImageAnalysisService {
 
         authorizationService.requireProjectMember(evidence.getProject().getId(), user);
 
+        if(evidence.getAiAnalysisStatus()==EvidenceAnalysisStatus.COMPLETED && evidence.getAiVisualAnalysis()!=null) {
+            return new ProjectImageAnalysisResult(EvidenceAnalysisStatus.COMPLETED,evidence.getAiVisualAnalysis(),List.of(),null,null,evidence.getAiVisualAnalysis(),null);
+        }
         ProjectImageAnalysisProvider provider = providers.stream()
                 .filter(ProjectImageAnalysisProvider::isAvailable)
                 .findFirst()
@@ -105,17 +108,16 @@ public class ProjectImageAnalysisService {
             evidence.setAiAnalysisStatus(EvidenceAnalysisStatus.ANALYZING);
             evidenceRepository.save(evidence);
 
-            ProjectImageAnalysisResult result = provider.analyzeImage(
+            ProjectImageAnalysisResult result = analyzeStoredImage(
                     bytes,
                     evidence.getMimeType(),
                     evidence.getOriginalFilename(),
                     sectionTitle,
-                    projectTitle,
-                    projectDesc
+                    evidence.getProject(), user
             );
 
             if (result.status() == EvidenceAnalysisStatus.COMPLETED) {
-                evidence.setAiVisualAnalysis(result.visibleSummary());
+                evidence.setAiVisualAnalysis(result.rawAnalysis()!=null?result.rawAnalysis():result.visibleSummary());
                 evidence.setAiAnalysisStatus(EvidenceAnalysisStatus.COMPLETED);
                 evidence.setAiAnalysisError(null);
             } else {
@@ -142,5 +144,10 @@ public class ProjectImageAnalysisService {
                     err
             );
         }
+    }
+    public ProjectImageAnalysisResult analyzeStoredImage(byte[] bytes,String mime,String filename,String sectionTitle,com.researchassistant.project.entity.ResearchProject project,User user) {
+        var provider=providers.stream().filter(ProjectImageAnalysisProvider::isAvailable).findFirst();
+        if(provider.isEmpty())return new ProjectImageAnalysisResult(EvidenceAnalysisStatus.UNAVAILABLE,null,List.of(),null,null,null,"Image understanding is not currently available.");
+        return provider.get().analyzeImage(bytes,mime,filename,sectionTitle,project,user);
     }
 }

@@ -21,7 +21,19 @@ import java.util.regex.Pattern;
 /** Request-local artifact execution and immutable previews, shared by every section depth and discipline. */
 @Service
 public class SectionArtifactService {
-    public record Outcome(UUID id,String type,String instruction,String status,String code,String message,JsonNode node,JsonNode provenance) {}
+    public record Outcome(UUID id,String type,String instruction,String status,String code,String message,JsonNode node,JsonNode provenance) {
+        // Spring's Jackson 3 HTTP mapper must receive ordinary JSON values rather
+        // than treating the internal Jackson 2 tree as a Java bean.
+        @com.fasterxml.jackson.annotation.JsonValue
+        public Map<String,Object> wireValue() {
+            var mapper=new ObjectMapper();var result=new LinkedHashMap<String,Object>();
+            result.put("id",id);result.put("type",type);result.put("instruction",instruction);
+            result.put("status",status);result.put("code",code);result.put("message",message);
+            result.put("node",node==null?null:mapper.convertValue(node,Object.class));
+            result.put("provenance",provenance==null?null:mapper.convertValue(provenance,Object.class));
+            return result;
+        }
+    }
     public record Preview(String contentJson,List<Outcome> artifacts) {}
     private final JdbcTemplate jdbc;private final ReportRichTextService rich;private final AcademicArtifactRenderer renderer;
     private final ProjectEvidenceRepository evidence;private final ObjectStorageService storage;private final StorageObjectMetadataService objects;
@@ -29,24 +41,36 @@ public class SectionArtifactService {
     @org.springframework.beans.factory.annotation.Autowired private com.researchassistant.reference.repository.ProjectReferenceRepository projectReferences;
     @org.springframework.beans.factory.annotation.Autowired private com.researchassistant.reference.service.CitationFormattingService citationFormatter;
     @org.springframework.beans.factory.annotation.Autowired private com.researchassistant.analysis.repository.ResearchReportCitationRepository reportCitations;
+    @org.springframework.beans.factory.annotation.Autowired private List<AcademicVisualGenerationProvider> visualProviders=List.of();
+    public boolean imageGenerationAvailable(){return visualProviders.stream().anyMatch(AcademicVisualGenerationProvider::available);}
     private final ObjectMapper json=new ObjectMapper().findAndRegisterModules();
     @Value("${app.ai.artifacts.diagrams.enabled:true}") private boolean diagramsEnabled=true;
     public SectionArtifactService(JdbcTemplate jdbc,ReportRichTextService rich,AcademicArtifactRenderer renderer,ProjectEvidenceRepository evidence,ObjectStorageService storage,StorageObjectMetadataService objects){this.jdbc=jdbc;this.rich=rich;this.renderer=renderer;this.evidence=evidence;this.storage=storage;this.objects=objects;}
     @Transactional
     public Preview preview(UUID query,UUID section,AcademicProjectContext context,User user,String original,String prose,GenerationInstructions instructions) {
-        var document=(ObjectNode)read(rich.markdownToDocumentJson(prose));var results=new ArrayList<Outcome>();
-        for(var request:instructions.artifacts()) {
+        return preview(query,section,context,user,original,prose,instructions,List.of(),List.of());
+    }
+    @Transactional
+    public Preview preview(UUID query,UUID section,AcademicProjectContext context,User user,String original,String prose,GenerationInstructions instructions,List<UUID> referenceIds,List<String> referenceConcepts) {
+        var document=(ObjectNode)read(rich.markdownToDocumentJson(AcademicDiagramDefinition.withoutDefinitions(prose)));var results=new ArrayList<Outcome>();
+        for(int artifactIndex=0;artifactIndex<instructions.artifacts().size();artifactIndex++) {
+            var request=instructions.artifacts().get(artifactIndex);final int currentArtifact=artifactIndex;
             Outcome result;
-            try{var isolated=new TransactionTemplate(artifactTransactions);isolated.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);isolated.setReadOnly(true);result=isolated.execute(tx->execute(query,section,context,request));}catch(RuntimeException failure){org.slf4j.LoggerFactory.getLogger(SectionArtifactService.class).error("Artifact execution failed: projectId={} sectionId={} queryId={} type={}",context.projectId(),section,query,request.type(),failure);result=new Outcome(UUID.randomUUID(),request.type(),request.instruction(),"FAILED","ARTIFACT_GENERATION_FAILED","The artifact could not be generated. Successful prose and artifacts are retained.",null,null);}
+            try{var isolated=new TransactionTemplate(artifactTransactions);isolated.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);isolated.setReadOnly(true);result=isolated.execute(tx->execute(query,section,context,request,user,referenceIds,referenceConcepts,prose,currentArtifact));}catch(RuntimeException failure){org.slf4j.LoggerFactory.getLogger(SectionArtifactService.class).error("Artifact execution failed: projectId={} sectionId={} queryId={} type={}",context.projectId(),section,query,request.type(),failure);result=new Outcome(UUID.randomUUID(),request.type(),request.instruction(),"FAILED",failure instanceof com.researchassistant.common.error.CodedApiException coded?coded.getCode():"ARTIFACT_GENERATION_FAILED",failure instanceof com.researchassistant.common.error.CodedApiException?failure.getMessage():"The artifact could not be generated. Successful prose and artifacts are retained.",null,null);}
             results.add(result);
-            if(result.node()!=null){if(request.type().equals("TABLE")){var caption=(ObjectNode)paragraph("Table: "+request.instruction());caption.put("type","caption").putObject("attrs").put("captionFor",result.id().toString());document.withArray("content").add(caption);}document.withArray("content").add(result.node());if(!request.type().equals("TABLE"))document.withArray("content").add(paragraph(!request.type().equals("CHART")?"This generated illustration arranges the supplied project concepts; its connections represent proposed design logic, not observed empirical relationships.":"The chart visualizes the supplied numeric values. Its provenance identifies the source and no values have been inferred."));}
+            if(result.node()!=null){if(request.type().equals("TABLE")){var caption=(ObjectNode)paragraph("Table: "+request.instruction());caption.put("type","caption").putObject("attrs").put("captionFor",result.id().toString());document.withArray("content").add(caption);}document.withArray("content").add(result.node());if(!request.type().equals("TABLE"))document.withArray("content").add(paragraph(!request.type().equals("CHART")?"This project visual depicts supplied concepts or an explicitly supplied sequence; it does not establish implementation or empirical results.":"The chart visualizes the supplied numeric values. Its provenance identifies the source and no values have been inferred."));}
         }
         String content=write(document);
         jdbc.update("insert into academic_artifact_previews(query_id,project_id,section_id,created_by,temporary_instructions,content_json,artifacts_json) values(?,?,?,?,?,?,?)",query,context.projectId(),section,user.getId(),Objects.toString(original,""),content,write(results));
         return new Preview(content,List.copyOf(results));
     }
-    private Outcome execute(UUID query,UUID section,AcademicProjectContext c,GenerationInstructions.Request request) {
+    private Outcome execute(UUID query,UUID section,AcademicProjectContext c,GenerationInstructions.Request request,User user,List<UUID> referenceIds,List<String> referenceConcepts,String prose,int artifactIndex) {
         UUID id=UUID.randomUUID();String instruction=request.instruction();var provenance=json.createObjectNode().put("instruction",instruction).put("projectId",c.projectId().toString()).put("sectionId",section.toString()).put("queryId",query.toString());
+        provenance.put("generatedAt",java.time.OffsetDateTime.now().toString()).put("rendererVersion","2");
+        provenance.set("temporaryReferenceIds",json.valueToTree(referenceIds));
+        var persistentIds=new LinkedHashSet<UUID>();
+        for(UUID reference:referenceIds) persistentIds.addAll(jdbc.queryForList("select project_evidence_id from temporary_visual_references where id=? and project_id=? and created_by=? and expires_at>now() and project_evidence_id is not null",UUID.class,reference,c.projectId(),user.getId()));
+        provenance.set("persistentEvidenceIds",json.valueToTree(persistentIds));
         if(!CommandDefinitionRegistry.EXECUTION_TYPES.contains(request.type()))throw new IllegalArgumentException("No executor for artifact type: "+request.type());
         if(request.type().equals("CITATION")) {
             int count=jdbc.queryForObject("select count(*) from answer_citations ac join grounded_answers ga on ga.id=ac.answer_id join rag_queries q on q.id=ga.query_id join rag_conversations rc on rc.id=q.conversation_id where ga.query_id=? and rc.project_id=?",Integer.class,query,c.projectId());
@@ -67,7 +91,7 @@ public class SectionArtifactService {
                 if(rows.isEmpty())return fail(id,request,"TABLE_EVIDENCE_REQUIRED","No suitable reviewed evidence is available for this table.");
                 provenance.set("reviewedEvidence",json.valueToTree(sources));
             } else {
-                for(var decision:c.decisions())if(decision.status().equals("APPROVED")&&new ProjectContextSelector().relevant(new com.researchassistant.project.dto.ProjectBriefDto.Detail(decision.label(),decision.value()),SectionSemanticPurpose.METHODOLOGY,instruction))rows.add(List.of(decision.label(),decision.value(),"User-approved project decision"));
+            for(var decision:c.decisions())if(decision.status().equals("APPROVED")&&new ProjectContextSelector().relevant(new com.researchassistant.project.dto.ProjectBriefDto.Detail(decision.label(),decision.value()),SectionSemanticPurpose.METHODOLOGY,instruction))rows.add(List.of(decision.label(),decision.value(),"User-approved project decision"));
                 if(c.brief()!=null)for(var d:c.brief().customDetails())if(!d.values().isEmpty()&&new ProjectContextSelector().relevant(d,SectionSemanticPurpose.METHODOLOGY,instruction))rows.add(List.of(d.label(),String.join("; ",d.values()),"Project-defined plan / decision"));
                 if(rows.isEmpty()&&!Objects.toString(c.methodology(),"").isBlank())rows.add(List.of("Recorded approach",c.methodology(),"Project-defined method"));
                 if(rows.isEmpty()&&c.brief()!=null)for(String component:c.brief().coreFeatures())rows.add(List.of("Planned activity / component",component,"Purpose not separately specified"));
@@ -80,6 +104,25 @@ public class SectionArtifactService {
             attrs.set("provenance",provenance);return new Outcome(id,"TABLE",instruction,"READY",null,null,table,provenance);
         }
         List<String> labels=new ArrayList<>();List<Double> numbers=new ArrayList<>();String kind="BAR";
+        AcademicDiagramDefinition technical=null;
+        if(Set.of("DIAGRAM","FLOWCHART").contains(request.type())) {
+            // Explicit user relationships are authoritative. A model-generated
+            // definition must not replace supplied branches or their labels.
+            if(instruction.matches("(?s).*(?:-->|\\[|\\{).*"))technical=AcademicDiagramDefinition.mermaid(instruction);
+            var blocks=AcademicDiagramDefinition.BLOCK.matcher(prose);
+            while(technical==null&&blocks.find()) {
+                JsonNode candidate;
+                try {candidate=json.readTree(blocks.group(1));}catch(Exception invalid){throw new com.researchassistant.evidence.service.VisualReferenceException("DIAGRAM_DEFINITION_INVALID","The structured figure definition was invalid. Prose is retained; regenerate or provide explicit steps.");}
+                if(candidate.path("artifactIndex").asInt(-1)==artifactIndex) {
+                    technical=AcademicDiagramDefinition.fromJson(candidate);
+                    technical.requireGrounded(instruction+" "+referenceConcepts+" "+c.title()+" "+c.description()+" "+c.brief()+" "+c.decisions()+" "+c.methodology()+" "+c.objectives());
+                    break;
+                }
+            }
+            if(technical==null&&instruction.matches("(?s).*(?:-->|\\[|\\{).*"))technical=AcademicDiagramDefinition.mermaid(instruction);
+            if(technical==null&&request.type().equals("FLOWCHART"))technical=AcademicDiagramDefinition.sequence(instruction);
+            if(technical!=null&&request.type().equals("FLOWCHART"))technical.requireFlowchartSemantics();
+        }
         if(request.type().equals("CHART")) {
             if(instruction.toUpperCase(Locale.ROOT).contains("SCATTER"))return fail(id,request,"CHART_DATA_REQUIRED","A scatter chart needs verified paired X/Y data. Use a bar, line or pie chart for the available single-series data.");
             for(String candidate:List.of("LINE","PIE"))if(instruction.toUpperCase(Locale.ROOT).contains(candidate))kind=candidate;
@@ -116,24 +159,36 @@ public class SectionArtifactService {
             if(kind.equals("PIE")&&(numbers.stream().anyMatch(v->v<0)||numbers.stream().mapToDouble(Double::doubleValue).sum()<=0))return fail(id,request,"CHART_DATA_INVALID","A pie chart needs nonnegative values with a positive total.");
             provenance.put("chartType",kind);if(!provenance.has("aggregation"))provenance.put("aggregation","NONE");provenance.set("fieldsUsed",json.valueToTree(labels));provenance.set("values",json.valueToTree(numbers));
         } else {
-            if(request.type().equals("FLOWCHART")) {
-                for(String step:instruction.split("\\s*(?:->|;)\\s*"))if(!step.isBlank())labels.add(step.trim());
-                if(labels.size()<2)labels.clear();
-            }
+            if(technical!=null)labels.addAll(technical.nodes().stream().map(AcademicDiagramDefinition.Node::label).toList());
             if(!diagramsEnabled)return fail(id,request,"IMAGE_GENERATION_UNAVAILABLE","The diagram provider is unavailable.");
             if(instruction.toLowerCase(Locale.ROOT).matches(".*\\b(?:actual|photograph|real-world|experimental result|study location|study site)\\b.*"))return fail(id,request,"EMPIRICAL_IMAGE_REQUIRED","Use an uploaded or verified project image for empirical evidence. A generated illustration cannot establish actual locations or results.");
+            if(request.type().equals("IMAGE")&&!imageGenerationAvailable())return fail(id,request,"IMAGE_GENERATION_UNAVAILABLE","AI image generation is not currently available. Use /diagram for a technical figure.");
+
+            if(technical==null) {
+            labels.addAll(referenceConcepts);
             for(var decision:c.decisions())if(decision.status().equals("APPROVED")&&new ProjectContextSelector().relevant(new com.researchassistant.project.dto.ProjectBriefDto.Detail(decision.label(),decision.value()),SectionSemanticPurpose.METHODOLOGY,instruction))labels.add(decision.label()+": "+decision.value());
             if(c.brief()!=null){if(!Objects.toString(c.brief().proposedSolution(),"").isBlank())labels.add(c.brief().proposedSolution());labels.addAll(c.brief().coreFeatures());
                 for(var detail:c.brief().customDetails())if(new ProjectContextSelector().relevant(detail,SectionSemanticPurpose.METHODOLOGY,instruction))for(String value:detail.values())labels.add(detail.label()+": "+value);}
             if(labels.isEmpty()&&!Objects.toString(c.methodology(),"").isBlank())labels.add(c.methodology());
             if(labels.size()<2)labels.addAll(c.objectives().stream().map(AcademicProjectContext.Artifact::text).toList());
-            labels=labels.stream().filter(v->!v.isBlank()).distinct().limit(8).toList();
+            }
+            labels=labels.stream().filter(v->!v.isBlank()).distinct().limit(24).toList();
             if(labels.size()<2)return fail(id,request,"IMAGE_CONTEXT_REQUIRED","Add at least two relevant project concepts/activities for a grounded conceptual diagram.");
             provenance.put("source","GENERATED_ILLUSTRATION").put("provider","LOCAL_PROJECT_DIAGRAM");provenance.set("concepts",json.valueToTree(labels));
         }
-        byte[] png=request.type().equals("CHART")?renderer.chart(labels,numbers,kind):renderer.diagram(labels);
+        byte[] png;
+        if(request.type().equals("IMAGE")) {
+            var generated=visualProviders.stream().filter(AcademicVisualGenerationProvider::available).findFirst().orElseThrow().generate(new AcademicVisualGenerationProvider.Request(c.projectId(),section,user.getId(),instruction,labels));
+            png=generated.png();provenance.put("provider",generated.provider()).put("model",generated.model()).put("source","AI_GENERATED_ILLUSTRATION");
+        } else if(request.type().equals("CHART"))png=renderer.chart(labels,numbers,kind);
+        else {
+            if(technical==null)technical=AcademicDiagramDefinition.components(labels);
+            provenance.set("diagramDefinition",json.valueToTree(technical));
+            provenance.put("provider","CONTROLLED_TECHNICAL_RENDERER").put("source","PROJECT_DESIGN_SYNTHESIS");
+            png=new AcademicDiagramRenderer().render(technical);
+        }
         var figure=json.createObjectNode().put("type","figure");var attrs=figure.putObject("attrs");
-        attrs.put("figureId",id.toString()).put("evidenceId",id.toString()).put("src","data:image/png;base64,"+Base64.getEncoder().encodeToString(png)).put("alt",instruction).put("caption",instruction).put("figureLabel","Figure").put("artifactType",request.type()).put("definitionFormat","PROJECT_ARTIFACT_JSON").put("structuredDefinition",write(provenance));attrs.set("provenance",provenance);
+        attrs.put("figureId",id.toString()).put("evidenceId",id.toString()).put("src","data:image/png;base64,"+Base64.getEncoder().encodeToString(png)).put("alt",instruction).put("caption",request.type().equals("IMAGE")?"AI-generated illustration: "+instruction:instruction).put("figureLabel","Figure").put("artifactType",request.type()).put("definitionFormat","PROJECT_ARTIFACT_JSON").put("structuredDefinition",write(provenance));attrs.set("provenance",provenance);
         return new Outcome(id,request.type(),instruction,"READY",null,null,figure,provenance);
     }
     private String attribute(String passage){return "According to the reviewed source, "+passage.replaceAll("(?<=[.!?])\\s+"," According to the reviewed source, ");}
@@ -156,8 +211,8 @@ public class SectionArtifactService {
         if(owned.getFirst().get("saved_at")!=null)throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,"This preview was already saved. Reload the section.");
         for(var result:preview.artifacts())if(result.status().equals("READY")&&result.node()!=null&&!result.node().isNull()) {
             var artifact=new ProjectEvidence();artifact.setId(result.id());artifact.setProject(section.getChapter().getReport().getProject());artifact.setWorkspace(artifact.getProject().getWorkspace());artifact.setReport(section.getChapter().getReport());artifact.setSection(section);artifact.setCreatedBy(user);
-            artifact.setOriginalFilename(result.id()+ (result.type().equals("TABLE")?".json":".png"));artifact.setMimeType(result.type().equals("TABLE")?"application/json":"image/png");artifact.setEvidenceType(result.type().equals("TABLE")?EvidenceType.TABLE:result.type().equals("CHART")?EvidenceType.CHART:EvidenceType.DIAGRAM);
-            artifact.setCaption(result.instruction());artifact.setAltText(result.instruction());artifact.setSourceType(result.type().equals("IMAGE")?"GENERATED_ILLUSTRATION":"PROJECT_ARTIFACT");artifact.setGenerationSource("APPLICATION_COMMAND");artifact.setStructuredDefinition(write(result.provenance()));artifact.setMetadataJson(write(result.provenance()));artifact.setDisplayOrder((int)evidence.countByProjectId(artifact.getProject().getId())+1);
+            artifact.setOriginalFilename(result.id()+ (result.type().equals("TABLE")?".json":".png"));artifact.setMimeType(result.type().equals("TABLE")?"application/json":"image/png");artifact.setEvidenceType(result.type().equals("TABLE")?EvidenceType.TABLE:result.type().equals("CHART")?EvidenceType.CHART:result.type().equals("IMAGE")?EvidenceType.FIGURE:result.type().equals("FLOWCHART")?EvidenceType.FLOWCHART:EvidenceType.DIAGRAM);
+            artifact.setCaption(result.node().path("attrs").path("caption").asText(result.instruction()));artifact.setAltText(result.instruction());artifact.setSourceType(result.type().equals("IMAGE")?"GENERATED_ILLUSTRATION":"PROJECT_ARTIFACT");artifact.setGenerationSource("APPLICATION_COMMAND");artifact.setStructuredDefinition(write(result.provenance()));artifact.setMetadataJson(write(result.provenance()));artifact.setDisplayOrder((int)evidence.countByProjectId(artifact.getProject().getId())+1);
             if(!result.type().equals("TABLE")) {
                 byte[] png=Base64.getDecoder().decode(result.node().path("attrs").path("src").asText().split(",",2)[1]);String key="projects/"+artifact.getProject().getId()+"/evidence/"+result.id()+"/artifact.png";
                 var pending=objects.createPending(user.getId(),artifact.getWorkspace().getId(),artifact.getProject().getId(),StorageObjectCategory.IMAGE,key,artifact.getOriginalFilename(),artifact.getOriginalFilename(),"image/png",png.length,null);

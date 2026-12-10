@@ -1087,6 +1087,7 @@ export type SectionGenerationPolicy =
   | 'CONTEXTUAL_AI';
 
 export interface GenerateSectionRequest {
+  visualReferenceIds?: UUID[];
   documentIds?: UUID[];
   generationType?: string;
   targetNodeId?: UUID;
@@ -1254,7 +1255,7 @@ export type EvidenceType =
   | 'USER_NOTE'
   | 'OTHER';
 
-export type EvidenceAnalysisStatus = 'NOT_ANALYZED' | 'ANALYZING' | 'ANALYZED' | 'UNAVAILABLE' | 'FAILED';
+export type EvidenceAnalysisStatus = 'NOT_ANALYZED' | 'ANALYZING' | 'COMPLETED' | 'ANALYZED' | 'UNAVAILABLE' | 'FAILED';
 
 export interface ProjectEvidenceItem {
   id: UUID;
