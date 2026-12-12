@@ -71,6 +71,7 @@ public class DatasetImportService {
         ResearchDataset savedDataset = datasetRepository.save(dataset);
         DatasetImportJob job = new DatasetImportJob();
         job.setDataset(savedDataset);
+        job.setUploadedBy(user);
         job.setFormat(format);
         job.setOriginalFilename(file.getOriginalFilename() == null ? "upload" : file.getOriginalFilename());
         job.setFileSizeBytes(file.getSize());

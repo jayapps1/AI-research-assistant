@@ -1,0 +1,15 @@
+-- Preserve existing report/objective/evidence deletion behavior without deleting operational work records.
+ALTER TABLE project_work_requirement_objectives DROP CONSTRAINT project_work_requirement_objectives_requirement_id_fkey;
+ALTER TABLE project_work_requirement_objectives ADD CONSTRAINT project_work_requirement_objectives_requirement_id_fkey FOREIGN KEY (requirement_id) REFERENCES project_work_requirements(id) ON DELETE CASCADE;
+ALTER TABLE project_work_requirement_objectives DROP CONSTRAINT project_work_requirement_objectives_objective_id_fkey;
+ALTER TABLE project_work_requirement_objectives ADD CONSTRAINT project_work_requirement_objectives_objective_id_fkey FOREIGN KEY (objective_id) REFERENCES research_objectives(id) ON DELETE CASCADE;
+ALTER TABLE project_work_records DROP CONSTRAINT project_work_records_linked_requirement_id_fkey;
+ALTER TABLE project_work_records ADD CONSTRAINT project_work_records_linked_requirement_id_fkey FOREIGN KEY (linked_requirement_id) REFERENCES project_work_requirements(id) ON DELETE SET NULL;
+ALTER TABLE project_work_records DROP CONSTRAINT project_work_records_linked_objective_id_fkey;
+ALTER TABLE project_work_records ADD CONSTRAINT project_work_records_linked_objective_id_fkey FOREIGN KEY (linked_objective_id) REFERENCES research_objectives(id) ON DELETE SET NULL;
+ALTER TABLE project_work_records DROP CONSTRAINT project_work_records_linked_report_section_id_fkey;
+ALTER TABLE project_work_records ADD CONSTRAINT project_work_records_linked_report_section_id_fkey FOREIGN KEY (linked_report_section_id) REFERENCES research_report_sections(id) ON DELETE SET NULL;
+ALTER TABLE project_work_record_evidence DROP CONSTRAINT project_work_record_evidence_record_id_fkey;
+ALTER TABLE project_work_record_evidence ADD CONSTRAINT project_work_record_evidence_record_id_fkey FOREIGN KEY (record_id) REFERENCES project_work_records(id) ON DELETE CASCADE;
+ALTER TABLE project_work_record_evidence DROP CONSTRAINT project_work_record_evidence_evidence_id_fkey;
+ALTER TABLE project_work_record_evidence ADD CONSTRAINT project_work_record_evidence_evidence_id_fkey FOREIGN KEY (evidence_id) REFERENCES project_evidence(id) ON DELETE CASCADE;

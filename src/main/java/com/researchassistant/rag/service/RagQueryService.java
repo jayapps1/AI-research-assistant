@@ -192,6 +192,24 @@ public class RagQueryService {
         return submit(conversation.getId(), user, request);
     }
 
+    /** Context assembled by the application, never by client-supplied prompt metadata. Uses the existing
+     * conversation, retrieval, citation verification, provider and credit reservation path. */
+    @Transactional(noRollbackFor = {com.researchassistant.ai.exception.AiGenerationException.class, RagVerificationException.class, RagCapabilityUnavailableException.class})
+    public GroundedAnswerResponse submitCopilot(UUID projectId, UUID conversationId, User user, SubmitRagQueryRequest request, boolean retrieveSources) {
+        var access=projectAuthorizationService.requireProjectViewer(projectId,user);
+        RagConversation conversation;
+        if(conversationId==null) {
+            conversation=new RagConversation();conversation.setProject(access.project());conversation.setCreatedBy(user);
+            conversation.setTitle("AI Copilot");conversation.setStatus(RagConversationStatus.ACTIVE);
+            conversation=conversationRepository.save(conversation);
+        } else {
+            conversation=authorizationService.requireOwnConversation(conversationId,user);
+            if(!conversation.getProject().getId().equals(projectId))
+                throw new com.researchassistant.common.error.CodedApiException(org.springframework.http.HttpStatus.BAD_REQUEST,"COPILOT_CROSS_PROJECT_CONTEXT","Conversation belongs to another project.");
+        }
+        return submitInternal(conversation.getId(),user,request,!retrieveSources);
+    }
+
     @Transactional(noRollbackFor = {com.researchassistant.ai.exception.AiGenerationException.class, RagVerificationException.class, RagCapabilityUnavailableException.class})
     public GroundedAnswerResponse submitProjectContext(UUID projectId, User user, SubmitRagQueryRequest request, String title) {
         var context = projectAuthorizationService.requireProjectEditor(projectId, user);

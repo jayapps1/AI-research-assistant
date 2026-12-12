@@ -187,12 +187,15 @@ public final class AnalysisDtos {
         }
     }
     public record AnalysisResultResponse(UUID id, UUID analysisRunId, UUID projectId, String summary, String resultPayloadJson,
-                                         String limitations, ContentOrigin generatedBy, OffsetDateTime createdAt) {
+                                         String limitations, ContentOrigin generatedBy, OffsetDateTime createdAt, ResultProvenance provenance) {
         public static AnalysisResultResponse from(AnalysisResult result) {
             return new AnalysisResultResponse(result.getId(), result.getAnalysisRun().getId(), result.getProject().getId(),
-                    result.getSummary(), result.getResultPayloadJson(), result.getLimitations(), result.getGeneratedBy(), result.getCreatedAt());
+                    result.getSummary(), result.getResultPayloadJson(), result.getLimitations(), result.getGeneratedBy(), result.getCreatedAt(),
+                    new ResultProvenance(AnalysisDtos.id(result.getAnalysisRun().getDataset()),result.getAnalysisRun().getId(),result.getAnalysisRun().getAnalysisType(),result.getParametersSnapshot(),result.getDatasetObservedUpdatedAt(),result.getDatasetRecordCount(),result.getDatasetVariableCount(),"Dataset metadata observation; immutable row snapshot unavailable"));
         }
     }
+    public record ResultProvenance(UUID datasetId,UUID analysisRunId,AnalysisRun.AnalysisType analysisType,String parameters,
+        OffsetDateTime datasetObservedUpdatedAt,Long recordCount,Integer variableCount,String snapshotPolicy) {}
     public record FindingResponse(UUID id, UUID projectId, UUID objectiveId, UUID questionId, UUID hypothesisId,
                                   List<UUID> analysisResultIds, ResearchFindingType type, ResearchFindingStatus status,
                                   String title, String findingText, String evidenceSummary, String resultValueSnapshot,
@@ -336,7 +339,10 @@ public final class AnalysisDtos {
     public record TraceabilityRow(UUID objectiveId, String objectiveText, UUID questionId, UUID hypothesisId,
                                   long analysisCount, long findingCount, long conclusionCount, long recommendationCount,
                                   List<String> warnings) {}
-    public record TraceabilityMatrixResponse(UUID projectId, List<TraceabilityRow> rows, List<String> projectWarnings) {}
+    public record TraceabilityMatrixResponse(UUID projectId, List<TraceabilityRow> rows, List<String> projectWarnings,
+        com.researchassistant.intelligence.IntelligenceDtos.Traceability structured) {
+        public TraceabilityMatrixResponse(UUID projectId,List<TraceabilityRow> rows,List<String> projectWarnings) {this(projectId,rows,projectWarnings,null);}
+    }
 
     public record TemplateResponse(UUID id, String name, ResearchReportType type, String institution, String department,
                                     String supportedWorkspaceTypes,

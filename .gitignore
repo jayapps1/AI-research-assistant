@@ -1,5 +1,6 @@
 HELP.md
 target/
+/target_locked/
 data/
 data/documents/
 data/backups/

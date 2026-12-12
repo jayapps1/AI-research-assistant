@@ -1,0 +1,10 @@
+export type Severity = 'BLOCKER' | 'HIGH' | 'MEDIUM' | 'LOW' | 'INFO';
+export interface Dataset { id: string; name: string; status: string; records: number; variables: number; targetRoute: string }
+export interface Run { id: string; objectiveId: string | null; datasetId: string | null; title: string; analysisType: string; status: string; parametersJson: string | null; executionTimestamp: string | null; resultCount: number; findingCount: number }
+export interface ObjectiveAnalysis { objectiveId: string; objective: string; status: string; runs: Run[]; datasets: Dataset[]; targetRoute: string }
+export interface AnalysisIntelligence { projectId: string; projectType: string; objectives: ObjectiveAnalysis[]; datasets: Dataset[]; capabilities: string[]; warnings: string[] }
+export interface Issue { code: string; severity: Severity; title: string; message: string; category: string; entityType: string | null; entityId: string | null; recommendedAction: string; targetRoute: string; blocking: boolean }
+export interface Category { key: string; label: string; percent: number | null; required: boolean; requiredItems: number; completedItems: number; missingItems: string[]; warnings: Issue[] }
+export interface NextAction { id: string; code: string; priority: Severity; title: string; description: string; category: string; targetRoute: string; actionType: string }
+export interface Readiness { projectId: string; overallReadiness: number | null; reportReadiness: number | null; categories: Category[]; issues: Issue[]; blockingIssueCount: number; warningCount: number; readyForFinalization: boolean; nextActions: NextAction[]; calculation: string; sections: { sectionId: string; heading: string; status: string; prerequisites: string[]; targetRoute: string }[] }
+export interface Traceability { projectId: string; rows: { objectiveId: string; objective: string; entities: { type: string; id: string; label: string; status: string | null }[]; warnings: string[] }[]; unlinkedEntities: { type: string; id: string; label: string }[] }

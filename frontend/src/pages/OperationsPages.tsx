@@ -1,5 +1,6 @@
+import { ReportSectionContextPanel } from '../features/copilot/ReportSectionContextPanel';
 import { AcademicQualityPanel } from '../features/projects/AcademicQualityPanel';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { CanonicalReferencePreview } from '../features/references/CanonicalReferencePreview';
 import { ReferenceMetadataReview } from '../features/references/ReferenceMetadataReview';
 import { invalidateProjectReferenceState } from '../features/references/referenceClientState';
@@ -258,12 +259,19 @@ export async function loadOrPrepareFinalDocument(
 
 export function ReportPage() {
   const projectId = useProjectId();
+  const [contextLink] = useSearchParams();
+  const key = [projectId, contextLink.get('reportId'), contextLink.get('chapterId'), contextLink.get('sectionId'), contextLink.get('draft')].join(':');
+  return <ProjectReportWorkspace key={key} />;
+}
+function ProjectReportWorkspace() {
+  const projectId = useProjectId();
   const queryClient = useQueryClient();
 
   const [activeTab, setActiveTab] = useState<'sections' | 'final-doc' | 'preview' | 'evidence'>('sections');
-  const [selectedReportId, setSelectedReportId] = useState('');
-  const [selectedChapterId, setSelectedChapterId] = useState('');
-  const [selectedSectionId, setSelectedSectionId] = useState('');
+  const [workLink] = useSearchParams();
+  const [selectedReportId, setSelectedReportId] = useState(workLink.get('reportId') ?? '');
+  const [selectedChapterId, setSelectedChapterId] = useState(workLink.get('chapterId') ?? '');
+  const [selectedSectionId, setSelectedSectionId] = useState(workLink.get('sectionId') ?? '');
   const [showTocModal, setShowTocModal] = useState(false);
   const [tocViewMode, setTocViewMode] = useState<'dotleaders' | 'outline' | 'markdown'>('dotleaders');
   const [tocCopied, setTocCopied] = useState(false);
@@ -291,7 +299,7 @@ export function ReportPage() {
   const [deleteConfirmModal, setDeleteConfirmModal] = useState<{ type: 'chapter' | 'section'; id: string; title: string; required: boolean } | null>(null);
 
   // AI Draft Modal State
-  const [showAiDraftModal, setShowAiDraftModal] = useState(false);
+  const [showAiDraftModal, setShowAiDraftModal] = useState(workLink.get('draft') === '1');
 
 
   // Edit Title Page Modal State
@@ -389,7 +397,8 @@ export function ReportPage() {
     enabled: Boolean(projectId),
   });
 
-  const currentChapterId = selectedChapterId || (structureQuery.data?.chapters?.[0] ? String(structureQuery.data.chapters[0].id) : '');
+  const requestedChapterOwned = structureQuery.data?.chapters?.some(chapter => String(chapter.id) === selectedChapterId);
+  const currentChapterId = requestedChapterOwned ? selectedChapterId : (structureQuery.data?.chapters?.[0] ? String(structureQuery.data.chapters[0].id) : '');
 
   const chapters = useQuery({
     queryKey: ['report-chapters', reportId],
@@ -1491,6 +1500,7 @@ export function ReportPage() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
             {selectedSection ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                <ReportSectionContextPanel projectId={projectId} reportId={reportId} chapterId={selectedChapter ? String(selectedChapter.id) : undefined} sectionId={String(selectedSection.id)} onDraft={() => setShowAiDraftModal(true)} />
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
                   <div>
                     <h2 style={{ fontSize: '1.15rem', fontWeight: 600, margin: 0 }}>

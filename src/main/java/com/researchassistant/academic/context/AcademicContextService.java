@@ -59,12 +59,19 @@ public class AcademicContextService {
         long findings=number("select count(*) from research_findings where project_id=? and status in ('REVIEWED','APPROVED')",projectId);
         // A figure, photograph, declared brief status or uploaded literature alone does not establish completion.
         long implementation=number("select count(*) from project_evidence where project_id=? and evidence_type='SYSTEM_OUTPUT' and coalesce(source_type,'')<>'AI_GENERATED' and coalesce(generation_source,'') not like 'AI%' and (storage_object_id is not null or storage_key is not null or coalesce(metadata_json,'')<>'')",projectId);
-        long tests=number("select count(*) from project_evidence where project_id=? and evidence_type='TEST_RESULT' and coalesce(source_type,'')<>'AI_GENERATED' and coalesce(generation_source,'') not like 'AI%' and (storage_object_id is not null or storage_key is not null or coalesce(metadata_json,'')<>'')",projectId)+completed;
+        long tests=number("select count(*) from project_evidence where project_id=? and evidence_type='TEST_RESULT' and coalesce(source_type,'')<>'AI_GENERATED' and coalesce(generation_source,'') not like 'AI%' and (storage_object_id is not null or storage_key is not null or coalesce(metadata_json,'')<>'')",projectId);
+        implementation+=number("select count(*) from project_work_records where project_id=? and kind='IMPLEMENTATION' and status in ('IMPLEMENTED','VERIFIED') and length(trim(coalesce(implementation_notes,'')))>0",projectId);
+        tests+=number("select count(*) from project_work_records where project_id=? and kind='TEST_CASE' and status in ('PASSED','FAILED') and length(trim(coalesce(actual_result,'')))>0",projectId);
+        var implementationContext=new ArrayList<>(evidenceText(projectId,"SYSTEM_OUTPUT"));
+        implementationContext.addAll(jdbc.queryForList("select record_code||' ['||status||'] '||title||': '||implementation_notes from project_work_records where project_id=? and kind='IMPLEMENTATION' and status in ('IMPLEMENTED','VERIFIED') and length(trim(coalesce(implementation_notes,'')))>0 order by updated_at desc,id limit 12",String.class,projectId));
+        var testContext=new ArrayList<>(evidenceText(projectId,"TEST_RESULT"));
+        testContext.addAll(jdbc.queryForList("select record_code||' ['||status||'] '||title||'; EXPECTED (not observation): '||coalesce(expected_result,'')||'; ACTUAL RECORDED: '||coalesce(actual_result,'Not recorded') from project_work_records where project_id=? and kind='TEST_CASE' order by updated_at desc,id limit 20",String.class,projectId));
+        testContext.add("TEST COVERAGE: "+number("select count(*) from project_work_records where project_id=? and kind='TEST_CASE'",projectId)+" defined; "+number("select count(*) from project_work_records where project_id=? and kind='TEST_CASE' and status in ('PASSED','FAILED') and length(trim(coalesce(actual_result,'')))>0",projectId)+" have recorded executed actual results. Missing actual results and absent evidence must be acknowledged. Expected results are never observations.");
         String template=report==null?project.getActiveTemplateSource()+":"+project.getActiveTemplateVersion():report.getActiveTemplateSource()+":"+report.getActiveTemplateVersion()+":"+(report.getActiveGuideline()==null?"":report.getActiveGuideline().getId());
         return new AcademicProjectContext(project.getWorkspace().getId(),projectId,project.getWorkspaceType(),project.getAcademicProjectType(),type,project.getTitle(),project.getDescription(),institution,
                 ProjectBriefDto.from(project.getProjectBrief()),project.getResearchAim(),objectives,questions,hypotheses,problem,methodology,gap,template,approved,new AcademicProjectContext.EvidenceState(implementation,tests,results,findings,
                     recordedResults(projectId),
-                    evidenceText(projectId,"SYSTEM_OUTPUT"),evidenceText(projectId,"TEST_RESULT")),decisions.forProject(projectId));
+                    implementationContext,testContext),decisions.forProject(projectId));
     }
     public String fingerprint(AcademicProjectContext c) {
         var facts=new LinkedHashMap<String,Object>();

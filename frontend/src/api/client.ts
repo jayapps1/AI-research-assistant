@@ -1,3 +1,4 @@
+import { announceProjectWorkChange } from '../features/projectWork/projectWorkEvents';
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { config } from '../app/config';
 import { clearTokens, getAccessToken, getRefreshToken, setTokens } from './tokens';
@@ -21,7 +22,7 @@ api.interceptors.request.use((request) => {
 });
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => { announceProjectWorkChange(response.config.url, response.config.method, response.data); return response; },
   async (error: AxiosError<ApiErrorResponse>) => {
     const original = error.config as (InternalAxiosRequestConfig & { _retry?: boolean }) | undefined;
     if (error.response?.status === 401 && original && !original._retry && getRefreshToken()) {

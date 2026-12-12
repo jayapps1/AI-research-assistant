@@ -171,6 +171,8 @@ public class AnalysisWorkflowService {
 
     @org.springframework.beans.factory.annotation.Autowired
     private com.researchassistant.academic.quality.AcademicQualityService academicQuality;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.researchassistant.intelligence.ProjectReadinessService reportReadiness;
 
     @Transactional
     public AnalysisRunResponse createRun(UUID projectId, User user, CreateAnalysisRunRequest request) {
@@ -189,7 +191,9 @@ public class AnalysisWorkflowService {
         run.setMethodDescription(optional(request.methodDescription()));
         run.setParametersJson(optional(request.parametersJson()));
         run.setInitiatedBy(user);
-        return AnalysisRunResponse.from(runRepository.save(run));
+        var saved=runRepository.save(run);
+        auditService.record(user.getId(),SecurityAuditEventType.ANALYSIS_PLAN_CREATED);
+        return AnalysisRunResponse.from(saved);
     }
 
     @Transactional(readOnly = true)
@@ -198,14 +202,38 @@ public class AnalysisWorkflowService {
         return runRepository.findAllByProjectId(projectId, pageable).map(AnalysisRunResponse::from);
     }
 
+    @Transactional(readOnly=true)
+    public List<AnalysisResultResponse> results(UUID runId,User user) {
+        var run=runRepository.findById(runId).orElseThrow(()->new ResourceNotFoundException("Analysis run not found."));
+        authorizationService.requireProjectViewer(run.getProject().getId(),user);
+        return resultRepository.findAllByAnalysisRunIdOrderByCreatedAtDesc(runId).stream().map(AnalysisResultResponse::from).toList();
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.researchassistant.dataset.repository.DatasetRecordRepository analysisDatasetRecords;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.researchassistant.dataset.repository.DatasetVariableRepository analysisDatasetVariables;
+
     @Transactional
     public AnalysisResultResponse completeRun(UUID runId, User user, CompleteAnalysisRunRequest request) {
         AnalysisRun run = runRepository.findById(runId).orElseThrow(() -> new ResourceNotFoundException("Analysis run not found."));
         authorizationService.requireProjectEditor(run.getProject().getId(), user);
+        if (run.getDataset() != null && run.getDataset().getStatus() != ResearchDataset.Status.READY)
+            throw new com.researchassistant.common.error.CodedApiException(org.springframework.http.HttpStatus.CONFLICT,"DATASET_VALIDATION_REQUIRED","Validate the dataset before recording completed analysis.");
+        if (run.getDataset()!=null && (analysisDatasetRecords.countByDatasetId(run.getDataset().getId())==0 || analysisDatasetVariables.findAllByDatasetIdOrderByDisplayOrderAsc(run.getDataset().getId()).isEmpty()))
+            throw new com.researchassistant.common.error.CodedApiException(org.springframework.http.HttpStatus.CONFLICT,"ANALYSIS_PLAN_INVALID","Analysis requires dataset records and variables.");
+        if (request.generatedBy() == ContentOrigin.AI_GENERATED || request.generatedBy() == ContentOrigin.AI_ASSISTED)
+            throw new com.researchassistant.common.error.CodedApiException(org.springframework.http.HttpStatus.BAD_REQUEST,"ANALYSIS_RESULT_SOURCE_INVALID","Empirical results must come from measured or imported analysis, not AI.");
         run.setStatus(AnalysisRun.Status.COMPLETED);
         run.setCompletedAt(OffsetDateTime.now());
         AnalysisResult result = new AnalysisResult();
         result.setAnalysisRun(run);
+        result.setParametersSnapshot(run.getParametersJson());
+        if(run.getDataset()!=null) {
+            result.setDatasetObservedUpdatedAt(run.getDataset().getUpdatedAt());
+            result.setDatasetRecordCount(analysisDatasetRecords.countByDatasetId(run.getDataset().getId()));
+            result.setDatasetVariableCount(analysisDatasetVariables.findAllByDatasetIdOrderByDisplayOrderAsc(run.getDataset().getId()).size());
+        }
         result.setProject(run.getProject());
         result.setSummary(required(request.summary(), "Analysis summary is required."));
         result.setResultPayloadJson(optional(request.resultPayloadJson()));
@@ -230,7 +258,7 @@ public class AnalysisWorkflowService {
         finding.setTitle(required(request.title(), "Finding title is required."));
         setFindingText(finding, request.findingText());
         finding.setEvidenceSummary(optional(request.evidenceSummary()));
-        finding.setResultValueSnapshot(optional(request.resultValueSnapshot()));
+        finding.setResultValueSnapshot(results.stream().map(AnalysisResult::getResultPayloadJson).filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.joining("\n")));
         finding.setDisplayOrder(request.displayOrder() == null ? 1 : request.displayOrder());
         finding.setOrigin(defaultOrigin(request.origin()));
         finding.setCreatedBy(user);
@@ -274,7 +302,7 @@ public class AnalysisWorkflowService {
         if (optional(request.title()) != null) finding.setTitle(optional(request.title()));
         if (optional(request.findingText()) != null) setFindingText(finding, request.findingText());
         if (request.evidenceSummary() != null) finding.setEvidenceSummary(optional(request.evidenceSummary()));
-        if (request.resultValueSnapshot() != null) finding.setResultValueSnapshot(optional(request.resultValueSnapshot()));
+        // Source values are immutable evidence, not editable interpretation fields.
         if (request.displayOrder() != null) finding.setDisplayOrder(request.displayOrder());
         if (request.origin() != null) finding.setOrigin(request.origin());
         finding.setUpdatedBy(user);
@@ -289,6 +317,11 @@ public class AnalysisWorkflowService {
     public FindingResponse approveFinding(UUID findingId, User user) {
         ResearchFinding finding = loadFinding(findingId);
         authorizationService.requireProjectAdminAccess(finding.getProject().getId(), user);
+        var approvedSources=new ArrayList<>(finding.getAnalysisResults());
+        if(finding.getAnalysisResult()!=null&&!approvedSources.contains(finding.getAnalysisResult()))approvedSources.add(finding.getAnalysisResult());
+        if(approvedSources.isEmpty()||approvedSources.stream().anyMatch(r->r.getAnalysisRun().getStatus()!=AnalysisRun.Status.COMPLETED))
+            throw new com.researchassistant.common.error.CodedApiException(org.springframework.http.HttpStatus.CONFLICT,"ANALYSIS_RESULT_NOT_AVAILABLE","Approval requires completed source analysis.");
+        finding.setResultValueSnapshot(approvedSources.stream().map(AnalysisResult::getResultPayloadJson).filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.joining("\n")));
         finding.setStatus(ResearchFindingStatus.APPROVED);
         finding.setUpdatedBy(user);
         finding.setRevisionNumber(finding.getRevisionNumber() + 1);
@@ -1522,6 +1555,17 @@ public class AnalysisWorkflowService {
             if(issue.ignored())continue;
             var target=issue.severity().equals("ERROR")?errors:issue.severity().equals("WARNING")?warnings:info;
             if(target.stream().noneMatch(old->old.code().equals(issue.code())&&java.util.Objects.equals(old.artifactId(),issue.artifactId())))target.add(new ValidationIssue(issue.severity(),issue.code(),issue.message(),issue.artifactId()));
+        }
+        if(reportReadiness!=null) {
+            var readiness=reportReadiness.readiness(projectId,user);
+            var requiredCategories=readiness.categories().stream().filter(com.researchassistant.intelligence.IntelligenceDtos.Category::required).map(com.researchassistant.intelligence.IntelligenceDtos.Category::key).collect(java.util.stream.Collectors.toSet());
+            for(var issue:readiness.issues()) {
+                if(!requiredCategories.contains(issue.category()))continue;
+                boolean blocking=issue.blocking();
+                var target=blocking?errors:warnings;
+                target.add(new ValidationIssue(blocking?"ERROR":"WARNING","PROJECT_READINESS_"+issue.code(),issue.title()+": "+issue.message(),issue.entityId()));
+            }
+            info.add(new ValidationIssue("INFO","REPORT_READINESS_SUMMARY","Project readiness: "+readiness.overallReadiness()+"; report readiness: "+readiness.reportReadiness()+". Optional workflow issues are excluded from finalization blocking.",reportId));
         }
         auditService.record(user.getId(), SecurityAuditEventType.REPORT_VALIDATED);
         return new ReportValidationResponse(errors, warnings, info);
@@ -3500,7 +3544,11 @@ public class AnalysisWorkflowService {
         if (ids == null || ids.isEmpty()) throw new IllegalArgumentException("At least one analysis result is required.");
         List<AnalysisResult> results = resultRepository.findAllById(ids);
         if (results.size() != new LinkedHashSet<>(ids).size()) throw new ResourceNotFoundException("One or more analysis results were not found.");
-        results.forEach(r -> requireProject(r.getProject().getId(), projectId));
+        results.forEach(r -> {
+            requireProject(r.getProject().getId(), projectId);
+            if (r.getAnalysisRun().getStatus() != AnalysisRun.Status.COMPLETED)
+                throw new com.researchassistant.common.error.CodedApiException(org.springframework.http.HttpStatus.CONFLICT,"ANALYSIS_RESULT_NOT_AVAILABLE","Findings require completed analysis results.");
+        });
         return results;
     }
 

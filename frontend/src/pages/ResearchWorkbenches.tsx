@@ -1,6 +1,9 @@
+import { ObjectiveAnalysis } from '../features/intelligence/ObjectiveAnalysis';
+import { ProjectReadiness, ProjectTraceability } from '../features/intelligence/ProjectReadiness';
+import { useSearchParams } from 'react-router-dom';
 import { lazy, Suspense, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { analysisApi, datasetApi } from '../api/endpoints';
+import { analysisApi, datasetApi, projectWorkApi } from '../api/endpoints';
 import { AssistantResponse } from '../components/AssistantResponse';
 import { Badge, Breadcrumbs, Button, Card, Field, Input, Pagination, Select, Textarea } from '../components/ui';
 import { EmptyState, ErrorState } from '../components/states';
@@ -17,7 +20,8 @@ const analysisTypes = ['DESCRIPTIVE', 'FREQUENCY', 'CROSSTAB', 'T_TEST', 'PAIRED
 
 export function DatasetWorkbenchPage() {
   const projectId = useProjectId();
-  const [selectedDatasetId, setSelectedDatasetId] = useState('');
+  const [workLink] = useSearchParams();
+  const [selectedDatasetId, setSelectedDatasetId] = useState(workLink.get('datasetId') ?? '');
   const [tab, setTab] = useState('Overview');
   const [page, setPage] = useState(0);
   const [size, setSize] = useState(20);
@@ -26,7 +30,13 @@ export function DatasetWorkbenchPage() {
     queryFn: () => datasetApi.list(projectId, page, size),
     enabled: Boolean(projectId),
   });
-  const selected = pageContent(datasets.data).find((dataset) => dataset.id === selectedDatasetId) ?? pageContent(datasets.data)[0];
+  const requestedMetadata = useQuery({
+    queryKey: ['project-intelligence', projectId], queryFn: () => projectWorkApi.summary(projectId),
+    enabled: Boolean(projectId && workLink.get('datasetId')), staleTime: 10_000,
+  });
+  const linkedDataset = requestedMetadata.data?.datasets.find(dataset => dataset.id === selectedDatasetId);
+  const selected: DatasetItem | undefined = pageContent(datasets.data).find((dataset) => dataset.id === selectedDatasetId)
+    ?? (linkedDataset ? { ...linkedDataset, projectId } : workLink.get('datasetId') ? undefined : pageContent(datasets.data)[0]);
   const datasetId = selected?.id ?? '';
 
   if (!projectId) return <EmptyState title="Select a project" />;
@@ -75,7 +85,7 @@ export function DatasetWorkbenchPage() {
           {tab === 'Validation' ? <DatasetValidation datasetId={datasetId} /> : null}
           {tab === 'Analysis History' ? <AnalysisHistory projectId={projectId} datasetId={datasetId} /> : null}
         </Card>
-      ) : <EmptyState title="No datasets yet" description="Upload CSV/XLSX or create a dataset to begin analysis." />}
+      ) : workLink.get('datasetId') ? <EmptyState title={requestedMetadata.isPending ? 'Loading linked dataset' : 'Dataset unavailable in this project'} description="Dataset links are validated against the current project's dataset metadata." /> : <EmptyState title="No datasets yet" description="Upload CSV/XLSX or create a dataset to begin analysis." />}
     </section>
   );
 }
@@ -365,13 +375,22 @@ function ValidationIssueTable({ issues }: { issues: ValidationIssue[] }) {
 
 export function AnalysisWorkbenchPage() {
   const projectId = useProjectId();
-  const [tab, setTab] = useState('Descriptive');
+  const [params] = useSearchParams();
+  if (!projectId) return <EmptyState title="Select a project" />;
+  return <AnalysisWorkspace key={params.toString()} projectId={projectId} />;
+}
+function AnalysisWorkspace({ projectId }: { projectId: string }) {
+  const [analysisParams] = useSearchParams();
+  const [tab, setTab] = useState(analysisParams.get('view') === 'readiness' ? 'Readiness' : analysisParams.get('view') === 'advanced' ? 'Descriptive' : 'Objective Analysis');
   if (!projectId) return <EmptyState title="Select a project" />;
   return (
     <section className="page">
       <Breadcrumbs items={['Projects', projectId, 'Analysis']} />
       <h1 className="page-title">Analysis workbench</h1>
-      <Tabs tabs={['Descriptive', 'Test Planner', 'Inferential', 'Visualizations', 'Analysis History', 'Qualitative']} active={tab} onChange={setTab} />
+      <Tabs tabs={['Objective Analysis', 'Descriptive', 'Test Planner', 'Inferential', 'Visualizations', 'Analysis History', 'Qualitative', 'Traceability', 'Readiness']} active={tab} onChange={setTab} />
+      {tab === 'Objective Analysis' ? <><ProjectReadiness projectId={projectId} compact /><ObjectiveAnalysis projectId={projectId} /></> : null}
+      {tab === 'Traceability' ? <ProjectTraceability projectId={projectId} /> : null}
+      {tab === 'Readiness' ? <ProjectReadiness projectId={projectId} /> : null}
       {tab === 'Descriptive' ? <DescriptiveAnalysisPanel projectId={projectId} /> : null}
       {tab === 'Test Planner' ? <StatisticalTestPlanner projectId={projectId} /> : null}
       {tab === 'Inferential' ? <InferentialResultsPanel projectId={projectId} /> : null}
@@ -402,7 +421,8 @@ function StatisticalTestPlanner({ projectId }: { projectId: string }) {
 function AnalysisPlanWizard({ projectId, defaultType, helper }: { projectId: string; defaultType: string; helper: string }) {
   const queryClient = useQueryClient();
   const datasets = useQuery({ queryKey: ['datasets', projectId, 0, 100], queryFn: () => datasetApi.list(projectId, 0, 100), enabled: Boolean(projectId) });
-  const [datasetId, setDatasetId] = useState('');
+  const [analysisContext] = useSearchParams();
+  const [datasetId, setDatasetId] = useState(analysisContext.get('datasetId') ?? '');
   const [analysisType, setAnalysisType] = useState(defaultType);
   const [variables, setVariables] = useState('');
   const [alpha, setAlpha] = useState('0.05');
@@ -413,9 +433,10 @@ function AnalysisPlanWizard({ projectId, defaultType, helper }: { projectId: str
     mutationFn: () => analysisApi.createRun(projectId, {
       datasetId,
       title: `${analysisType} plan`,
-      analysisType,
+      analysisType: ['DESCRIPTIVE', 'FREQUENCY', 'CROSSTAB'].includes(analysisType) ? 'DESCRIPTIVE_SUMMARY' : 'CUSTOM',
+      objectiveId: analysisContext.get('objectiveId') || undefined,
       methodDescription: helper,
-      parametersJson: JSON.stringify({ variables: variables.split(',').map((value) => value.trim()).filter(Boolean), alpha: Number(alpha), missingPolicy, settings }),
+      parametersJson: JSON.stringify({ requestedAnalysisType: analysisType, variables: variables.split(',').map((value) => value.trim()).filter(Boolean), alpha: Number(alpha), missingPolicy, settings }),
     }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['analysis-runs', projectId] }),
   });
@@ -449,6 +470,7 @@ function InferentialResultsPanel({ projectId }: { projectId: string }) {
 }
 
 function AnalysisRunCard({ run }: { run: Record<string, unknown> }) {
+  const results = useQuery({ queryKey: ['analysis-results', run.id], queryFn: () => analysisApi.results(String(run.id)), enabled: !!run.id && run.status === 'COMPLETED' });
   const payload = parseJson<Record<string, unknown>>(run.resultPayloadJson) ?? run;
   return (
     <Card>
@@ -456,7 +478,10 @@ function AnalysisRunCard({ run }: { run: Record<string, unknown> }) {
         <div><h2>{displayValue(run.title ?? payload.title, 'Analysis run')}</h2><p className="muted">Run ID: {displayValue(run.id)} | Dataset: {displayValue(run.datasetId)} | Executed: {displayValue(run.completedAt ?? run.startedAt)}</p></div>
         <Badge tone={statusTone(String(run.status ?? payload.status ?? ''))}>{displayValue(run.status ?? payload.status, 'DRAFT')}</Badge>
       </div>
-      <ResultRenderer payload={payload} type={String(run.analysisType ?? payload.analysisType ?? payload.type ?? '')} />
+      <p>Objective: {displayValue(run.objectiveId, 'Not linked')}</p>
+      {results.data?.map(result => <div key={result.id}><p>{result.summary}</p><p>Result ID: {result.id} / Source: {result.generatedBy} / {result.createdAt}</p><ResultRenderer payload={parseJson<Record<string, unknown>>(result.resultPayloadJson) ?? {}} type={String(run.analysisType ?? '')} /></div>)}
+      {results.isError ? <ErrorState title="Analysis results unavailable" error={results.error} /> : null}
+      {!results.data?.length ? <ResultRenderer payload={payload} type={String(run.analysisType ?? payload.analysisType ?? payload.type ?? '')} /> : null}
     </Card>
   );
 }
@@ -622,14 +647,24 @@ export function FindingsWorkbenchPage() {
 }
 
 function FindingsPanel({ projectId }: { projectId: string }) {
-  const findings = useQuery({ queryKey: ['findings', projectId, 0, 50], queryFn: () => analysisApi.findings(projectId, 0, 50), enabled: Boolean(projectId) });
-  const generate = useMutation({ mutationFn: () => analysisApi.generateFinding(projectId, { objectiveId: crypto.randomUUID(), analysisResultIds: [crypto.randomUUID()], instructions: 'Draft from selected backend-authoritative analysis results.' }) });
-  return (
-    <div className="grid cols-2">
-      <Card><h2>Create quantitative finding</h2><p className="muted">Choose objective, question, optional hypothesis, and analysis result IDs from backend records. AI drafts cannot alter result numbers.</p><div className="toolbar"><Button type="button" variant="secondary" onClick={() => generate.mutate()}>Generate Draft with AI</Button><Button type="button">Write manually</Button></div>{generate.data ? <DraftPanel draft={generate.data} /> : null}{generate.isError ? <ErrorState title="AI finding draft failed" error={generate.error} /> : null}</Card>
-      <RecordTable title="Findings" rows={pageContent(findings.data)} columns={['title', 'type', 'status', 'questionId', 'hypothesisId', 'analysisResultIds', 'origin', 'revisionNumber']} />
-    </div>
-  );
+  const client = useQueryClient();
+  const findings = useQuery({ queryKey: ['findings', projectId, 0, 50], queryFn: () => analysisApi.findings(projectId, 0, 50) });
+  const runs = useQuery({ queryKey: ['analysis-runs', projectId, 0, 100], queryFn: () => analysisApi.runs(projectId, 0, 100) });
+  const [runId, setRunId] = useState(''); const [resultId, setResultId] = useState('');
+  const [title, setTitle] = useState(''); const [text, setText] = useState('');
+  const selectedRun = pageContent(runs.data).find(r => r.id === runId);
+  const results = useQuery({ queryKey: ['analysis-results', runId], queryFn: () => analysisApi.results(runId), enabled: !!runId });
+  const selected = results.data?.find(r => r.id === resultId);
+  const create = useMutation({ mutationFn: () => analysisApi.createFinding(projectId, { objectiveId: selectedRun?.objectiveId, questionId: selectedRun?.questionId, hypothesisId: selectedRun?.hypothesisId, analysisResultIds: [resultId], type: 'DESCRIPTIVE', title, findingText: text, resultValueSnapshot: selected?.resultPayloadJson, origin: 'USER' }), onSuccess: () => { setText(''); setTitle(''); void client.invalidateQueries({ queryKey: ['findings', projectId] }); } });
+  const generate = useMutation({ mutationFn: () => analysisApi.generateFinding(projectId, { objectiveId: selectedRun?.objectiveId, analysisResultIds: [resultId], instructions: 'Draft from selected backend-authoritative analysis results.' }) });
+  return <div className="grid cols-2"><Card><h2>Document a supported finding</h2><p>Numerical results and your interpretation are saved separately. AI finding drafting is currently unavailable.</p>
+    <Field label="Completed analysis"><Select value={runId} onChange={e => { setRunId(e.target.value); setResultId(''); }}><option value="">Choose completed analysis</option>{pageContent(runs.data).filter(r => r.status === 'COMPLETED').map(r => <option key={String(r.id)} value={String(r.id)}>{String(r.title)}</option>)}</Select></Field>
+    <Field label="Source result"><Select value={resultId} onChange={e => setResultId(e.target.value)}><option value="">Choose source result</option>{results.data?.map(r => <option key={r.id} value={r.id}>{r.summary}</option>)}</Select></Field>
+    {selected && <details open><summary>Exact source result</summary><pre>{selected.resultPayloadJson}</pre></details>}
+    <Field label="Finding title"><Input value={title} onChange={e => setTitle(e.target.value)} /></Field><Field label="Finding interpretation"><Textarea value={text} onChange={e => setText(e.target.value)} /></Field>
+    <Button disabled={!selected || !title.trim() || !text.trim() || create.isPending} onClick={() => create.mutate()}>Save finding</Button><Button disabled title="AI finding drafting is unavailable" onClick={() => generate.mutate()}>Generate Draft with AI</Button>
+    {create.isError && <ErrorState title="Finding was not saved" error={create.error} />}
+  </Card><RecordTable title="Findings" rows={pageContent(findings.data)} columns={['title', 'type', 'status', 'objectiveId', 'analysisResultIds', 'resultValueSnapshot', 'origin']} /></div>;
 }
 
 function DiscussionPanel({ projectId }: { projectId: string }) {

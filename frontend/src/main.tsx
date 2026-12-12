@@ -1,3 +1,4 @@
+import { registerProjectWorkInvalidation } from './features/projectWork/projectWorkInvalidation';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
@@ -21,6 +22,8 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+registerProjectWorkInvalidation(queryClient);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

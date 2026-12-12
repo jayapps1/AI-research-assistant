@@ -1,3 +1,4 @@
+import { ProjectIntelligenceWorkspace, type ResearchToolsProps } from '../features/projectWork/ProjectIntelligenceWorkspace';
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -40,13 +41,14 @@ const RESEARCH_TYPES: { id: string; label: string; description: string; icon: an
 
 export function ResearchPage() {
   const projectId = useProjectId();
-  return <ResearchProjectPage key={projectId} projectId={projectId}/>;
+  return <ProjectIntelligenceWorkspace key={projectId} projectId={projectId} ResearchTools={LegacyResearchTools} />;
 }
-function ResearchProjectPage({projectId}:{projectId:ReturnType<typeof useProjectId>}) {
+function LegacyResearchTools({projectId, activeModule, embedded = false, onDirtyChange}: ResearchToolsProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const [activeTab, setActiveTab] = useState<'setup' | 'design' | 'instruments' | 'data'>('setup');
+  const [localTab, setActiveTab] = useState<'setup' | 'design' | 'instruments' | 'data'>(activeModule ?? 'setup');
+  const activeTab = activeModule ?? localTab;
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
 
   // Form states
@@ -199,6 +201,7 @@ function ResearchProjectPage({projectId}:{projectId:ReturnType<typeof useProject
       queryClient.invalidateQueries({ queryKey: ['methodologies', projectId] });
       queryClient.invalidateQueries({ queryKey: ['research-design-validation', projectId] });
       queryClient.invalidateQueries({queryKey:['project',projectId]});queryClient.invalidateQueries({queryKey:['academic-context',projectId]});queryClient.invalidateQueries({queryKey:['project-decisions',projectId]});queryClient.invalidateQueries({queryKey:['report-quality']});
+      onDirtyChange?.(false);
       setSaveStatus('Research design saved.');
       setTimeout(() => setSaveStatus(null), 3500);
     },
@@ -270,15 +273,11 @@ function ResearchProjectPage({projectId}:{projectId:ReturnType<typeof useProject
     onSuccess: (data: Record<string,unknown>) => {setMethodologyPreview(String(data.draftText||''));setSaveStatus('Review the proposed methodology. Your saved fields and project facts are unchanged.');},
     onError: (error: Error) => setSaveStatus(error.message||'Methodology preview is unavailable. Saved project information is unchanged.'),
   });
-  const handleSaveSetup = () => {
-    updateProjectMutation.mutate({
-      title: topic,
-      researchAim,
-      description: problemStatement,
-      studyArea,
-      researchType,
-    });
-    saveResearchDesignMutation.mutate();
+  const handleSaveSetup = async () => {
+    try {
+      await Promise.all([updateProjectMutation.mutateAsync({ title: topic, researchAim, description: problemStatement, studyArea, researchType }), saveResearchDesignMutation.mutateAsync()]);
+      onDirtyChange?.(false);
+    } catch { onDirtyChange?.(true); }
   };
 
   const handleSaveDesign = () => {
@@ -342,7 +341,7 @@ function ResearchProjectPage({projectId}:{projectId:ReturnType<typeof useProject
   const activeResearchRefs = allProjectRefs.filter((r) => r.availableForResearchAi !== false);
 
   return (
-    <main className="page">
+    <section className={embedded ? 'pw-legacy' : 'page'} onChangeCapture={() => onDirtyChange?.(true)}>
       <Breadcrumbs
         items={['Projects', projectQuery.data?.title || 'Project', 'Research Design']}
       />
@@ -352,7 +351,7 @@ function ResearchProjectPage({projectId}:{projectId:ReturnType<typeof useProject
         <div>
           <h1 style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', fontSize: '1.75rem', fontWeight: 700 }}>
             <currentTypeConfig.icon className="text-primary" size={28} />
-            Research Design & Methodology
+            {embedded ? activeTab === 'setup' ? 'Project Setup & Objectives' : activeTab === 'design' ? 'Methodology & Design' : activeTab === 'instruments' ? 'Instruments & Protocols' : 'Datasets & Participants' : 'Research Design & Methodology'}
           </h1>
           <p className="section-subtitle" style={{ maxWidth: '750px', color: 'var(--color-muted)' }}>
             Define the conceptual, methodological, and empirical framework for your research. Every field is connected to AI generation and report assembly.
@@ -452,8 +451,8 @@ function ResearchProjectPage({projectId}:{projectId:ReturnType<typeof useProject
         </div>
       </Card>
 
-      {/* Navigation Tabs */}
-      <div className="tab-bar" style={{ display: 'flex', gap: '0.5rem', borderBottom: '1px solid var(--color-border)', marginBottom: '1.5rem' }}>
+      {/* Existing navigation remains available outside embedded workflow modules. */}
+      {!embedded && <div className="tab-bar" style={{ display: 'flex', gap: '0.5rem', borderBottom: '1px solid var(--color-border)', marginBottom: '1.5rem' }}>
         <button
           className={`tab-btn ${activeTab === 'setup' ? 'active' : ''}`}
           onClick={() => setActiveTab('setup')}
@@ -525,7 +524,7 @@ function ResearchProjectPage({projectId}:{projectId:ReturnType<typeof useProject
           <Database size={16} />
           4. Datasets & Participants
         </button>
-      </div>
+      </div>}
 
       {/* TAB 1: SETUP & OBJECTIVES */}
       {activeTab === 'setup' && (
@@ -814,7 +813,7 @@ function ResearchProjectPage({projectId}:{projectId:ReturnType<typeof useProject
       {/* TAB 2: METHODOLOGY & DESIGN */}
       {activeTab === 'design' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-          {methodologyPreview&&<Card style={{padding:'1.5rem'}}><h3>Proposed Methodology — Review Before Saving</h3><p className="muted">This draft has not changed your project choices. Review missing information and approve only appropriate decisions.</p><AssistantResponse content={methodologyPreview} ariaLabel="Methodology draft preview"/><Button type="button" variant="secondary" onClick={()=>{setMethodologyDescription(methodologyPreview);setMethodologyPreview('');}}>Use Draft in Approach Field</Button><Button type="button" variant="secondary" onClick={()=>setMethodologyPreview('')}>Keep Current Fields</Button></Card>}
+          {methodologyPreview&&<Card style={{padding:'1.5rem'}}><h3>Proposed Methodology — Review Before Saving</h3><p className="muted">This draft has not changed your project choices. Review missing information and approve only appropriate decisions.</p><AssistantResponse content={methodologyPreview} ariaLabel="Methodology draft preview"/><Button type="button" variant="secondary" onClick={()=>{setMethodologyDescription(methodologyPreview);setMethodologyPreview('');onDirtyChange?.(true);}}>Use Draft in Approach Field</Button><Button type="button" variant="secondary" onClick={()=>setMethodologyPreview('')}>Keep Current Fields</Button></Card>}
           <Card style={{padding:'1.5rem'}}><Field label="Project Method / Approach Description"><Textarea value={methodologyDescription} onChange={e=>setMethodologyDescription(e.target.value)} rows={5}/></Field><p className="muted">Save reviewed information explicitly. Missing methods, participants, sample sizes, dates and results stay unknown.</p></Card>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
             <Button
@@ -1092,7 +1091,7 @@ function ResearchProjectPage({projectId}:{projectId:ReturnType<typeof useProject
           </Card>
         </div>
       )}
-    </main>
+    </section>
   );
 }
 

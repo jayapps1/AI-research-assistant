@@ -143,6 +143,7 @@ public class ProjectEvidenceService {
             throw ex;
         }
 
+        requireSectionOwnership(section,projectId);
         int nextOrder = (int) evidenceRepository.countByProjectId(projectId) + 1;
 
         ProjectEvidence evidence = new ProjectEvidence();
@@ -193,6 +194,7 @@ public class ProjectEvidenceService {
                     .orElseThrow(() -> new ResourceNotFoundException("Report section not found: " + request.sectionId()));
         }
 
+        requireSectionOwnership(section,projectId);
         int nextOrder = (int) evidenceRepository.countByProjectId(projectId) + 1;
 
         ProjectEvidence evidence = new ProjectEvidence();
@@ -280,6 +282,7 @@ public class ProjectEvidenceService {
         if (request.sectionId() != null) {
             ResearchReportSection section = sectionRepository.findById(request.sectionId())
                     .orElseThrow(() -> new ResourceNotFoundException("Section not found: " + request.sectionId()));
+            requireSectionOwnership(section,evidence.getProject().getId());
             evidence.setSection(section);
             if (section.getChapter() != null && section.getChapter().getReport() != null) {
                 evidence.setReport(section.getChapter().getReport());
@@ -334,4 +337,10 @@ public class ProjectEvidenceService {
                 .map(e -> ProjectEvidenceResponse.from(e, labels.get(e.getId())))
                 .toList();
     }
+    public static void requireSectionOwnership(ResearchReportSection section,UUID projectId) {
+        if(section!=null&&!projectId.equals(section.getChapter().getReport().getProject().getId()))
+            throw new com.researchassistant.common.error.CodedApiException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                "TRACEABILITY_CROSS_PROJECT","Evidence and report section must belong to the same project.");
+    }
+
 }

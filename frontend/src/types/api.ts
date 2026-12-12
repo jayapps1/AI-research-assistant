@@ -897,6 +897,8 @@ export interface AdminGrantAiCreditsRequest {
 }
 
 export interface ReportTemplateItem {
+  relevanceScore?: number;
+  relevanceReason?: string;
   id: UUID;
   name: string;
   type?: string;
@@ -1364,4 +1366,21 @@ export interface SectionGenerationCapabilities {
 export interface SubsectionDraftResponse {
   sectionId: string; title: string; expectedRevision: number; draft?: GeneratedDraftResponse;
   errorCode?: string; errorMessage?: string;
+}
+
+export interface TemplateRecommendation {
+  templateId: string; templateName: string; compatibilityScore: number; recommended: boolean;
+  matchingReasons: string[]; warnings: string[]; missingCompatibilityInformation: string[];
+  supportedWorkspaceType: AcademicWorkspaceType[]; supportedProjectType: AcademicProjectType[]; finalDocumentType: string;
+}
+export interface TemplateImpact {
+  templateId: string; currentTemplate: string; newTemplate: string; newRequiredAreas: string[];
+  existingContentPreserved: string[]; potentialConflicts: string[]; preservationMessage: string;
+}
+export interface TemplateWorkflow {
+  projectId: string; templateId: string | null; templateName: string; projectStage: string; researchDesign: string | null;
+  modules: { key: string; label: string; required: boolean; sectionPurposes: string[]; expectedEvidenceTypes: string[]; expectedAnalysisCapabilities: string[] }[];
+  sectionRequirements: { key: string; chapterTitle: string; heading: string; semanticPurpose: string; required: boolean;
+    displayOrder: number; evidenceExpectations: string[]; analysisExpectations: string[]; generationPolicy: string | null; validationPolicy: string[] }[];
+  warnings: string[];
 }

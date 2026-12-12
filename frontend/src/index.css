@@ -2035,7 +2035,7 @@ th.sticky-col {
 @media (min-width: 768px) and (max-width: 1199px) {
   .shell {
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 64px minmax(0, 1fr);
   }
 
@@ -2105,7 +2105,7 @@ th.sticky-col {
 
   .shell {
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 60px minmax(0, 1fr);
   }
 

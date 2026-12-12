@@ -172,12 +172,6 @@ export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreate
   const { workspaces, selectedWorkspace, selectedWorkspaceId } = useWorkspace();
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
-  const templatesQuery = useQuery({
-    queryKey: ['report-templates'],
-    queryFn: () => reportApi.templates(),
-    enabled: open,
-  });
-
   const currentWorkspace =
     (defaultWorkspaceId ? workspaces.find((w) => w.id === defaultWorkspaceId) : null) ??
     selectedWorkspace ??
@@ -193,6 +187,15 @@ export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreate
   });
 
   const workspaceType = form.watch('workspaceType');
+  const selectedProjectType = form.watch('projectType');
+  const selectedInstitution = form.watch('institution');
+  const selectedDepartment = form.watch('department');
+  const templatesQuery = useQuery({
+    queryKey: ['report-templates', workspaceType, selectedProjectType, selectedInstitution, selectedDepartment],
+    queryFn: () => reportApi.templates({ workspaceType, projectType: workspaceType === 'ACADEMIC_PROJECT' ? selectedProjectType : undefined, institution: selectedInstitution, department: selectedDepartment }),
+    enabled: open,
+  });
+
 
   const compatibleTemplates = useMemo(
     () => (templatesQuery.data ?? []).filter((tpl) => templateSupportsWorkspace(tpl, workspaceType)),
@@ -852,6 +855,8 @@ export function CreateProjectModal({ open, onClose, defaultWorkspaceId, onCreate
                     </option>
                   ))}
                 </Select>
+                {compatibleTemplates[0]?.relevanceReason ? <p>Best available match: {compatibleTemplates[0].name}. {compatibleTemplates[0].relevanceReason}</p> : null}
+                <p>Templates are ranked by the server. Missing institution or methodology metadata means compatibility remains unverified. You can review project-specific recommendations and impact previews in Edit Setup after creation.</p>
               </Field>
             )}
           </section>

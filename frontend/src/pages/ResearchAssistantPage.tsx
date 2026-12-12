@@ -234,6 +234,10 @@ function aiCreditDetail(error: any) {
 
 export function ResearchAssistantPage() {
   const projectId = useProjectId();
+  return <ScopedResearchAssistant key={projectId} />;
+}
+function ScopedResearchAssistant() {
+  const projectId = useProjectId();
   const { selectedWorkspaceId: workspaceId, selectedWorkspace } = useWorkspace();
   const [searchParams, setSearchParams] = useSearchParams();
   const client = useQueryClient();
@@ -648,12 +652,12 @@ export function ResearchAssistantPage() {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <h1 className="page-title" style={{ fontSize: '1.65rem', fontWeight: 700, margin: 0 }}>
-              AI Research Assistant
+              AI Studio
             </h1>
             <Badge tone="info">Source-Grounded</Badge>
           </div>
           <p className="muted" style={{ fontSize: '0.92rem', marginTop: 4 }}>
-            Ask questions about your uploaded research sources or generate grounded sections of your study with verified citations.
+            Ask your sources, analyze documents and literature, or generate content with verified citations. For empirical data and statistics, use project Analysis.
           </p>
         </div>
 
@@ -788,7 +792,7 @@ export function ResearchAssistantPage() {
           onClick={() => handleModeChange('analyze')}
           style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}
         >
-          <Table size={16} /> ANALYZE MODE
+          <Table size={16} /> LITERATURE ANALYSIS
         </button>
       </div>
 

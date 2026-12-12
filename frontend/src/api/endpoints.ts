@@ -344,6 +344,7 @@ export const conversationApi = {
 };
 
 export const analysisApi = {
+  results: (runId: string) => api.get<{ id: string; summary: string; resultPayloadJson: string; generatedBy: string; createdAt: string }[]>(`/analysis-runs/${runId}/results`).then(r => r.data),
   runs: (projectId: string, page = 0, size = 20) => api.get<PageResponse<Record<string, unknown>>>(`/projects/${projectId}/analysis-runs`, { params: { page, size } }).then((r) => r.data),
   createRun: (projectId: string, body: Record<string, unknown>) => api.post<Record<string, unknown>>(`/projects/${projectId}/analysis-runs`, body).then((r) => r.data),
   completeRun: (analysisRunId: string, body: Record<string, unknown>) => api.post<Record<string, unknown>>(`/analysis-runs/${analysisRunId}/complete`, body).then((r) => r.data),
@@ -389,7 +390,7 @@ export const datasetApi = {
 };
 
 export const reportApi = {
-  templates: () => api.get<ReportTemplateItem[]>('/report-templates').then((r) => r.data),
+  templates: (context?: { workspaceType: string; projectType?: string; institution?: string; department?: string }) => api.get<ReportTemplateItem[]>(context ? '/report-templates/recommended' : '/report-templates', { params: context }).then((r) => r.data),
   sectionCapabilities: (projectId: string) =>
     api.get<SectionCapabilitiesResponse>(`/projects/${projectId}/section-capabilities`).then((r) => r.data),
   tableOfContents: (reportId: string) =>
@@ -701,4 +702,20 @@ export const projectEvidenceApi = {
     api.get<ListOfFiguresItem[]>(`/projects/${projectId}/reports/${reportId}/list-of-figures`).then((r) => r.data),
   listOfTables: (projectId: string, reportId: string) =>
     api.get<ListOfTablesItem[]>(`/projects/${projectId}/reports/${reportId}/list-of-tables`).then((r) => r.data),
+};
+
+export const templateIntelligenceApi = {
+  recommendations: (projectId: string) => api.get<import('../types/api').TemplateRecommendation[]>(`/projects/${projectId}/template-recommendations`).then(r => r.data),
+  compatibility: (projectId: string, templateId: string) => api.get<import('../types/api').TemplateRecommendation>(`/projects/${projectId}/template-compatibility/${templateId}`).then(r => r.data),
+  preview: (projectId: string, templateId: string) => api.post<import('../types/api').TemplateImpact>(`/projects/${projectId}/template-impact-preview`, { templateId }).then(r => r.data),
+  apply: (projectId: string, templateId: string) => api.post<import('../types/api').TemplateImpact>(`/projects/${projectId}/template-selection`, { templateId }).then(r => r.data),
+  workflow: (projectId: string) => api.get<import('../types/api').TemplateWorkflow>(`/projects/${projectId}/workflow-descriptor`).then(r => r.data),
+};
+
+export const projectWorkApi = {
+  summary: (projectId: string) => api.get<import('../features/projectWork/types').ProjectIntelligence>(`/projects/${projectId}/project-intelligence`).then(r => r.data),
+  createRequirement: (projectId: string, input: import('../features/projectWork/types').RequirementInput) => api.post<import('../features/projectWork/types').Requirement>(`/projects/${projectId}/work/requirements`, input).then(r => r.data),
+  updateRequirement: (projectId: string, id: string, input: import('../features/projectWork/types').RequirementInput) => api.put<import('../features/projectWork/types').Requirement>(`/projects/${projectId}/work/requirements/${id}`, input).then(r => r.data),
+  createRecord: (projectId: string, input: import('../features/projectWork/types').WorkInput) => api.post<import('../features/projectWork/types').WorkRecord>(`/projects/${projectId}/work/records`, input).then(r => r.data),
+  updateRecord: (projectId: string, id: string, input: import('../features/projectWork/types').WorkInput) => api.put<import('../features/projectWork/types').WorkRecord>(`/projects/${projectId}/work/records/${id}`, input).then(r => r.data),
 };

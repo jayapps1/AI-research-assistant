@@ -381,7 +381,7 @@ class AcademicTemplatePhase2Tests {
         }
 
         @Test
-        @DisplayName("Software project ranks computer science / software templates top and penalizes nursing/business")
+        @DisplayName("Software project ranks templates using declared compatibility")
         void testSoftwareProjectRanksRelevantTemplates() {
             ResearchReportTemplate csTemplate = new ResearchReportTemplate();
             csTemplate.setId(UUID.randomUUID());
@@ -397,6 +397,15 @@ class AcademicTemplatePhase2Tests {
             nursingTemplate.setDescription("Clinical trial and patient cohort study");
             nursingTemplate.setSystemTemplate(true);
 
+            // Compatibility is declared, rather than inferred from either template name.
+            csTemplate.setIntelligenceProfile(new com.researchassistant.template.dto.TemplateIntelligence.Profile(
+                    1, List.of(AcademicWorkspaceType.ACADEMIC_PROJECT), List.of(AcademicProjectType.SOFTWARE_SYSTEM_DEVELOPMENT),
+                    List.of(), List.of(), List.of(), List.of(), List.of(), ResearchReportType.ACADEMIC_PROJECT_REPORT,
+                    List.of(), List.of(), List.of(), List.of(), List.of()));
+            nursingTemplate.setIntelligenceProfile(new com.researchassistant.template.dto.TemplateIntelligence.Profile(
+                    1, List.of(AcademicWorkspaceType.ACADEMIC_RESEARCH), List.of(AcademicProjectType.RESEARCH_BASED_PROJECT),
+                    List.of(), List.of(), List.of(), List.of(), List.of(), ResearchReportType.DISSERTATION,
+                    List.of(), List.of(), List.of(), List.of(), List.of()));
             when(templateRepository.findAll()).thenReturn(List.of(nursingTemplate, csTemplate));
 
             List<RecommendedTemplateResponse> recommended = relevanceService.getRecommendedTemplates(

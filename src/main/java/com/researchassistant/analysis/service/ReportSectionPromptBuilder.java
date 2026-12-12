@@ -67,12 +67,30 @@ public class ReportSectionPromptBuilder {
                 context.methodologySummary(),
                 context.findingsCount(),
                 context.analysisRunsCount(),
-                null,
+                templateContext(section.getChapter().getReport(), section),
                 request != null ? request.instructions() : null,
                 request != null && request.sourceScope() != null ? request.sourceScope() : null
         );
 
         return academicSectionPromptService.build(generationContext);
+    }
+
+    public static String templateContext(ResearchReport report, ResearchReportSection section) {
+        if (report == null) return section.getTemplateGuidance();
+        var template = report.getTemplate();
+        if (template == null || report.getActiveTemplateSource() != com.researchassistant.analysis.entity.TemplateSource.SKILITE_DEFAULT) return section.getTemplateGuidance();
+        StringBuilder result = new StringBuilder("Template: ").append(template.getName()).append("\n");
+        var profile = template.getIntelligenceProfile();
+        if (profile != null) {
+            for (var target : com.researchassistant.template.service.TemplateIntelligenceService.list(profile.sections())) {
+                if (target.heading().equalsIgnoreCase(section.getHeading())) {
+                    result.append("Semantic purpose: ").append(target.semanticPurpose()).append("\nRequired: ").append(target.required())
+                        .append("\nExpected evidence (requirements, not proof): ").append(target.evidenceExpectations())
+                        .append("\nAnalysis expectations: ").append(target.analysisExpectations()).append("\n");
+                }
+            }
+        }
+        return result.append("Never invent evidence, implementation, empirical findings or testing results to satisfy template requirements.").toString();
     }
 
     public static String buildPrompt(
@@ -145,7 +163,7 @@ public class ReportSectionPromptBuilder {
                 context.methodologySummary(),
                 context.findingsCount(),
                 context.analysisRunsCount(),
-                null,
+                templateContext(section.getChapter().getReport(), section),
                 request != null ? request.instructions() : null,
                 null
         );

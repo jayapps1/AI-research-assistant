@@ -1,3 +1,4 @@
+import { ProjectCopilot } from '../features/copilot/ProjectCopilot';
 import { useState, useEffect, useRef } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -56,19 +57,21 @@ function workspaceModuleNav(projectId: string, project?: ResearchProject | null)
     return [
       ['Sources', route(paths.documents, 'documents'), FileText],
       [workAreaLabel(type), route(paths.writing, 'writing'), BookOpen],
-      ['AI Assistant', route(paths.ai, 'assistant'), MessageSquare],
+      ['AI Studio', route(paths.ai, 'assistant'), MessageSquare],
       [finalDocumentLabel(type), route(paths.reports, 'reports'), Library],
       ['References', route(paths.references, 'references'), BookOpen],
     ] as const;
   }
   if (type === 'ACADEMIC_PROJECT') {
     return [
-      ['Sources', route(paths.documents, 'documents'), FileText],
+      ['Overview', projectId ? paths.projectOverview(projectId) : paths.projects, FolderKanban],
       [workAreaLabel(type), route(paths.research, 'research'), BookOpen],
       ['Analysis', route(paths.analysis, 'analysis'), ChartNoAxesColumn],
-      ['AI Assistant', route(paths.ai, 'assistant'), MessageSquare],
       [finalDocumentLabel(type), route(paths.reports, 'reports'), Library],
+      ['Sources', route(paths.documents, 'documents'), FileText],
+      ['Evidence', route(paths.research, 'research?module=EVIDENCE'), FileText],
       ['References', route(paths.references, 'references'), BookOpen],
+      ['AI Studio', route(paths.ai, 'assistant'), MessageSquare],
     ] as const;
   }
   return [
@@ -76,7 +79,7 @@ function workspaceModuleNav(projectId: string, project?: ResearchProject | null)
     [workAreaLabel(type), route(paths.research, 'research'), BookOpen],
     ['Data Collection', route('/app/data', 'data'), ChartNoAxesColumn],
     ['Analysis', route(paths.analysis, 'analysis'), ChartNoAxesColumn],
-    ['AI Assistant', route(paths.ai, 'assistant'), MessageSquare],
+    ['AI Studio', route(paths.ai, 'assistant'), MessageSquare],
     [finalDocumentLabel(type), route(paths.reports, 'reports'), Library],
     ['References', route(paths.references, 'references'), BookOpen],
   ] as const;
@@ -89,7 +92,7 @@ function projectSectionsFor(project?: ResearchProject | null) {
       ['Overview', ''],
       ['Sources', 'documents'],
       [workAreaLabel(type), 'writing'],
-      ['AI Assistant', 'assistant'],
+      ['AI Studio', 'assistant'],
       [finalDocumentLabel(type), 'reports'],
       ['References', 'references'],
     ] as const;
@@ -97,12 +100,9 @@ function projectSectionsFor(project?: ResearchProject | null) {
   if (type === 'ACADEMIC_PROJECT') {
     return [
       ['Overview', ''],
-      ['Sources', 'documents'],
       [workAreaLabel(type), 'research'],
       ['Analysis', 'analysis'],
-      ['AI Assistant', 'assistant'],
       [finalDocumentLabel(type), 'reports'],
-      ['References', 'references'],
     ] as const;
   }
   return [
@@ -111,7 +111,7 @@ function projectSectionsFor(project?: ResearchProject | null) {
     [workAreaLabel(type), 'research'],
     ['Data Collection', 'data'],
     ['Analysis', 'analysis'],
-    ['AI Assistant', 'assistant'],
+    ['AI Studio', 'assistant'],
     [finalDocumentLabel(type), 'reports'],
     ['References', 'references'],
   ] as const;
@@ -365,7 +365,11 @@ export function AppShell() {
           <div className="nav-title">Academic Workspace</div>
           {moduleNav.map(([label, to, Icon]) => {
             return (
-            <NavLink key={label} className="nav-link" to={to} onClick={() => setOpen(false)}>
+            <NavLink key={label} end={to === paths.projectOverview(effectiveProjectId)} className={({ isActive }) => {
+              const evidenceOpen = location.pathname.endsWith('/research') && new URLSearchParams(location.search).get('module') === 'EVIDENCE';
+              const active = label === 'Evidence' ? evidenceOpen : isActive && !(to.endsWith('/research') && evidenceOpen);
+              return `nav-link${active ? ' active' : ''}`;
+            }} to={to} onClick={() => setOpen(false)}>
               <Icon size={18} aria-hidden />
               <span>{label}</span>
             </NavLink>
@@ -426,6 +430,7 @@ export function AppShell() {
       <main className={`main ${isConversationRoute ? 'main-conversation' : ''}`}>
         {effectiveProjectId ? <ProjectNav projectId={effectiveProjectId} project={currentProject} /> : null}
         <Outlet />
+        {effectiveProjectId ? <ProjectCopilot projectId={effectiveProjectId} /> : null}
       </main>
     </div>
   );

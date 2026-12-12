@@ -34,5 +34,9 @@ public class AnalysisResult {
     private User createdBy;
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
+    @Column(name="dataset_observed_updated_at") private OffsetDateTime datasetObservedUpdatedAt;
+    @Column(name="dataset_record_count") private Long datasetRecordCount;
+    @Column(name="dataset_variable_count") private Integer datasetVariableCount;
+    @Column(name="parameters_snapshot",columnDefinition="TEXT") private String parametersSnapshot;
     @PrePersist void onCreate() { if (id == null) id = UUID.randomUUID(); if (createdAt == null) createdAt = OffsetDateTime.now(); if (generatedBy == null) generatedBy = ContentOrigin.USER; }
 }

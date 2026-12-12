@@ -410,11 +410,20 @@ public class AnalysisWorkflowController {
 
     @GetMapping("/projects/{projectId}/traceability-matrix")
     public TraceabilityMatrixResponse traceabilityMatrix(Authentication authentication, @PathVariable UUID projectId) {
-        return service.traceabilityMatrix(projectId, user(authentication));
+        var legacy=service.traceabilityMatrix(projectId,user(authentication));
+        return new TraceabilityMatrixResponse(projectId,legacy.rows(),legacy.projectWarnings(),projectTraceability.view(projectId,user(authentication)));
     }
 
     private PageRequest page(int page, int size) {
         return PageRequest.of(Math.max(0, page), Math.min(Math.max(1, size), MAX_PAGE_SIZE));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.researchassistant.intelligence.ProjectTraceabilityService projectTraceability;
+
+    @GetMapping("/analysis-runs/{runId}/results")
+    public java.util.List<AnalysisResultResponse> results(Authentication authentication,@PathVariable UUID runId) {
+        return service.results(runId,user(authentication));
     }
 
     private User user(Authentication authentication) {

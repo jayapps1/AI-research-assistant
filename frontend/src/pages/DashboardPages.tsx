@@ -1,3 +1,5 @@
+import { ProjectIntelligenceOverview } from '../features/projectWork/ProjectIntelligenceOverview';
+import { TemplateIntelligencePanel } from '../features/templates/TemplateIntelligencePanel';
 import { ProjectContextSummary } from '../features/projects/ProjectContextSummary';
 import { ProjectDecisions } from '../features/projects/ProjectDecisions';
 import { purgeErrorMessage } from '../features/projects/purgeErrorMessage';
@@ -30,7 +32,7 @@ import {
   RotateCcw,
   Trash2,
 } from 'lucide-react';
-import { billingApi, dashboardApi, projectApi, reportApi } from '../api/endpoints';
+import { billingApi, dashboardApi, projectApi } from '../api/endpoints';
 import {
   Badge,
   Breadcrumbs,
@@ -51,7 +53,6 @@ import {
   finalDocumentLabel,
   PROJECT_TYPE_LABELS,
   projectTypeLabel,
-  templateSupportsWorkspace,
   workAreaLabel,
   workspaceTypeLabel,
   workspaceTypeOf,
@@ -949,6 +950,8 @@ export function ProjectDashboard() {
         </div>
       </div>
 
+      <ProjectIntelligenceOverview projectId={projectId} />
+
       {/* 4 Core Summary Cards */}
       <div className="grid cols-4" style={{ gap: 16 }}>
         {/* 1. Research Topic & Setup */}
@@ -1224,17 +1227,10 @@ function EditProjectSetupForm({
   const [courseCode, setCourseCode] = useState(project?.courseCode || '');
   const [lecturer, setLecturer] = useState(project?.lecturer || '');
   const [deadline, setDeadline] = useState(project?.deadline || '');
-  const [reportTemplateId, setReportTemplateId] = useState(project?.reportTemplateId || '');
   const [citationStyle, setCitationStyle] = useState(project?.citationStyle || 'APA_7');
   const [keywords, setKeywords] = useState(project?.keywords || '');
   const [error, setError] = useState<string | null>(null);
   const workspaceType = workspaceTypeOf(project);
-
-  const templatesQuery = useQuery({
-    queryKey: ['report-templates'],
-    queryFn: () => reportApi.templates(),
-  });
-  const compatibleTemplates = (templatesQuery.data ?? []).filter((tpl) => templateSupportsWorkspace(tpl, workspaceType));
 
   const updateMutation = useMutation({
     mutationFn: (values: Record<string, unknown>) => projectApi.update(projectId, values),
@@ -1286,7 +1282,6 @@ function EditProjectSetupForm({
       researchAim: workspaceType === 'ACADEMIC_RESEARCH' ? researchAim.trim() || undefined : undefined,
       studyArea: workspaceType === 'ACADEMIC_RESEARCH' ? studyArea.trim() || undefined : undefined,
       researchType: workspaceType === 'ACADEMIC_RESEARCH' ? researchType.trim() || undefined : undefined,
-      reportTemplateId: project?.activeTemplateSource === 'SKILITE_DEFAULT' ? reportTemplateId || undefined : undefined,
       citationStyle: citationStyle || undefined,
       keywords: workspaceType === 'ACADEMIC_RESEARCH' ? keywords.trim() || undefined : undefined,
     });
@@ -1407,19 +1402,7 @@ function EditProjectSetupForm({
           </>
         ) : null}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-          <Field label="Report Template">
-            <select
-              className="select-input"
-              value={reportTemplateId}
-              onChange={(e) => setReportTemplateId(e.target.value)}
-              style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--surface)' }}
-            >
-              <option value="">Default {finalDocumentLabel(project)}</option>
-              {compatibleTemplates.map((tpl) => (
-                <option key={tpl.id} value={tpl.id}>{tpl.name}</option>
-              ))}
-            </select>
-          </Field>
+          <TemplateIntelligencePanel projectId={projectId} />
           <Field label="Citation Style">
             <select
               className="select-input"
