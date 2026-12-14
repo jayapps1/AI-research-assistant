@@ -32,6 +32,7 @@ class ProjectWorkIntegrationTests {
     @BeforeEach void setup() throws Exception {
         var dto=users.createUser(new CreateUserRequest("work-"+UUID.randomUUID()+"@example.test","Password@123","Project","Work","en"));
         user=userRepository.findById(dto.id()).orElseThrow();workspace=workspaces.ensurePersonalWorkspace(user).getId();
+        com.researchassistant.subscription.SubscriptionTestAccess.grantResearcher(jdbc, workspace);
         project=create("ACADEMIC_PROJECT","SOFTWARE_SYSTEM_DEVELOPMENT");
         var template=templates.findAll().stream().filter(t->t.getIntelligenceProfile()!=null&&t.getIntelligenceProfile().supportedProjectTypes().contains(com.researchassistant.project.entity.AcademicProjectType.SOFTWARE_SYSTEM_DEVELOPMENT)).findFirst().orElseThrow();
         templateIntelligence.apply(project,template.getId(),user);
@@ -64,7 +65,31 @@ class ProjectWorkIntegrationTests {
         var summary=intelligence.summary(project,user);
         assertThat(summary.legacyFacts()).anyMatch(f->f.label().equals("System Architecture")&&f.value().contains("Layered"));
         assertThat(summary.workRecords()).isEmpty();assertThat(summary.modules().stream().filter(m->m.key().equals("IMPLEMENTATION")).findFirst().orElseThrow().completionPercent()).isZero();
-        assertThat(summary.modules().stream().filter(m->m.key().equals("SYSTEM_DESIGN")).findFirst().orElseThrow().checks()).anyMatch(c->c.key().equals("DESIGN")&&c.completed()==1);
+        var design=summary.modules().stream().filter(m->m.key().equals("SYSTEM_DESIGN")).findFirst().orElseThrow();
+        assertThat(design.checks()).anyMatch(c->c.key().equals("FACT_System Architecture")&&c.completed()==1);
+        assertThat(design.checks()).anyMatch(c->c.key().equals("FACT_System Components")&&c.completed()==0);
+        assertThat(design.completionPercent()).isLessThan(100);
+        assertThat(summary.modules().stream().filter(m->m.key().equals("DATABASE")).findFirst().orElseThrow().checks())
+            .filteredOn(c->c.key().startsWith("FACT_")).allMatch(c->c.completed()==0);
+    }
+    @Test void softwareDesignAndDatabaseRequireEachDeclaredFactIndependently() {
+        var architecture=List.of("System Architecture","System Components","Component Responsibilities","Communication / Integration","Security Boundaries","Technology / Tools");
+        var database=List.of("Database Technology","Database Entities","Database Relationships","Schema Notes","Data Dictionary","Normalization Decisions");
+        for(var label:architecture)decisions.create(project,user,new ProjectDecisionService.Request(label,"Reviewed detail for "+label,ProjectDecisionService.Origin.USER_APPROVED));
+        var summary=intelligence.summary(project,user);
+        var design=summary.modules().stream().filter(m->m.key().equals("SYSTEM_DESIGN")).findFirst().orElseThrow();
+        assertThat(design.checks()).filteredOn(c->c.key().startsWith("FACT_"))
+            .hasSize(architecture.size()).allMatch(c->c.completed()==1);
+        assertThat(design.checks()).anyMatch(c->c.key().equals("EVIDENCE_ARCHITECTURE_DIAGRAM")&&c.completed()==0);
+        var db=summary.modules().stream().filter(m->m.key().equals("DATABASE")).findFirst().orElseThrow();
+        assertThat(db.checks()).filteredOn(c->c.key().startsWith("FACT_"))
+            .hasSize(database.size()).allMatch(c->c.completed()==0);
+        for(var label:database)decisions.create(project,user,new ProjectDecisionService.Request(label,"Reviewed detail for "+label,ProjectDecisionService.Origin.USER_APPROVED));
+        db=intelligence.summary(project,user).modules().stream().filter(m->m.key().equals("DATABASE")).findFirst().orElseThrow();
+        assertThat(db.checks()).filteredOn(c->c.key().startsWith("FACT_"))
+            .hasSize(database.size()).allMatch(c->c.completed()==1);
+        assertThat(db.completionPercent()).isLessThan(100); // Facts do not replace required diagram evidence.
+        assertThat(intelligence.summary(project,user).workRecords()).isEmpty();
     }
     @Test void evidenceAndSavedReportCoverageAreCountedWithoutPreviewContent() {
         UUID reportId=reports.ensureReportInitialized(project,user).id();

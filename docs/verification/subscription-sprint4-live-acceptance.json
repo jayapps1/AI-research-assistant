@@ -1,0 +1,44 @@
+{
+  "verifiedAt": "2026-12-13T19:55:54.560Z",
+  "database": "research_subscription_sprint4_live",
+  "results": [
+    {
+      "scenario": "real Basic subscription, capacity and credit APIs rendered",
+      "result": "PASS"
+    },
+    {
+      "scenario": "real server-authoritative GHS 50 base, GHS 10 discount, GHS 40 payable rendered",
+      "result": "PASS"
+    },
+    {
+      "scenario": "real subscription and top-up history renders failed TEST outcomes without credit grants or activation",
+      "result": "PASS"
+    }
+  ],
+  "external": [
+    {
+      "scenario": "subscription",
+      "initialization": "PASS",
+      "environment": "TEST",
+      "hosted": "HOSTED SECURITY VERIFICATION CHALLENGE",
+      "result": "EXTERNAL PAYSTACK TEST CHECKOUT NOT COMPLETED",
+      "trustedStatus": "FAILED",
+      "providerStatus": "abandoned",
+      "creditsGranted": 0,
+      "paidActivation": false
+    },
+    {
+      "scenario": "credit top-up",
+      "initialization": "PASS",
+      "environment": "TEST",
+      "hosted": "HOSTED SECURITY VERIFICATION CHALLENGE",
+      "result": "EXTERNAL PAYSTACK TEST CHECKOUT NOT COMPLETED",
+      "trustedStatus": "FAILED",
+      "providerStatus": "abandoned",
+      "creditsGranted": 0,
+      "paidActivation": false
+    }
+  ],
+  "successfulProviderPayments": 0,
+  "secretsReadByFrontend": false
+}

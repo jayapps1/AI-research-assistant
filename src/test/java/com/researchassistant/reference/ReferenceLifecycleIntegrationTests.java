@@ -47,6 +47,7 @@ class ReferenceLifecycleIntegrationTests {
     @BeforeEach void setup() throws Exception {
         var u=users.createUser(new CreateUserRequest("references-"+UUID.randomUUID()+"@example.test","Password@123","References","Fixture","en"));
         user=userRepository.findById(u.id()).orElseThrow();workspace=workspaces.ensurePersonalWorkspace(user).getId();
+        com.researchassistant.subscription.SubscriptionTestAccess.grantResearcher(jdbc, workspace);
         a=project("Reference isolation A");b=project("Reference isolation B");
     }
     UUID project(String title) throws Exception { return projects.createProject(workspace,user,json.readValue(json.writeValueAsString(Map.of("title",title)),CreateResearchProjectRequest.class)).id(); }

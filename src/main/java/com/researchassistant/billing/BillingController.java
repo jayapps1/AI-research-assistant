@@ -35,6 +35,7 @@ public class BillingController {
     private final com.researchassistant.subscription.ComplimentaryAccessGrantRepository complimentaryAccessGrantRepository;
     @org.springframework.beans.factory.annotation.Value("${app.api.frontend-url:}")
     private String frontendUrl;
+    @org.springframework.beans.factory.annotation.Autowired private BillingDashboardService dashboardService;
 
     public BillingController(AuthenticatedUserResolver userResolver, WorkspaceAuthorizationService workspaceAuthorizationService,
                              BillingService billingService,
@@ -57,7 +58,7 @@ public class BillingController {
                                                 Authentication authentication) {
         User user = userResolver.requireActiveUser(authentication);
         workspaceAuthorizationService.requireAdminOrOwner(workspaceId, user);
-        PaymentAttemptInitializationResponse response = billingService.initializeIntent(workspaceId, user, request.planCode(), request.billingInterval(), idempotencyKey);
+        PaymentAttemptInitializationResponse response = billingService.initializeIntent(workspaceId, user, request.planCode(), request.billingInterval(), idempotencyKey,request.promotionCode());
         return new InitializePaymentResponse(response.paymentIntentId(), response.reference(), response.authorizationUrl(), null);
     }
 
@@ -66,34 +67,29 @@ public class BillingController {
                                                      @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
                                                      Authentication authentication) {
         User user = userResolver.requireActiveUser(authentication);
-        PaymentIntentResponse intent = billingService.getIntent(paymentIntentId);
-        workspaceAuthorizationService.requireAdminOrOwner(intent.workspaceId(), user);
+        workspaceAuthorizationService.requireAdminOrOwner(billingService.intentWorkspace(paymentIntentId), user);
         return billingService.retry(paymentIntentId, user, idempotencyKey);
     }
 
     @GetMapping("/api/v1/billing/payment-intents/{paymentIntentId}")
     public PaymentIntentResponse paymentIntent(@PathVariable UUID paymentIntentId, Authentication authentication) {
         User user = userResolver.requireActiveUser(authentication);
-        PaymentIntentResponse response = billingService.getIntent(paymentIntentId);
-        workspaceAuthorizationService.requireActiveMembership(response.workspaceId(), user);
-        return response;
+        // Resolve only the tenant ID before authorization; financial details are read afterwards.
+        workspaceAuthorizationService.requireActiveMembership(billingService.intentWorkspace(paymentIntentId), user);
+        return billingService.getIntent(paymentIntentId);
     }
 
     @PostMapping("/api/v1/billing/payment-attempts/{attemptId}/verify")
     public Map<String, Object> verifyAttempt(@PathVariable UUID attemptId, Authentication authentication) {
         User user = userResolver.requireActiveUser(authentication);
-        PaymentAttempt existing = billingService.getAttempt(attemptId);
-        workspaceAuthorizationService.requireAdminOrOwner(existing.getPaymentIntent().getWorkspace().getId(), user);
-        PaymentAttempt attempt = billingService.verifyAttempt(attemptId, user.getId());
-        workspaceAuthorizationService.requireAdminOrOwner(attempt.getPaymentIntent().getWorkspace().getId(), user);
-        String planCode = attempt.getPaymentIntent() != null && attempt.getPaymentIntent().getPlan() != null
-                ? attempt.getPaymentIntent().getPlan().getCode()
-                : null;
+        workspaceAuthorizationService.requireAdminOrOwner(billingService.attemptWorkspace(attemptId), user);
+        billingService.verifyAttempt(attemptId, user.getId());
+        PaymentAttemptDetailResponse detail = billingService.getAttemptDetail(attemptId);
         return Map.of(
-                "paymentAttemptId", attempt.getId(),
-                "paymentIntentId", attempt.getPaymentIntent().getId(),
-                "status", attempt.getStatus().name(),
-                "planCode", planCode != null ? planCode : ""
+                "paymentAttemptId", detail.paymentAttemptId(),
+                "paymentIntentId", detail.paymentIntentId(),
+                "status", detail.status().name(),
+                "planCode", detail.planCode() == null ? "" : detail.planCode()
         );
     }
 
@@ -107,40 +103,25 @@ public class BillingController {
     @GetMapping("/api/v1/workspaces/{workspaceId}/billing/subscription")
     public Map<String, Object> subscription(@PathVariable UUID workspaceId, Authentication authentication) {
         User user = userResolver.requireActiveUser(authentication);
-        workspaceAuthorizationService.requireActiveMembership(workspaceId, user);
-        WorkspaceSubscription subscription = billingService.subscription(workspaceId);
-        com.researchassistant.subscription.SubscriptionPlan plan = subscription.getPlan();
-
-        java.time.OffsetDateTime now = java.time.OffsetDateTime.now();
-        java.util.List<com.researchassistant.subscription.ComplimentaryAccessGrant> grants =
-                complimentaryAccessGrantRepository.findActiveWorkspacePlanGrants(workspaceId, now);
-        boolean isComplimentary = !grants.isEmpty() || subscription.getAccessSource() == com.researchassistant.subscription.SubscriptionAccessSource.COMPLIMENTARY;
-        String accessSource = !grants.isEmpty()
-                ? grants.getFirst().getType().name()
-                : (subscription.getAccessSource() != null ? subscription.getAccessSource().name() : "FREE_DEFAULT");
-        if (!grants.isEmpty()) {
-            plan = grants.getFirst().getPlan();
-        }
-
-        Map<String, Object> response = new java.util.LinkedHashMap<>();
-        response.put("id", subscription.getId());
-        response.put("planCode", plan.getCode());
-        response.put("planName", plan.getName());
-        response.put("price", plan.getPrice());
-        response.put("currency", plan.getCurrency());
-        response.put("status", subscription.getStatus().name());
-        response.put("accessSource", accessSource);
-        response.put("accessType", accessSource);
-        response.put("isComplimentary", isComplimentary);
-        response.put("periodStart", subscription.getCurrentPeriodStart());
-        response.put("periodEnd", subscription.getCurrentPeriodEnd());
-        response.put("autoRenew", subscription.isAutoRenew());
+        var membership = workspaceAuthorizationService.requireActiveMembership(workspaceId, user);
+        var response = changeService.lifecycleStatus(workspaceId);
+        // A UI permission flag is a convenience only; every mutation still enforces server authorization.
+        response.put("canManageBilling",membership.getRole()==com.researchassistant.workspace.entity.WorkspaceRole.OWNER
+                || membership.getRole()==com.researchassistant.workspace.entity.WorkspaceRole.ADMIN);
         return response;
+    }
+
+    @GetMapping("/api/v1/workspaces/{workspaceId}/billing/payments")
+    public Page<Map<String,Object>> payments(@PathVariable UUID workspaceId, Pageable pageable, Authentication authentication) {
+        User user=userResolver.requireActiveUser(authentication);
+        workspaceAuthorizationService.requireAdminOrOwner(workspaceId,user);
+        return dashboardService.payments(workspaceId,pageable);
     }
 
     @PostMapping("/api/v1/billing/transactions/{transactionId}/verify")
     public PaymentTransactionResponse verify(@PathVariable UUID transactionId, Authentication authentication) {
         User user = userResolver.requireActiveUser(authentication);
+        workspaceAuthorizationService.requireAdminOrOwner(billingService.transactionWorkspace(transactionId), user);
         PaymentTransaction transaction = billingService.verify(transactionId, user);
         workspaceAuthorizationService.requireAdminOrOwner(transaction.getWorkspace().getId(), user);
         return toResponse(transaction);
@@ -156,6 +137,7 @@ public class BillingController {
         if (trimmed.contains(",")) {
             throw new com.researchassistant.billing.exception.InvalidPaymentReferenceException("INVALID_PAYMENT_REFERENCE", "Invalid payment reference format: multiple or comma-separated references are not allowed.");
         }
+        workspaceAuthorizationService.requireAdminOrOwner(billingService.attemptWorkspaceByReference(trimmed), user);
         BillingDtos.PaymentAttemptDetailResponse detail = billingService.getOrVerifyAttemptByReference(trimmed, user.getId());
         workspaceAuthorizationService.requireActiveMembership(detail.workspaceId(), user);
         return detail;
@@ -164,9 +146,8 @@ public class BillingController {
     @GetMapping("/api/v1/billing/payment-attempts/{attemptId}")
     public BillingDtos.PaymentAttemptDetailResponse getAttemptDetail(@PathVariable UUID attemptId, Authentication authentication) {
         User user = userResolver.requireActiveUser(authentication);
-        BillingDtos.PaymentAttemptDetailResponse detail = billingService.getAttemptDetail(attemptId);
-        workspaceAuthorizationService.requireActiveMembership(detail.workspaceId(), user);
-        return detail;
+        workspaceAuthorizationService.requireActiveMembership(billingService.attemptWorkspace(attemptId), user);
+        return billingService.getAttemptDetail(attemptId);
     }
 
     @GetMapping("/api/v1/billing/plans/{planCode}/breakdown")
@@ -205,7 +186,7 @@ public class BillingController {
 
         if (primary != null && secondary != null) {
             if (!primary.equals(secondary)) {
-                log.warn("Conflicting payment callback references: reference='{}', trxref='{}'", reference, trxref);
+                log.warn("Conflicting payment callback references rejected");
                 return null;
             }
             return primary;
@@ -227,7 +208,7 @@ public class BillingController {
                     if (first == null) {
                         first = p;
                     } else if (!first.equals(p)) {
-                        log.warn("Multiple conflicting reference tokens in query parameter: '{}'", token);
+                        log.warn("Conflicting reference tokens rejected");
                         return null;
                     }
                 }
@@ -242,7 +223,38 @@ public class BillingController {
         User user = userResolver.requireActiveUser(authentication);
         workspaceAuthorizationService.requireAdminOrOwner(workspaceId, user);
         WorkspaceSubscription subscription = changeService.cancel(workspaceId, user.getId());
-        return Map.of("id", subscription.getId(), "cancelAt", subscription.getCancelAt(), "autoRenew", subscription.isAutoRenew());
+        return changeService.lifecycleStatus(workspaceId);
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/billing/undo-cancellation")
+    public Map<String,Object> undoCancellation(@PathVariable UUID workspaceId, Authentication authentication) {
+        User user=userResolver.requireActiveUser(authentication);
+        workspaceAuthorizationService.requireAdminOrOwner(workspaceId,user);
+        changeService.undoCancellation(workspaceId,user.getId());
+        return changeService.lifecycleStatus(workspaceId);
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/billing/scheduled-change")
+    public Map<String,Object> schedule(@PathVariable UUID workspaceId, @Valid @RequestBody InitializePaymentRequest request, Authentication authentication) {
+        User user=userResolver.requireActiveUser(authentication);
+        workspaceAuthorizationService.requireAdminOrOwner(workspaceId,user);
+        changeService.schedule(workspaceId,request.planCode(),request.billingInterval(),user);
+        return changeService.lifecycleStatus(workspaceId);
+    }
+
+    @GetMapping("/api/v1/workspaces/{workspaceId}/billing/scheduled-change")
+    public Map<String,Object> scheduledChange(@PathVariable UUID workspaceId, Authentication authentication) {
+        User user=userResolver.requireActiveUser(authentication);
+        workspaceAuthorizationService.requireActiveMembership(workspaceId,user);
+        return changeService.lifecycleStatus(workspaceId);
+    }
+
+    @PostMapping("/api/v1/workspaces/{workspaceId}/billing/scheduled-change/cancel")
+    public Map<String,Object> cancelScheduled(@PathVariable UUID workspaceId, Authentication authentication) {
+        User user=userResolver.requireActiveUser(authentication);
+        workspaceAuthorizationService.requireAdminOrOwner(workspaceId,user);
+        changeService.cancelPending(workspaceId,user.getId());
+        return changeService.lifecycleStatus(workspaceId);
     }
 
     @PostMapping("/api/v1/billing/webhooks/paystack")

@@ -47,6 +47,7 @@ class NestedGenerationIntegrationTests {
         tx=new TransactionTemplate(transactions);
         var u=users.createUser(new CreateUserRequest("nested-"+UUID.randomUUID()+"@example.test","Password@123","Nested","Author","en"));
         user=userRepository.findById(u.id()).orElseThrow();var workspace=workspaces.ensurePersonalWorkspace(user);
+        com.researchassistant.subscription.SubscriptionTestAccess.grantResearcher(jdbc, workspace.getId());
         var request=json.readValue("""
             {"title":"Generic nested project","description":"A proposed system supporting district workflows","workspaceType":"ACADEMIC_PROJECT","projectType":"SOFTWARE_SYSTEM_DEVELOPMENT","documentType":"PROJECT_PROPOSAL",
              "projectBrief":{"developmentType":"WEB_APPLICATION","problemBeingAddressed":"Fragmented coordination","targetUsers":[" Farmer ","Buyer","Farmer",""],"coreFeatures":["Ordering","Payments"],"scopeBoundaries":["Ghana"],"expectedOutputs":["Web application","Proposal"],"customDetails":[{"label":"Deployment Context","value":"District agricultural offices"},{"label":"Programming Language","value":"Java"},{"label":"Frontend","value":"React"},{"label":"Backend Framework","value":"Spring Boot"},{"label":"Database","value":"PostgreSQL"},{"label":"Fire Appliance Type","value":"Water Tender"},{"label":"Undecided Detail","value":""}]}}

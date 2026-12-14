@@ -457,6 +457,9 @@ public class ResearchProjectService {
         if (targetStatus == ResearchProjectStatus.TRASHED || targetStatus == ResearchProjectStatus.ARCHIVED) {
             throw new InvalidProjectOperationException("Use archive or trash actions for destructive status changes.");
         }
+        if (project.getStatus() == ResearchProjectStatus.ARCHIVED || project.getStatus() == ResearchProjectStatus.TRASHED) {
+            quotaService.requireWithinQuota(project.getWorkspace().getId(), PlanFeature.PROJECT_CREATION, UsageMetricType.PROJECT_COUNT, 1L);
+        }
         project.setStatus(targetStatus);
     }
 
@@ -581,6 +584,7 @@ public class ResearchProjectService {
         ResearchProject project = context.project();
         if (project.getStatus() == ResearchProjectStatus.TRASHED
                 || project.getStatus() == ResearchProjectStatus.ARCHIVED) {
+            quotaService.requireWithinQuota(project.getWorkspace().getId(), PlanFeature.PROJECT_CREATION, UsageMetricType.PROJECT_COUNT, 1L);
             project.setStatus(ResearchProjectStatus.ACTIVE);
         }
 

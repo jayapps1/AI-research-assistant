@@ -57,6 +57,7 @@ frontend/dist_*/
 /draft-assistant-*.png
 /scratch-token.txt
 /local-backend-*.pom.xml
+/target_locked*/
 /.local-builds/
 /.local-acceptance/
 /purge-*.txt

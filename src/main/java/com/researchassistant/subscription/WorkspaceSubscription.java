@@ -57,6 +57,13 @@ public class WorkspaceSubscription {
     @Column(name = "auto_renew", nullable = false)
     private boolean autoRenew;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "renewal_mode", nullable = false, length = 30)
+    private RenewalMode renewalMode = RenewalMode.MANUAL;
+
+    @Column(name = "grace_period_ends_at")
+    private OffsetDateTime gracePeriodEndsAt;
+
     @Column(name = "external_subscription_reference", length = 255)
     private String externalSubscriptionReference;
 

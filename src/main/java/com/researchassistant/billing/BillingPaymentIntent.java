@@ -43,6 +43,19 @@ public class BillingPaymentIntent {
     @JoinColumn(name = "plan_id")
     private SubscriptionPlan plan;
 
+    @Column(name="promotion_id") private UUID promotionId;
+    @Column(name="promotion_code_snapshot",length=60) private String promotionCodeSnapshot;
+    @Column(name="promotion_name_snapshot",length=160) private String promotionNameSnapshot;
+    @Column(name="promotion_type_snapshot",length=40) private String promotionTypeSnapshot;
+    @Column(name="promotion_value_snapshot",precision=14,scale=4) private BigDecimal promotionValueSnapshot;
+    @Column(name="base_amount_before_discount",precision=12,scale=2) private BigDecimal baseAmountBeforeDiscount;
+    @Column(name="discount_amount",precision=12,scale=2) private BigDecimal discountAmount;
+    @Column(name="amount_after_discount",precision=12,scale=2) private BigDecimal amountAfterDiscount;
+    @Column(name="bonus_ai_credits_snapshot",precision=14,scale=4) private BigDecimal bonusAiCreditsSnapshot;
+
+    @Column(name = "subscription_id")
+    private UUID subscriptionId;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "billing_interval", length = 20)
     private BillingInterval billingInterval;

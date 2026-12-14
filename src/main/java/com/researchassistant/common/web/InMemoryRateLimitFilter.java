@@ -31,6 +31,9 @@ public class InMemoryRateLimitFilter extends OncePerRequestFilter {
             filterChain.doFilter(request, response);
             return;
         }
+        // Expired clients must not accumulate indefinitely in a long-lived process.
+        Instant now = Instant.now();
+        windows.entrySet().removeIf(entry -> entry.getValue().expiresAt().isBefore(now));
         String key = clientKey(request) + ":" + bucket(request.getRequestURI());
         Window window = windows.compute(key, (ignored, existing) -> existing == null || existing.expiresAt().isBefore(Instant.now())
                 ? new Window(Instant.now().plus(properties.window()), new AtomicInteger())
@@ -39,6 +42,7 @@ public class InMemoryRateLimitFilter extends OncePerRequestFilter {
         int limit = sensitive(request.getRequestURI()) ? properties.sensitivePerMinute() : properties.generalPerMinute();
         if (count > limit) {
             response.setStatus(429);
+            response.setHeader("Retry-After", "60");
             response.setContentType("application/json");
             response.getWriter().write("{\"errorCode\":\"RATE_LIMITED\",\"message\":\"Too many requests.\"}");
             return;
@@ -47,8 +51,9 @@ public class InMemoryRateLimitFilter extends OncePerRequestFilter {
     }
 
     private String clientKey(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        String value = forwarded == null || forwarded.isBlank() ? request.getRemoteAddr() : forwarded.split(",")[0].trim();
+        // Forwarded headers are attacker-controlled unless a trusted proxy resolves
+        // them before this filter. Use the servlet's resolved peer address only.
+        String value = request.getRemoteAddr();
         return value.length() > 80 ? value.substring(0, 80) : value;
     }
 

@@ -1,0 +1,86 @@
+{
+    "verifiedAt":  "2026-12-13",
+    "scope":  "Subscription Sprint 1 HTTP acceptance",
+    "apiBase":  "http://127.0.0.1:8191/api/v1",
+    "databaseSchema":  "subscription_sprint1",
+    "paymentsCreated":  false,
+    "providerCallsRequired":  false,
+    "results":  [
+                    {
+                        "code":  "FREE",
+                        "name":  "Basic",
+                        "workspaceId":  "a2855c77-ad16-4194-8b0c-3717064c7b96",
+                        "projects":  {
+                                         "used":  1,
+                                         "limit":  1,
+                                         "remaining":  0,
+                                         "unit":  "PROJECTS"
+                                     },
+                        "sources":  {
+                                        "used":  5,
+                                        "limit":  5,
+                                        "remaining":  0,
+                                        "unit":  "DOCUMENTS"
+                                    },
+                        "storage":  {
+                                        "used":  224,
+                                        "limit":  2147483648,
+                                        "remaining":  2147483424,
+                                        "unit":  "BYTES"
+                                    },
+                        "credits":  50,
+                        "result":  "PASS"
+                    },
+                    {
+                        "code":  "STUDENT",
+                        "name":  "Student Companion",
+                        "workspaceId":  "fc712018-4ddc-40a8-8640-849c4d5cbc09",
+                        "projects":  {
+                                         "used":  5,
+                                         "limit":  5,
+                                         "remaining":  0,
+                                         "unit":  "PROJECTS"
+                                     },
+                        "sources":  {
+                                        "used":  20,
+                                        "limit":  20,
+                                        "remaining":  0,
+                                        "unit":  "DOCUMENTS"
+                                    },
+                        "storage":  {
+                                        "used":  616,
+                                        "limit":  10737418240,
+                                        "remaining":  10737417624,
+                                        "unit":  "BYTES"
+                                    },
+                        "credits":  650,
+                        "result":  "PASS"
+                    },
+                    {
+                        "code":  "PRO",
+                        "name":  "Platinum Researcher",
+                        "workspaceId":  "b45e86ed-e2a0-410c-8229-84cef4be59b7",
+                        "projects":  {
+                                         "used":  25,
+                                         "limit":  25,
+                                         "remaining":  0,
+                                         "unit":  "PROJECTS"
+                                     },
+                        "sources":  {
+                                        "used":  26,
+                                        "limit":  null,
+                                        "remaining":  null,
+                                        "unit":  "DOCUMENTS"
+                                    },
+                        "storage":  {
+                                        "used":  784,
+                                        "limit":  53687091200,
+                                        "remaining":  53687090416,
+                                        "unit":  "BYTES"
+                                    },
+                        "credits":  2500,
+                        "result":  "PASS"
+                    }
+                ],
+    "log":  ".subscription-resumed-host-acceptance.log"
+}

@@ -1,0 +1,102 @@
+{
+  "verifiedAt": "2026-12-13T08:05:09.196877+00:00",
+  "scope": "Subscription Sprint 2",
+  "backend": {
+    "result": "PASS",
+    "tests": 821,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 4,
+    "passed": 817,
+    "classes": 123,
+    "log": ".sprint2-release-backend.log",
+    "conditionalSkips": [
+      {
+        "className": "com.researchassistant.analysis.MarketplaceAcceptanceIntegrationTests",
+        "name": "currentMarketplaceCanonicalBreaksReachFinalSnapshotWordAndPhysicalPdfPages",
+        "reason": null
+      },
+      {
+        "className": "com.researchassistant.analysis.MarketplaceAcceptanceIntegrationTests",
+        "name": "uploadedPublisherMetadataRepairsCitationExamplesWithoutRegeneratingParagraphs",
+        "reason": null
+      },
+      {
+        "className": "com.researchassistant.analysis.MarketplaceAcceptanceIntegrationTests",
+        "name": "actualUploadedPapersAreDiversifiedAndSelectedScopeIsRespected",
+        "reason": null
+      },
+      {
+        "className": "com.researchassistant.analysis.MarketplaceAcceptanceIntegrationTests",
+        "name": "uploadedReviewMetadataRendersThroughBindingsEditorAndCompilationAcrossStyles",
+        "reason": null
+      }
+    ],
+    "reportsArchive": ".local-builds/sprint2-release-reports",
+    "lifecycleCases": [
+      "qualifyingPendingPaymentEntersStableBoundedGraceAndRecoversOnSuccess",
+      "failedUnverifiedAndWrongPlanPaymentsCannotCreateGrace",
+      "pendingUpgradeCannotCreateRenewalGrace",
+      "manualVerifyHttpDoesNotDependOnAnAmbientPersistenceContext",
+      "expiryPreservesOverQuotaResearchAndBlocksOnlyGrowth",
+      "verificationAuthorizationPrecedesProviderSideEffects",
+      "settlementRacingExpiryCannotRemoveNewlyPaidAccess",
+      "staleSuccessfulCheckoutCannotDowngradeNewerPaidAccess",
+      "concurrentReconcilersDoNotDuplicateFallback",
+      "validComplimentaryPlatinumSurvivesPaidExpiryWithoutBasicOverride",
+      "initializationAloneDoesNotCreateGrace",
+      "twoSuccessfulAttemptsOnSameIntentCannotReplayFulfillmentThroughReviewStatus",
+      "reusedCheckoutKeyIsScopedToWorkspaceAndPlan",
+      "idorBlocksLifecycleMutationsAndReadAndCheckout",
+      "graceDeadlineExpiresWithoutExtension",
+      "cancellationIsDeferredIdempotentAndReversible",
+      "concurrentCancellationWritesOneTransition",
+      "amountMismatchCannotActivatePaidAccess",
+      "failedOrPendingUpgradePreservesStudentAndSuccessfulUpgradeClearsOldCancellation",
+      "cancelScheduledChangeIsIdempotentAndPreservesPeriod",
+      "paidToBasicPreservesAccessUntilBoundary",
+      "downgradePersistsButNeverGrantsUnpaidStudent",
+      "verifiedActivationAndEarlyRenewalAreCalendarAwareAndIdempotent(BillingInterval)[1]",
+      "verifiedActivationAndEarlyRenewalAreCalendarAwareAndIdempotent(BillingInterval)[2]",
+      "remindersArePersistedOnceAndExplainManualPaymentAndCancellation",
+      "repeatedWebhookAndCallbackCannotExtendAnotherPeriod",
+      "concurrentVerifiedCallbacksSettleExactlyOnce",
+      "expiredRenewalStartsAtSuccessfulPaymentTime",
+      "intervalChangeRequiresPaymentAtBoundaryAndDoesNotTruncatePeriod",
+      "webhookRacingCallbackSettlesOneCycle",
+      "successfulUpgradeCancelsScheduledDowngrade",
+      "failureDuringGraceRemovesEligibilityWithoutWaitingForTheDeadline"
+    ]
+  },
+  "cleanCompile": {
+    "result": "PASS",
+    "log": ".sprint2-release-clean-compile.log"
+  },
+  "frontend": {
+    "result": "PASS",
+    "tests": 303,
+    "files": 55,
+    "typecheck": "PASS",
+    "build": "PASS",
+    "lintErrors": 0,
+    "lintWarnings": 29,
+    "log": ".sprint2-frontend-tests-final.log"
+  },
+  "httpAcceptance": "docs/verification/subscription-sprint2-acceptance.json",
+  "externalPaystackResult": "EXTERNAL PAYSTACK TEST CHECKOUT NOT EXECUTED",
+  "externalPaystackInitialization": "PASS; existing IntelliJ TEST keys",
+  "migration": "V92__subscription_manual_lifecycle.sql",
+  "sprint1Preserved": true,
+  "promotionsImplemented": false,
+  "deployed": false,
+  "secretSafety": {
+    "existingIntelliJTestKeysUsed": true,
+    "existingSecretFoundInReportsLogsOrDocumentation": false,
+    "filesScanned": 275
+  },
+  "cleanup": {
+    "acceptanceBackendStopped": true,
+    "disposablePostgresStopped": true,
+    "researchDataDeleted": false
+  }
+}

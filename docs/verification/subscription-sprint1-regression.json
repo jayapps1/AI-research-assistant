@@ -1,0 +1,58 @@
+﻿{
+    "verifiedAt":  "2026-12-13T03:31:07.7654529Z",
+    "scope":  "Subscription Sprint 1 continuation regression",
+    "backend":  {
+                    "result":  "PASS",
+                    "tests":  790,
+                    "passed":  786,
+                    "failures":  0,
+                    "errors":  0,
+                    "skipped":  4,
+                    "classes":  122,
+                    "log":  ".subscription-continuation-restored-backend.log",
+                    "database":  "jdbc:postgresql://127.0.0.1:5546/research_subscription_sprint1",
+                    "java":  21,
+                    "skippedCases":  [
+                                         {
+                                             "class":  "com.researchassistant.analysis.MarketplaceAcceptanceIntegrationTests",
+                                             "test":  "currentMarketplaceCanonicalBreaksReachFinalSnapshotWordAndPhysicalPdfPages",
+                                             "reason":  null
+                                         },
+                                         {
+                                             "class":  "com.researchassistant.analysis.MarketplaceAcceptanceIntegrationTests",
+                                             "test":  "uploadedPublisherMetadataRepairsCitationExamplesWithoutRegeneratingParagraphs",
+                                             "reason":  null
+                                         },
+                                         {
+                                             "class":  "com.researchassistant.analysis.MarketplaceAcceptanceIntegrationTests",
+                                             "test":  "actualUploadedPapersAreDiversifiedAndSelectedScopeIsRespected",
+                                             "reason":  null
+                                         },
+                                         {
+                                             "class":  "com.researchassistant.analysis.MarketplaceAcceptanceIntegrationTests",
+                                             "test":  "uploadedReviewMetadataRendersThroughBindingsEditorAndCompilationAcrossStyles",
+                                             "reason":  null
+                                         }
+                                     ]
+                },
+    "frontend":  {
+                     "result":  "PASS",
+                     "tests":  301,
+                     "files":  55,
+                     "log":  ".subscription-resumed-host-frontend.log",
+                     "executedIn":  "preceding continuation; existing passing result retained"
+                 },
+    "httpAcceptance":  {
+                           "result":  "PASS",
+                           "evidence":  "docs/verification/subscription-sprint1-acceptance.json",
+                           "executedIn":  "preceding continuation; existing passing result retained"
+                       },
+    "sourceRecovery":  {
+                           "file":  "src/main/java/com/researchassistant/analysis/service/AnalysisWorkflowService.java",
+                           "source":  ".local-builds/phase6-release-snapshot",
+                           "sha256":  "accdae433827bbf86bb149ed19a7b8851948ddc18b166b8deb0605007e46e4fb",
+                           "verifiedAgainst":  ".local-builds/phase6-release-manifest.json"
+                       },
+    "paymentsCreated":  false,
+    "deployed":  false
+}

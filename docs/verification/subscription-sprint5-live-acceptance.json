@@ -1,0 +1,40 @@
+{
+  "verifiedAt": "2026-12-13T22:21:09.502Z",
+  "database": "research_subscription_sprint4_live",
+  "environment": "TEST",
+  "results": [
+    {
+      "scenario": "Legitimate prior Paystack TEST subscription and credit-pack attempts inspected; no provider success fabricated",
+      "result": "PASS",
+      "transactions": 3,
+      "statuses": [
+        "PAYMENT_PENDING"
+      ]
+    },
+    {
+      "scenario": "UI TESTER_ACCESS grant, audited extension and UI revocation change effective access PRO → FREE without payment or volume changes",
+      "result": "PASS"
+    },
+    {
+      "scenario": "UI reason-required promotional credit grant appears as ADMIN_GRANT, not purchase revenue",
+      "result": "PASS"
+    },
+    {
+      "scenario": "Existing audited pack create/edit/deactivate API persists server configuration",
+      "result": "PASS"
+    },
+    {
+      "scenario": "Existing campaign draft → activate → pause → resume → end API works with historical records retained",
+      "result": "PASS"
+    },
+    {
+      "scenario": "All eight commercial screens render real local backend data at mobile width",
+      "result": "PASS"
+    }
+  ],
+  "paymentIntentsUnchanged": true,
+  "verifiedVolumeUnchanged": true,
+  "externalCheckout": "Not repeated in Sprint 5; Sprint 4 hosted TEST challenge remained incomplete",
+  "providerSuccessFabricated": false,
+  "secretsExposed": false
+}

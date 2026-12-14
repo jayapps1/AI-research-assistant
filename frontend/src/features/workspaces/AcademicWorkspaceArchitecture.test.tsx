@@ -134,7 +134,7 @@ describe('Academic Workspace Architecture & Types', () => {
   });
 
   it('configures Academic Research workspace with topic, aim, domain, and research report template', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const createSpy = vi.mocked(projectApi.create).mockResolvedValue({
       id: 'p-res-1',
       title: 'Digital Agriculture Adoption Among Smallholder Farmers',
@@ -185,7 +185,7 @@ describe('Academic Workspace Architecture & Types', () => {
   });
 
   it('configures Academic Project workspace with project title, project type, institution, supervisor, and project report', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const createSpy = vi.mocked(projectApi.create).mockResolvedValue({
       id: 'p-proj-1',
       title: 'Farmer-to-Buyer Agricultural Marketplace',
@@ -256,7 +256,7 @@ describe('Academic Workspace Architecture & Types', () => {
   });
 
   it.each(['SOFTWARE_SYSTEM_DEVELOPMENT', 'ENGINEERING_PROJECT', 'RESEARCH_BASED_PROJECT', 'BUSINESS_PROJECT', 'GENERAL_ACADEMIC_PROJECT', 'OTHER'])('shows appropriate brief fields for %s', async (type) => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderWithClient(<CreateProjectModal open onClose={vi.fn()} defaultWorkspaceId="ws-test-1" />);
     await user.click(screen.getByRole('button', { name: /Academic Project/i }));
     await user.click(screen.getByRole('button', { name: /Continue/i }));
@@ -271,7 +271,7 @@ describe('Academic Workspace Architecture & Types', () => {
   });
 
   it('configures Coursework workspace without forced methodology, aim, or hypotheses', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const createSpy = vi.mocked(projectApi.create).mockResolvedValue({
       id: 'p-cw-1',
       title: 'Software Development Methodologies Assignment',

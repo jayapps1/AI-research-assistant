@@ -9,6 +9,7 @@ public record WorkspaceUsageSummary(
         UsageMetric aiTokens,
         UsageMetric storage,
         UsageMetric projects,
-        UsageMetric exports
+        UsageMetric exports,
+        UsageMetric sources
 ) {
 }

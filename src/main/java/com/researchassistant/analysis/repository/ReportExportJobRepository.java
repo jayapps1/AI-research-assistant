@@ -13,6 +13,8 @@ public interface ReportExportJobRepository extends JpaRepository<ReportExportJob
             select coalesce(sum(j.fileSizeBytes), 0)
             from ReportExportJob j
             where j.report.project.workspace.id = :workspaceId
+              and j.storageObject is null
+              and not exists (select s.id from StorageObjectEntity s where s.workspaceId = :workspaceId and s.storageKey = j.storageKey)
               and j.fileSizeBytes is not null
             """)
     long sumFileSizeBytesByWorkspaceId(@Param("workspaceId") UUID workspaceId);

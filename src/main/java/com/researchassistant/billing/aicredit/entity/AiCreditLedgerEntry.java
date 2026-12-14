@@ -50,6 +50,11 @@ public class AiCreditLedgerEntry {
     @Column(name = "balance_after", nullable = false, precision = 14, scale = 4)
     private BigDecimal balanceAfter;
 
+    @Column(name="lot_id") private UUID lotId;
+    @Column(name="usage_category",length=60) private String usageCategory;
+    @Column(name="allowance_period_start") private OffsetDateTime allowancePeriodStart;
+    @Column(name="allowance_period_end") private OffsetDateTime allowancePeriodEnd;
+
     @Column(name = "source_type", nullable = false, length = 60)
     private String sourceType;
 

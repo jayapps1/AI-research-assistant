@@ -7,6 +7,10 @@ public record PaystackVerificationData(
         String reference,
         Long amount,
         String currency,
-        JsonNode metadata
+        JsonNode metadata,
+        String domain
 ) {
+    public PaystackVerificationData(String status,String reference,Long amount,String currency,JsonNode metadata) {
+        this(status,reference,amount,currency,metadata,null);
+    }
 }

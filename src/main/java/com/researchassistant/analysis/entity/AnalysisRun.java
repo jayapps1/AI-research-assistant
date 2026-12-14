@@ -23,9 +23,10 @@ import java.util.UUID;
 @Getter @Setter @NoArgsConstructor
 public class AnalysisRun {
     public enum QualitativeSourceType { DOCUMENT, LITERATURE_REVIEW, LITERATURE_MATRIX, FIELD_NOTES, TRANSCRIPT, OTHER }
-    public enum AnalysisType { DATASET_PROFILE, DESCRIPTIVE_SUMMARY, QUALITATIVE_CODING, DOCUMENT_SYNTHESIS, MIXED_METHODS_SYNTHESIS, CUSTOM }
+    public enum AnalysisType { DATASET_PROFILE, DESCRIPTIVE_SUMMARY, DESCRIPTIVE, FREQUENCY, CROSSTAB, T_TEST, PAIRED_T_TEST, ANOVA, ONE_WAY_ANOVA, LINEAR_REGRESSION, CHI_SQUARE, CORRELATION, REGRESSION, VISUALIZATION, QUALITATIVE_CODING, DOCUMENT_SYNTHESIS, MIXED_METHODS_SYNTHESIS, CUSTOM }
     public enum Status { PLANNED, RUNNING, COMPLETED, FAILED, CANCELLED }
 
+    @Column(name="dataset_revision_id") private UUID datasetRevisionId;
     @Id @Column(nullable = false, updatable = false)
     private UUID id;
     @ManyToOne(fetch = FetchType.LAZY, optional = false) @JoinColumn(name = "project_id", nullable = false)

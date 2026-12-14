@@ -51,7 +51,7 @@ public class ProjectImageAnalysisService {
         ProjectEvidence evidence = evidenceRepository.findById(evidenceId)
                 .orElseThrow(() -> new IllegalArgumentException("Project evidence not found: " + evidenceId));
 
-        authorizationService.requireProjectMember(evidence.getProject().getId(), user);
+        authorizationService.requireProjectEditor(evidence.getProject().getId(), user);
 
         if(evidence.getAiAnalysisStatus()==EvidenceAnalysisStatus.COMPLETED && evidence.getAiVisualAnalysis()!=null) {
             return new ProjectImageAnalysisResult(EvidenceAnalysisStatus.COMPLETED,evidence.getAiVisualAnalysis(),List.of(),null,null,evidence.getAiVisualAnalysis(),null);

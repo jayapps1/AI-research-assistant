@@ -798,6 +798,10 @@ export interface AdminPaymentItem {
 }
 
 export interface PaymentAttemptDetail {
+  intentStatus?: string;
+  requiresReview?: boolean;
+  environment?: string;
+  purchaseType?: string;
   paymentAttemptId: UUID;
   paymentIntentId: UUID;
   workspaceId: UUID;
@@ -827,6 +831,8 @@ export interface AiCreditBalance {
     remaining?: number | null;
     periodStart?: string;
     periodEnd?: string;
+    resetAt?: string;
+    reserved?: number;
   };
   promotional: {
     remaining: number;
@@ -854,7 +860,7 @@ export interface AiCreditPack {
 
 export interface AiCreditLedgerItem {
   id: UUID;
-  bucket: 'PURCHASED' | 'PROMOTIONAL';
+  bucket: 'INCLUDED' | 'PURCHASED' | 'PROMOTIONAL';
   type: string;
   creditAmount: number;
   balanceBefore: number;
@@ -894,6 +900,7 @@ export interface AdminGrantAiCreditsRequest {
   creditAmount: number;
   bucket: 'PURCHASED' | 'PROMOTIONAL';
   reason: string;
+  expiresAt?: string;
 }
 
 export interface ReportTemplateItem {

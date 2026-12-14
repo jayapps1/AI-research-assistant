@@ -477,8 +477,8 @@ class WorkspaceControllerIntegrationTests {
                 WorkspaceStatus.ACTIVE
         ).orElseThrow();
 
-        // Create 5 projects (FREE quota limit is 5)
-        for (int i = 1; i <= 5; i++) {
+        // Basic has one active-project slot.
+        for (int i = 1; i <= 1; i++) {
             mockMvc.perform(post("/api/v1/workspaces/{workspaceId}/projects", personalWs.getId())
                             .header("Authorization", "Bearer " + token)
                             .contentType(MediaType.APPLICATION_JSON)
@@ -489,7 +489,7 @@ class WorkspaceControllerIntegrationTests {
                     .andExpect(status().isCreated());
         }
 
-        // 6th project exceeds the FREE project creation limit of 5
+        // A second active project exceeds Basic capacity.
         mockMvc.perform(post("/api/v1/workspaces/{workspaceId}/projects", personalWs.getId())
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -500,7 +500,7 @@ class WorkspaceControllerIntegrationTests {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.errorCode").value("QUOTA_EXCEEDED"))
                 .andExpect(jsonPath("$.metadata.feature").value("PROJECT_CREATION"))
-                .andExpect(jsonPath("$.metadata.limit").value("5"));
+                .andExpect(jsonPath("$.metadata.limit").value("1"));
     }
 
     private UserResponse createUser() {

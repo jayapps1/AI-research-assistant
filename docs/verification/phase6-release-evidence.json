@@ -1,0 +1,255 @@
+{
+  "releaseStatus": "PRODUCTION READY WITH DOCUMENTED NON-BLOCKING LIMITATIONS",
+  "certificationScope": "Frozen Phase 6 release snapshot only; current combined working tree is unverified",
+  "currentTreeChangedAfterFreeze": [
+    "frontend/src/pages/admin/AdminPlansPage.tsx",
+    "src/main/java/com/researchassistant/analysis/repository/ReportExportJobRepository.java",
+    "src/main/java/com/researchassistant/common/error/GlobalExceptionHandler.java",
+    "src/main/java/com/researchassistant/common/storage/StorageObjectMetadataService.java",
+    "src/main/java/com/researchassistant/common/storage/StorageObjectRepository.java",
+    "src/main/java/com/researchassistant/document/repository/DocumentRepository.java",
+    "src/main/java/com/researchassistant/document/repository/DocumentVersionRepository.java",
+    "src/main/java/com/researchassistant/document/service/DocumentService.java",
+    "src/main/java/com/researchassistant/project/repository/ResearchProjectRepository.java",
+    "src/main/java/com/researchassistant/project/service/ResearchProjectService.java",
+    "src/main/java/com/researchassistant/publicsite/service/PublicPricingService.java",
+    "src/main/java/com/researchassistant/subscription/PlanFeature.java",
+    "src/main/java/com/researchassistant/subscription/controller/AdminSubscriptionPlanController.java",
+    "src/main/java/com/researchassistant/usage/QuotaExceededException.java",
+    "src/main/java/com/researchassistant/usage/QuotaService.java",
+    "src/main/java/com/researchassistant/usage/UsageAggregationService.java",
+    "src/main/java/com/researchassistant/usage/WorkspaceUsageSummary.java"
+  ],
+  "excludedLaterMigration": "V91__subscription_capacity_foundation.sql",
+  "verifiedAt": "2026-12-12T21:18:26.315653+00:00",
+  "baseCommit": "c4877ca",
+  "releaseInputDigest": "7db86bcba8756032da99f98e0fa6732a48e0fbe81275f7bdff611d3b1895f20e",
+  "releaseInputFiles": 1548,
+  "backend": {
+    "total": 782,
+    "passed": 778,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 4,
+    "java": "21.0.12.1",
+    "cleanCompile": true,
+    "freshMigrationFiles": 89,
+    "latestMigration": "90",
+    "database": "research_assistant_phase6_release_verified"
+  },
+  "frontend": {
+    "testFiles": 55,
+    "testsPassed": 301,
+    "npmCi": true,
+    "typecheck": true,
+    "lintErrors": 0,
+    "lintWarnings": 29,
+    "build": true,
+    "startHttpStatus": 200,
+    "npmAdvisories": 0,
+    "zod": "4.6.7"
+  },
+  "acceptance": [
+    {
+      "kind": "SOFTWARE",
+      "workspaceId": "0d29c3f9-50ee-499a-b49f-14e65f84c611",
+      "projectId": "e6e7f4ce-e1fb-4604-9f83-f62d8578d8d7",
+      "reportId": "9783f14c-c86f-4df9-a255-59aa815cf859",
+      "datasetId": "01841e94-962e-42ef-ada0-1453370f05db",
+      "revisionId": "227267e9-457f-490b-8996-1d3a59920128",
+      "analysisRunId": "a8d6e14f-46ab-4709-b7b4-35ae6e9edda5",
+      "resultId": "b0d9e97a-ef2a-4549-b32b-a89b1237cab1",
+      "findingId": "17f5d613-5bee-4ce8-a2c1-759de0ad05f4",
+      "discussionId": "67d3587f-5b63-403b-a4fe-f12c1a06b3d7",
+      "conclusionId": "59622581-0fdc-4dc4-8114-a90c32495013",
+      "recommendationId": "1c38e538-f318-405b-91b7-5ee531378bb0",
+      "referenceId": "9dc4251f-3c73-4e4d-b2c3-de967d8316c8",
+      "readiness": 100,
+      "validation": {
+        "errors": [],
+        "warnings": [
+          {
+            "severity": "WARNING",
+            "code": "GAP_EVIDENCE_REVIEW",
+            "message": "The stated gap needs reviewed evidence. Bound it to supplied sources; do not assert universal absence.",
+            "artifactId": "39035002-d664-4175-91e4-1fd51bf35d7a"
+          },
+          {
+            "severity": "WARNING",
+            "code": "METHODOLOGY_NEEDS_PROJECT_INPUT",
+            "message": "Missing approved information: Requirements gathering approach; Testing / evaluation approach. Supply project details or review suggestions; no values were invented.",
+            "artifactId": "85b1ed86-d14b-48bc-9be5-eba1f91f50e1"
+          },
+          {
+            "severity": "WARNING",
+            "code": "SCOPE_REQUIREMENTS_ALIGNMENT",
+            "message": "Review how these requirements stay within the approved project scope.",
+            "artifactId": "a35a72d0-f599-4d46-8365-ea22e3d7342e"
+          },
+          {
+            "severity": "WARNING",
+            "code": "SCOPE_REQUIREMENTS_ALIGNMENT",
+            "message": "Review how these requirements stay within the approved project scope.",
+            "artifactId": "124ffdf9-67c5-4a59-b508-2d5e01026ac8"
+          },
+          {
+            "severity": "WARNING",
+            "code": "APPROVED_PROJECT_FACT_CONFLICT",
+            "message": "The section's 'Database Relationships' differs from the saved project value 'A run references a project dataset revision and results reference the same run/project; report sections belong through chapters.'. Review the discrepancy; approved facts were preserved.",
+            "artifactId": "d3188cf5-7053-4ee1-98a6-844a76dc1136"
+          },
+          {
+            "severity": "WARNING",
+            "code": "SOURCE_RELEVANCE_REVIEW",
+            "message": "A cited source has uncertain or excluded project relevance. Bibliographic validity does not establish relevance; review its intended use.",
+            "artifactId": "9dc4251f-3c73-4e4d-b2c3-de967d8316c8"
+          }
+        ],
+        "information": [
+          {
+            "severity": "INFO",
+            "code": "MARKDOWN_WILL_RENDER_AS_WORD_STRUCTURE",
+            "message": "A report section contains Markdown headings that will be rendered as Word heading styles during export.",
+            "artifactId": "fd9a020b-65c8-459d-b8d1-acd2e731a6ae"
+          },
+          {
+            "severity": "INFO",
+            "code": "REPORT_READINESS_SUMMARY",
+            "message": "Project readiness: 100; report readiness: 100. Optional workflow issues are excluded from finalization blocking.",
+            "artifactId": "9783f14c-c86f-4df9-a255-59aa815cf859"
+          }
+        ]
+      },
+      "finalStatus": "FINAL",
+      "exportId": "2bfc6533-8acc-4515-90cb-0cdfb5523537",
+      "pdfBytes": 7706,
+      "docxExportId": "a4517077-cc36-4ab7-bb8c-357912479a81",
+      "docxBytes": 5906,
+      "analysisResultSamplesMs": [
+        17.05,
+        17.53,
+        15.25,
+        15.54,
+        15.02
+      ]
+    },
+    {
+      "kind": "QUANTITATIVE",
+      "workspaceId": "0d29c3f9-50ee-499a-b49f-14e65f84c611",
+      "projectId": "e3534af6-a4f2-4f26-874b-6421e325144d",
+      "reportId": "99e0e678-e0b6-4356-89eb-f73610531fbc",
+      "datasetId": "64d793ae-2477-4193-808d-85b28d732b77",
+      "revisionId": "7cb5b15f-daed-461d-ace2-ffc6de0bfc3c",
+      "analysisRunId": "92cfb399-5fee-41f5-9741-e3f45b05fbe8",
+      "resultId": "77954f6f-8bda-4419-b990-f845d76bdddc",
+      "findingId": "4030e885-0e8e-49b4-beb1-a3fd7541a9ae",
+      "discussionId": "662ddaa0-c64a-464d-b319-5bec5d042adb",
+      "conclusionId": "c4831cbe-85db-4869-b448-90f32e6bcfce",
+      "recommendationId": "942f67cf-8b55-45fa-8571-1dc84e202209",
+      "referenceId": "0f84be0d-a313-4f27-9f9d-17ba955d597b",
+      "readiness": 100,
+      "validation": {
+        "errors": [],
+        "warnings": [
+          {
+            "severity": "WARNING",
+            "code": "GAP_EVIDENCE_REVIEW",
+            "message": "The stated gap needs reviewed evidence. Bound it to supplied sources; do not assert universal absence.",
+            "artifactId": "8b83c42e-e171-4f59-9766-85c63bae84b6"
+          },
+          {
+            "severity": "WARNING",
+            "code": "METHODOLOGY_NEEDS_PROJECT_INPUT",
+            "message": "Missing approved information: Sampling method; Sample size or explicit census rationale; Data collection method; Instrument / data source; Analysis method. Supply project details or review suggestions; no values were invented.",
+            "artifactId": "b42e48f6-ef9c-4083-9ca0-aa606a21d6e4"
+          },
+          {
+            "severity": "WARNING",
+            "code": "SOURCE_RELEVANCE_REVIEW",
+            "message": "A cited source has uncertain or excluded project relevance. Bibliographic validity does not establish relevance; review its intended use.",
+            "artifactId": "0f84be0d-a313-4f27-9f9d-17ba955d597b"
+          }
+        ],
+        "information": [
+          {
+            "severity": "INFO",
+            "code": "MARKDOWN_WILL_RENDER_AS_WORD_STRUCTURE",
+            "message": "A report section contains Markdown headings that will be rendered as Word heading styles during export.",
+            "artifactId": "a92312db-a006-41d3-ad96-1c522b40ef21"
+          },
+          {
+            "severity": "INFO",
+            "code": "REPORT_READINESS_SUMMARY",
+            "message": "Project readiness: 100; report readiness: 100. Optional workflow issues are excluded from finalization blocking.",
+            "artifactId": "99e0e678-e0b6-4356-89eb-f73610531fbc"
+          }
+        ]
+      },
+      "finalStatus": "FINAL",
+      "exportId": "0a2c8a4f-65ee-4c2c-84ea-ef04855278a0",
+      "pdfBytes": 6534,
+      "docxExportId": "510cd561-3d03-42c7-bd1d-95b4ebff77f4",
+      "docxBytes": 5458,
+      "analysisResultSamplesMs": [
+        13.67,
+        14.04,
+        13.05,
+        13.15,
+        13.47
+      ]
+    }
+  ],
+  "exportArtifacts": [
+    {
+      "kind": "SOFTWARE",
+      "projectId": "e6e7f4ce-e1fb-4604-9f83-f62d8578d8d7",
+      "reportId": "9783f14c-c86f-4df9-a255-59aa815cf859",
+      "pdfPages": 14,
+      "pdfTextCharacters": 7043,
+      "pdfBytes": 7706,
+      "pdfSha256": "6c0bc92b24fea315ab832e978e9a47b6c4ab7de88debbd6081955f7bf3f25f5e",
+      "docxBytes": 5906,
+      "docxSha256": "3541a871cb32080c38cb854661811468d9a9f186d1ebe02c0bb01c5cbd92fc3f",
+      "manualBibliographyAndNumericContentPresent": true
+    },
+    {
+      "kind": "QUANTITATIVE",
+      "projectId": "e3534af6-a4f2-4f26-874b-6421e325144d",
+      "reportId": "99e0e678-e0b6-4356-89eb-f73610531fbc",
+      "pdfPages": 13,
+      "pdfTextCharacters": 5430,
+      "pdfBytes": 6534,
+      "pdfSha256": "e1332a49fb65bd3e4e5a01c8e37c7dfb596bf0c1737d202ac9c6007c4dca6dc0",
+      "docxBytes": 5458,
+      "docxSha256": "16cc1fd996fdfcc9ba982c52deceace8439626dee5f6f905223da161adb00439",
+      "manualBibliographyAndNumericContentPresent": true
+    }
+  ],
+  "isolation": {
+    "checks": 87,
+    "passed": 87,
+    "rejectionStatuses": {
+      "404": 55,
+      "403": 10,
+      "400": 22
+    }
+  },
+  "legacy": {
+    "actualProjects": 3,
+    "allPreserved": true,
+    "documents": [
+      1,
+      5,
+      7
+    ],
+    "references": [
+      1,
+      5,
+      7
+    ],
+    "populatedLegacyAnalysisAvailable": false
+  },
+  "ci": "CI CONFIGURATION VERIFIED LOCALLY; REMOTE GITHUB EXECUTION NOT VERIFIED.",
+  "remainingP0": [],
+  "remainingP1": []
+}

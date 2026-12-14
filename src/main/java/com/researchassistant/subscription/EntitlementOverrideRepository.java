@@ -13,10 +13,14 @@ public interface EntitlementOverrideRepository extends JpaRepository<Entitlement
             select o from EntitlementOverride o
             where o.workspace.id = :workspaceId
               and o.feature = :feature
-              and o.status = com.researchassistant.subscription.ComplimentaryAccessStatus.ACTIVE
+              and o.status in (com.researchassistant.subscription.ComplimentaryAccessStatus.ACTIVE,com.researchassistant.subscription.ComplimentaryAccessStatus.SCHEDULED)
+              and o.revokedAt is null
               and o.startsAt <= :now
               and (o.expiresAt is null or o.expiresAt > :now)
             order by o.createdAt desc
             """)
-    Optional<EntitlementOverride> findActive(@Param("workspaceId") UUID workspaceId, @Param("feature") PlanFeature feature, @Param("now") OffsetDateTime now);
+    java.util.List<EntitlementOverride> findActiveCandidates(@Param("workspaceId") UUID workspaceId, @Param("feature") PlanFeature feature, @Param("now") OffsetDateTime now);
+    default Optional<EntitlementOverride> findActive(UUID workspaceId,PlanFeature feature,OffsetDateTime now){return findActiveCandidates(workspaceId,feature,now).stream().findFirst();}
+    @Query("select o from EntitlementOverride o where o.workspace.id=:workspaceId and o.status in ('ACTIVE','SCHEDULED') and o.revokedAt is null and o.startsAt<=:now and (o.expiresAt is null or o.expiresAt>:now) order by o.createdAt desc")
+    java.util.List<EntitlementOverride> findAllActiveWorkspace(UUID workspaceId,OffsetDateTime now);
 }

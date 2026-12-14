@@ -1,0 +1,28 @@
+{
+  "changedAfterSnapshot": [
+    "frontend/src/pages/admin/AdminPlansPage.tsx",
+    "src/main/java/com/researchassistant/analysis/repository/ReportExportJobRepository.java",
+    "src/main/java/com/researchassistant/common/error/GlobalExceptionHandler.java",
+    "src/main/java/com/researchassistant/common/storage/StorageObjectMetadataService.java",
+    "src/main/java/com/researchassistant/common/storage/StorageObjectRepository.java",
+    "src/main/java/com/researchassistant/document/repository/DocumentRepository.java",
+    "src/main/java/com/researchassistant/document/repository/DocumentVersionRepository.java",
+    "src/main/java/com/researchassistant/document/service/DocumentService.java",
+    "src/main/java/com/researchassistant/project/repository/ResearchProjectRepository.java",
+    "src/main/java/com/researchassistant/project/service/ResearchProjectService.java",
+    "src/main/java/com/researchassistant/publicsite/service/PublicPricingService.java",
+    "src/main/java/com/researchassistant/subscription/PlanFeature.java",
+    "src/main/java/com/researchassistant/subscription/controller/AdminSubscriptionPlanController.java",
+    "src/main/java/com/researchassistant/usage/QuotaExceededException.java",
+    "src/main/java/com/researchassistant/usage/QuotaService.java",
+    "src/main/java/com/researchassistant/usage/UsageAggregationService.java",
+    "src/main/java/com/researchassistant/usage/WorkspaceUsageSummary.java"
+  ],
+  "addedAfterSnapshot": [
+    ".subscription-edit.py",
+    "src/main/java/com/researchassistant/subscription/QuotaScope.java",
+    "src/main/resources/db/migration/V91__subscription_capacity_foundation.sql",
+    "src/test/java/com/researchassistant/subscription/SubscriptionFoundationIntegrationTests.java",
+    "src/test/java/com/researchassistant/usage/QuotaFoundationTest.java"
+  ]
+}

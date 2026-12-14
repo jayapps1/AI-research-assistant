@@ -22,6 +22,15 @@ describe('PaymentResultPage Component', () => {
     vi.restoreAllMocks();
   });
 
+  it('does not present verified provider success as fulfilled when the backend requires review', async () => {
+    vi.spyOn(billingApi,'verifyAttemptByReference').mockResolvedValue({paymentAttemptId:'attempt',paymentIntentId:'intent',workspaceId:'workspace',planCode:'PRO',planName:'Platinum Researcher',expectedAmount:150,currency:'GHS',attemptNumber:1,status:'SUCCESS',intentStatus:'REQUIRES_REVIEW',requiresReview:true,internalReference:'REVIEW_REFERENCE',retryable:false,createdAt:'2026-12-13T00:00:00Z'});
+    renderPaymentResult();
+    expect(await screen.findByRole('heading',{name:'Payment Needs Review'})).toBeInTheDocument();
+    expect(screen.queryByRole('heading',{name:'Payment Successful'})).not.toBeInTheDocument();
+    expect(screen.getByText(/Avoid paying again/)).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'Return to Billing'})).toBeInTheDocument();
+  });
+
   it('renders verified success state with plan upgrade details and dashboard navigation', async () => {
     const mockSuccess: PaymentAttemptDetail = {
       paymentAttemptId: 'att-1',
@@ -75,8 +84,9 @@ describe('PaymentResultPage Component', () => {
     renderPaymentResult('?reference=PA_MOMO_REF_456');
 
     expect(await screen.findByRole('heading', { name: /waiting for payment approval/i })).toBeInTheDocument();
-    expect(screen.getByText(/handset prompt sent/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /i have approved on my phone/i })).toBeInTheDocument();
+    expect(screen.getByText(/if you chose Mobile Money/i)).toBeInTheDocument();
+    expect(screen.queryByText(/handset prompt sent/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /refresh payment status/i })).toBeInTheDocument();
   });
 
   it('renders failed state with diagnostic failure reason and Pay Again retry action', async () => {

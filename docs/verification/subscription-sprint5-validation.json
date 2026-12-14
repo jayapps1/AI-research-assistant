@@ -1,0 +1,65 @@
+{
+  "backendTests": [
+    {
+      "class": "com.researchassistant.billing.AdminCommercialIntegrationTests",
+      "tests": 17,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "class": "com.researchassistant.billing.AdminBillingPeriodTest",
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "class": "com.researchassistant.subscription.controller.AdminSubscriptionPlanIntegrationTests",
+      "tests": 5,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "class": "com.researchassistant.subscription.SubscriptionPromotionCreditIntegrationTests",
+      "tests": 41,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  ],
+  "backendCompile": {
+    "result": "PASS",
+    "java": 21
+  },
+  "frontend": {
+    "targetedTestsPassed": 27,
+    "testFiles": 4,
+    "typecheck": "PASS",
+    "build": "PASS",
+    "lint": "PASS (0 errors, 0 warnings)",
+    "output": "frontend/dist_sprint5_final",
+    "buildWarning": "Existing application chunks over 500 kB"
+  },
+  "responsive": {
+    "viewports": 8,
+    "screensPerViewport": 8,
+    "result": "PASS",
+    "modalTypes": 7
+  },
+  "liveTestAcceptance": {
+    "scenarios": 6,
+    "result": "PASS",
+    "environment": "TEST",
+    "paymentIntentsUnchanged": true,
+    "verifiedVolumeUnchanged": true,
+    "providerSuccessFabricated": false
+  },
+  "credentialScan": {
+    "existingTestValuesAvailable": true,
+    "matchesInSprint5SourceLogsEvidenceAndBuiltJs": 0
+  },
+  "fullSuitesRun": false,
+  "sprint6FullHardeningPerformed": false
+}

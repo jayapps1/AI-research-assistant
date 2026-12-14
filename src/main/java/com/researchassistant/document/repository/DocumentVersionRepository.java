@@ -26,6 +26,8 @@ public interface DocumentVersionRepository
             select coalesce(sum(v.fileSizeBytes), 0)
             from DocumentVersion v
             where v.document.project.workspace.id = :workspaceId
+              and v.storageObject is null
+              and not exists (select s.id from StorageObjectEntity s where s.workspaceId = :workspaceId and s.storageKey = v.storageKey)
             """)
     long sumFileSizeBytesByWorkspaceId(@Param("workspaceId") UUID workspaceId);
 

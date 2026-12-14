@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { chromium } from 'file:///D:/gnfs-simulator/node_modules/playwright/index.mjs';
 const base=process.env.PHASE4_API_BASE || 'http://localhost:8104/api/v1';
 const ui=process.env.PHASE4_UI_BASE || 'http://localhost:5177';
+const screenshots=process.env.PHASE4_SCREENSHOT_DIR || 'docs/verification';
 let token;
 async function request(path,method='GET',body,expected) {
  const r=await fetch(base+path,{method,signal:AbortSignal.timeout(90000),headers:{...(token?{Authorization:`Bearer ${token}`}:{ }),'Content-Type':'application/json'},body:body==null?undefined:JSON.stringify(body)});
@@ -63,7 +64,7 @@ try {
  assert.ok(await page.getByRole('button',{name:'Ask about this context',exact:true}).isDisabled());
  await page.keyboard.press('Escape');assert.equal(await page.getByRole('dialog',{name:'AI Copilot',exact:true}).count(),0);
  await page.getByRole('button',{name:'Open AI Copilot',exact:true}).click();assert.equal(await page.getByLabel('Your question',{exact:true}).inputValue(),'What is missing from my current architecture?');
- fs.mkdirSync('docs/verification',{recursive:true});await page.screenshot({path:'docs/verification/phase4-copilot-desktop.png',fullPage:true});
+ fs.mkdirSync(screenshots,{recursive:true});await page.screenshot({path:`${screenshots}/phase4-copilot-desktop.png`,fullPage:true});
  await page.getByRole('button',{name:'Close AI Copilot',exact:true}).click();
  await page.goto(`${ui}/app/projects/${a.id}/analysis?objectiveId=${objective.id}&analysisRunId=${run.id}&datasetId=${imported.datasetId}`);await page.getByRole('button',{name:'Open AI Copilot',exact:true}).click();await page.getByText(`Working with: ${objective.text}`,{exact:true}).waitFor();await page.getByRole('dialog',{name:'AI Copilot'}).getByText('Verified project context',{exact:true}).click();assert.ok((await page.getByRole('dialog',{name:'AI Copilot'}).innerText()).includes('1 completed result records'));await page.getByRole('button',{name:'Close AI Copilot',exact:true}).click();
  await page.goto(`${ui}/app/projects/${a.id}/report?reportId=${report.id}&chapterId=${section.chapterId}&sectionId=${section.sectionId}`);
@@ -85,7 +86,7 @@ try {
  for(const width of [1280,768,375]) {
   await page.setViewportSize({width,height:900});await page.getByRole('button',{name:'Open AI Copilot',exact:true}).click();await bDialog.waitFor();
   const bounds=await bDialog.boundingBox();assert.ok(bounds.x>=-1&&bounds.x+bounds.width<=width+1);assert.ok(await page.getByRole('button',{name:'Close AI Copilot',exact:true}).isVisible());
-  await page.screenshot({path:`docs/verification/phase4-copilot-${width}.png`,fullPage:true});await page.keyboard.press('Escape');assert.equal(await bDialog.count(),0);
+  await page.screenshot({path:`${screenshots}/phase4-copilot-${width}.png`,fullPage:true});await page.keyboard.press('Escape');assert.equal(await bDialog.count(),0);
  }
  assert.deepEqual(browserErrors,[]);console.log('PASS real browser project-work/report context, Escape/reopen/input retention, old assistant/ai routes, literature mode, project switching, desktop/tablet/mobile drawer and no page errors');
 } catch(error) {

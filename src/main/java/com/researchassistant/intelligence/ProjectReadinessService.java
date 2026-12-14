@@ -75,8 +75,9 @@ public class ProjectReadinessService {
   for(var r:s.requirements())if(r.required()&&s.workRecords().stream().noneMatch(w->w.kind()==RecordKind.TEST_CASE&&r.id().equals(w.linkedRequirementId())))
    issues.add(new Issue("REQUIREMENT_NOT_TESTED",Severity.HIGH,"Requirement has no test",r.requirementCode()+" "+r.title(),EntityType.REQUIREMENT,r.id(),"TESTING","Link a test case",base+"/research?module=TESTING",false));
   for(var t:s.workRecords())if(t.kind()==RecordKind.TEST_CASE&&t.required()) {
-   if(t.actualResult()==null||t.actualResult().isBlank())issues.add(new Issue("TEST_RESULT_MISSING",Severity.HIGH,"Test actual result missing",t.recordCode(),EntityType.TEST_CASE,t.id(),"TESTING","Record the actual test result",base+"/research?module=TESTING",false));
-   if(t.evidenceIds().stream().noneMatch(id->s.evidence().stream().anyMatch(e->e.id().equals(id)&&e.available()&&e.empirical())))issues.add(new Issue("TEST_EVIDENCE_MISSING",Severity.HIGH,"Test evidence missing",t.recordCode(),EntityType.TEST_CASE,t.id(),"TESTING","Attach empirical testing evidence",base+"/research?module=TESTING",false));
+   if(TestingPolicy.executed(t) && (t.status()==WorkStatus.FAILED || t.status()==WorkStatus.BLOCKED))issues.add(new Issue("TEST_OUTCOME_REVIEW",Severity.HIGH,"Executed test requires review",t.recordCode()+": "+t.status(),EntityType.TEST_CASE,t.id(),"TESTING","Review failed or blocked test "+t.recordCode(),base+"/research?module=TESTING",false));
+   if(!TestingPolicy.executed(t))issues.add(new Issue("TEST_RESULT_MISSING",Severity.HIGH,"Test actual result missing",t.recordCode(),EntityType.TEST_CASE,t.id(),"TESTING","Record the actual test result",base+"/research?module=TESTING",false));
+   if(s.modules().stream().anyMatch(m->m.key().equals("TESTING") && m.checks().stream().anyMatch(c->c.key().equals("TEST_EVIDENCE"))) && t.evidenceIds().stream().noneMatch(id->s.evidence().stream().anyMatch(e->e.id().equals(id)&&e.available()&&e.empirical())))issues.add(new Issue("TEST_EVIDENCE_MISSING",Severity.HIGH,"Test evidence missing",t.recordCode(),EntityType.TEST_CASE,t.id(),"TESTING","Attach empirical testing evidence",base+"/research?module=TESTING",false));
   }
   var sections=new ArrayList<SectionReadiness>();
   for(var section:s.reportSections()) {
@@ -104,7 +105,13 @@ public class ProjectReadinessService {
    if(!missing.isEmpty())issues.add(new Issue("REFERENCE_METADATA_INCOMPLETE",Severity.HIGH,"Reference metadata requires review",missing.getFirst(),null,null,"REFERENCES","Review references",base+"/references",false));
   }
   int blockers=(int)issues.stream().filter(Issue::blocking).count();
-  Integer overall=overall(categories);Integer report=required==0?null:percent(saved,required);
+  // Some legitimate generic/legacy templates declare no mandatory sections.
+  // A saved report is still required, but optional sections must not create an impossible gate.
+  Integer overall=overall(categories);Integer report=required==0
+   ?(s.reportId()==null?null:s.reportSections().stream()
+     .filter(section->!Set.of("TITLE_PAGE","ABSTRACT","ACKNOWLEDGEMENTS","TABLE_OF_CONTENTS","LIST_OF_FIGURES","LIST_OF_TABLES","REFERENCES").contains(section.semanticPurpose()))
+     .anyMatch(ReportDestination::savedContent)?100:0)
+   :percent(saved,required);
   return new Readiness(project,overall,report,categories,issues,blockers,issues.size()-blockers,overall!=null&&overall==100&&report!=null&&report==100&&issues.stream().noneMatch(i->i.severity()==Severity.HIGH||i.blocking()),sections,actions(issues),"Equal weight per required atomic check; optional modules excluded. Report percentage counts required sections with meaningful saved content. Draft content is not evidence of project completion.");
  }
  public static Integer overall(List<Category> categories) {int total=categories.stream().filter(Category::required).mapToInt(Category::requiredItems).sum();int done=categories.stream().filter(Category::required).mapToInt(Category::completedItems).sum();return total==0?null:percent(done,total);}

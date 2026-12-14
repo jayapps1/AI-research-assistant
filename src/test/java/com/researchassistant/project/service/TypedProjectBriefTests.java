@@ -22,12 +22,14 @@ import static org.assertj.core.api.Assertions.*;
         "app.security.credentials.encryption-key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="})
 @Transactional
 class TypedProjectBriefTests {
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Autowired ResearchProjectService projects; @Autowired UserService users;
     @Autowired UserRepository userRepository; @Autowired PersonalWorkspaceService workspaces; @Autowired EntityManager entities;
     final ObjectMapper json=new ObjectMapper().findAndRegisterModules();
     @Test void simpleDetailsSaveReloadUpdateRemoveAndStayInTheirOwnProject() throws Exception {
         var u=users.createUser(new CreateUserRequest("simple-brief-"+UUID.randomUUID()+"@example.test","Password@123","Simple","Fixture","en"));
         var user=userRepository.findById(u.id()).orElseThrow();var workspace=workspaces.ensurePersonalWorkspace(user).getId();
+        com.researchassistant.subscription.SubscriptionTestAccess.grantResearcher(jdbc, workspace);
         var request=json.readValue("""
                 {"title":"Simple project facts","workspaceType":"ACADEMIC_PROJECT","projectType":"SOFTWARE_SYSTEM_DEVELOPMENT",
                 "projectBrief":{"customDetails":[{"label":"Programming Language","value":"Java"},{"label":"Frontend","value":"React"},
@@ -57,6 +59,7 @@ class TypedProjectBriefTests {
     void arbitraryTypedFieldsPersistEditRenameDeleteReorderWithStableKeysForEveryProjectType(AcademicProjectType kind) throws Exception {
         var u=users.createUser(new CreateUserRequest("custom-brief-"+UUID.randomUUID()+"@example.test","Password@123","Custom","Fixture","en"));
         var user=userRepository.findById(u.id()).orElseThrow();var workspace=workspaces.ensurePersonalWorkspace(user).getId();
+        com.researchassistant.subscription.SubscriptionTestAccess.grantResearcher(jdbc, workspace);
         var payload=json.readTree("""
                 {"title":"Arbitrary custom brief","description":"A project with user-defined context and decisions","workspaceType":"ACADEMIC_PROJECT","projectType":"SOFTWARE_SYSTEM_DEVELOPMENT",
                  "projectBrief":{"customFields":[

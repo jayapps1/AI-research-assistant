@@ -47,6 +47,7 @@ class ProjectPurgeIntegrationTests {
     Fixture fixture() {
         var created=users.createUser(new CreateUserRequest("purge-"+UUID.randomUUID()+"@example.test","Password@123","Purge","Fixture","en"));
         var user=userRepository.findById(created.id()).orElseThrow();var workspace=workspaces.ensurePersonalWorkspace(user);
+        com.researchassistant.subscription.SubscriptionTestAccess.grantResearcher(jdbc, workspace.getId());
         try {
             var request=json.readValue("{\"title\":\"Disposable purge acceptance\",\"workspaceType\":\"ACADEMIC_PROJECT\",\"projectType\":\"SOFTWARE_SYSTEM_DEVELOPMENT\",\"projectBrief\":{\"developmentType\":\"WEB_APPLICATION\",\"projectContext\":\"Ghana\"}}",CreateResearchProjectRequest.class);
             var project=projects.createProject(workspace.getId(),user,request);var report=reports.ensureReportInitialized(project.id(),user);

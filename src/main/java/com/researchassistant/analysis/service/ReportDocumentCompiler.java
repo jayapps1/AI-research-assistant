@@ -37,6 +37,8 @@ public class ReportDocumentCompiler {
     private final com.researchassistant.evidence.repository.ProjectEvidenceRepository evidenceRepository;
     private final com.researchassistant.evidence.service.ProjectEvidenceNumberingService evidenceNumberingService;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final com.researchassistant.academic.quality.AcademicDocumentBindings documentBindings =
+            new com.researchassistant.academic.quality.AcademicDocumentBindings();
 
     public ReportDocumentCompiler(ResearchReportChapterRepository chapterRepository,
             ResearchReportSectionRepository sectionRepository,
@@ -96,7 +98,10 @@ public class ReportDocumentCompiler {
         List<ResearchReportSection> scopedSections = allSections.stream()
                 .filter(section -> includedSectionIds.contains(section.getId()))
                 .toList();
-        Map<UUID, Integer> referenceNumbers = citationNumberMap(report, includedSectionIds, effectiveScope.referenceScope());
+        ReferenceScope referenceScope = effectiveScope.mode() == CompilationMode.FULL
+                && effectiveScope.referenceScope() == ReferenceScope.CITED_IN_SELECTION
+                ? ReferenceScope.ALL_PROJECT_REFERENCES : effectiveScope.referenceScope();
+        Map<UUID, Integer> referenceNumbers = citationNumberMap(report, includedSectionIds, referenceScope);
         Map<String, Object> sectionRevisions = new LinkedHashMap<>();
         List<ReportRichTextService.DocumentPart> parts = new ArrayList<>();
 
@@ -129,7 +134,7 @@ public class ReportDocumentCompiler {
         }
 
         int compiledSections = appendBody(report, chapters, parts, sectionRevisions, referenceNumbers, effectiveScope, includedSectionIds);
-        int referenceCount = effectiveScope.includeReferences() ? appendReferences(report, parts, includedSectionIds, effectiveScope.referenceScope()) : 0;
+        int referenceCount = effectiveScope.includeReferences() ? appendReferences(report, parts, includedSectionIds, referenceScope) : 0;
         if (effectiveScope.includeAppendices()) {
             compiledSections += appendAppendices(report, chapters, parts, sectionRevisions, referenceNumbers, effectiveScope, includedSectionIds);
         }
@@ -574,14 +579,37 @@ public class ReportDocumentCompiler {
         return citedReferences(report, Set.of(), ReferenceScope.ALL_PROJECT_REFERENCES);
     }
 
+    /** Canonical editor citations and legacy document citations share one bibliography. */
+    public Map<UUID, ReferenceEntry> referencedEntries(ResearchReport report) {
+        return Collections.unmodifiableMap(citedReferences(report));
+    }
+
     private Map<UUID, ReferenceEntry> citedReferences(ResearchReport report, Set<UUID> includedSectionIds, ReferenceScope referenceScope) {
         if (referenceScope == ReferenceScope.NONE) {
             return Map.of();
         }
         Map<UUID, ReferenceEntry> references = new LinkedHashMap<>();
+        // Manual references need no uploaded document. Resolve their editor bindings only
+        // through the current project's reference registry, in document order.
+        sectionRepository.findAllByChapterReportId(report.getId()).stream()
+                .filter(section -> referenceScope != ReferenceScope.CITED_IN_SELECTION
+                        || includedSectionIds.contains(section.getId()))
+                .sorted(Comparator.comparingInt((ResearchReportSection section) -> section.getChapter().getDisplayOrder())
+                        .thenComparingInt(ResearchReportSection::getDisplayOrder)
+                        .thenComparing(ResearchReportSection::getId))
+                .forEach(section -> documentBindings.inspect(section.getContentJson()).references().forEach(id -> {
+                    UUID projectId = report.getProject().getId();
+                    Optional<ProjectReference> link = projectReferenceRepository.findById(id)
+                            .filter(candidate -> candidate.getProject().getId().equals(projectId))
+                            .or(() -> projectReferenceRepository.findByProjectIdAndReferenceId(projectId, id))
+                            .or(() -> projectReferenceRepository.findByProjectIdAndAliasId(projectId, id));
+                    link.filter(candidate -> candidate.getStatus() == ProjectReferenceStatus.ACTIVE
+                                    && candidate.isAvailableForCitation() && candidate.isIncludeWhenCitedInBibliography())
+                            .map(ProjectReference::getReference)
+                            .ifPresent(reference -> references.putIfAbsent(reference.getId(), reference));
+                }));
         for (ResearchReportCitation citation : citationRepository.findAllBySectionChapterReportIdOrderByCitationOrdinalAsc(report.getId())) {
             if (referenceScope == ReferenceScope.CITED_IN_SELECTION
-                    && !includedSectionIds.isEmpty()
                     && (citation.getSection() == null || !includedSectionIds.contains(citation.getSection().getId()))) {
                 continue;
             }

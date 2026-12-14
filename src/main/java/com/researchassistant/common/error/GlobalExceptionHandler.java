@@ -587,19 +587,16 @@ public class GlobalExceptionHandler {
             com.researchassistant.usage.QuotaExceededException exception,
             HttpServletRequest request
     ) {
-        return buildResponse(
-                HttpStatus.TOO_MANY_REQUESTS,
-                "QUOTA_EXCEEDED",
-                "QUOTA_EXCEEDED",
-                request.getRequestURI(),
-                Map.of(
-                        "feature", exception.feature().name(),
-                        "limit", String.valueOf(exception.limit()),
-                        "used", String.valueOf(exception.used()),
-                        "remaining", String.valueOf(exception.remaining()),
-                        "resetAt", exception.resetAt().toString()
-                )
-        );
+        Map<String, String> details = new java.util.LinkedHashMap<>();
+        details.put("feature", exception.feature().name());
+        details.put("limit", String.valueOf(exception.limit()));
+        details.put("used", String.valueOf(exception.used()));
+        details.put("remaining", String.valueOf(exception.remaining()));
+        details.put("scope", exception.scope().name());
+        details.put("requestedQuantity", String.valueOf(exception.requestedQuantity()));
+        if (exception.resetAt() != null) details.put("resetAt", exception.resetAt().toString());
+        return buildResponse(HttpStatus.TOO_MANY_REQUESTS, "QUOTA_EXCEEDED", exception.getMessage(),
+                request.getRequestURI(), details);
     }
 
     @ExceptionHandler(com.researchassistant.billing.aicredit.exception.AiCreditsExhaustedException.class)

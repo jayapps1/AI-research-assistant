@@ -187,11 +187,11 @@ public final class AnalysisDtos {
         }
     }
     public record AnalysisResultResponse(UUID id, UUID analysisRunId, UUID projectId, String summary, String resultPayloadJson,
-                                         String limitations, ContentOrigin generatedBy, OffsetDateTime createdAt, ResultProvenance provenance) {
+                                         String limitations, ContentOrigin generatedBy, OffsetDateTime createdAt, ResultProvenance provenance, UUID datasetRevisionId, AnalysisResult.ResultOrigin resultOrigin) {
         public static AnalysisResultResponse from(AnalysisResult result) {
             return new AnalysisResultResponse(result.getId(), result.getAnalysisRun().getId(), result.getProject().getId(),
                     result.getSummary(), result.getResultPayloadJson(), result.getLimitations(), result.getGeneratedBy(), result.getCreatedAt(),
-                    new ResultProvenance(AnalysisDtos.id(result.getAnalysisRun().getDataset()),result.getAnalysisRun().getId(),result.getAnalysisRun().getAnalysisType(),result.getParametersSnapshot(),result.getDatasetObservedUpdatedAt(),result.getDatasetRecordCount(),result.getDatasetVariableCount(),"Dataset metadata observation; immutable row snapshot unavailable"));
+                    new ResultProvenance(AnalysisDtos.id(result.getAnalysisRun().getDataset()),result.getAnalysisRun().getId(),result.getAnalysisRun().getAnalysisType(),result.getParametersSnapshot(),result.getDatasetObservedUpdatedAt(),result.getDatasetRecordCount(),result.getDatasetVariableCount(),result.getDatasetRevisionId()==null?"Legacy result ? immutable dataset revision was not captured.":"Immutable content-addressed dataset snapshot"),result.getDatasetRevisionId(),result.getResultOrigin());
         }
     }
     public record ResultProvenance(UUID datasetId,UUID analysisRunId,AnalysisRun.AnalysisType analysisType,String parameters,

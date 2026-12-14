@@ -10,7 +10,7 @@ public record BillingPricingProperties(
         BigDecimal aiGenerationRate
 ) {
     public BillingPricingProperties {
-        if (processingRate == null) processingRate = new BigDecimal("0.02");
-        if (aiGenerationRate == null) aiGenerationRate = new BigDecimal("0.30");
+        if (processingRate == null) processingRate = BigDecimal.ZERO;
+        if (aiGenerationRate == null) aiGenerationRate = BigDecimal.ZERO;
     }
 }

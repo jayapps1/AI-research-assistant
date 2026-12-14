@@ -51,6 +51,8 @@ public class ArtifactCollaborationService {
     private final ProjectActivityService activityService;
     private final ResearchAiOrchestrator aiOrchestrator;
     private final SecurityAuditService auditService;
+    @org.springframework.beans.factory.annotation.Autowired private com.researchassistant.billing.aicredit.service.AiCreditService aiCredits;
+    @org.springframework.beans.factory.annotation.Autowired private com.researchassistant.billing.aicredit.service.AiCreditMeter aiCreditMeter;
 
     public ArtifactCollaborationService(ArtifactCommentRepository commentRepository, ArtifactCommentMentionRepository mentionRepository, ArtifactReviewRepository reviewRepository, ArtifactApprovalRepository approvalRepository, ProjectCollaborationPolicyRepository policyRepository, AiArtifactProposalRepository proposalRepository, AiRequestRepository aiRequestRepository, ResearchProjectRepository projectRepository, ProjectMembershipRepository membershipRepository, ProjectAuthorizationService authorizationService, CollaborationArtifactResolver artifactResolver, ProjectActivityService activityService, ResearchAiOrchestrator aiOrchestrator, SecurityAuditService auditService) {
         this.commentRepository = commentRepository;
@@ -236,7 +238,18 @@ public class ArtifactCollaborationService {
                 USER INSTRUCTION:
                 """ + request.prompt();
         AiTaskRequest aiRequest = new AiTaskRequest(AiTaskType.REPORT_SECTION_DRAFT, actor.getId(), context.project().getWorkspace().getId(), projectId, request.prompt(), prompt, null, null, GeneratedArtifactProposalDraft.class, true);
-        AiTaskResult<GeneratedArtifactProposalDraft> result = aiOrchestrator.executeTask(actor, aiRequest, GeneratedArtifactProposalDraft.class);
+        var creditReservation=aiCredits.reserveCredits(context.project().getWorkspace().getId(),aiCreditMeter.estimateReservation(null,null,Math.max(500,prompt.length()/4),4096));
+        AiTaskResult<GeneratedArtifactProposalDraft> result;
+        boolean reconciled=false;
+        try {
+            result=aiOrchestrator.executeTask(actor,aiRequest,GeneratedArtifactProposalDraft.class);
+            if(result.status()==AiRequestStatus.COMPLETED && result.result()!=null){
+                var actual=aiCreditMeter.calculateCredits(result.provider()==null?null:result.provider().name(),result.model(),result.inputTokens(),result.outputTokens(),result.cachedInputTokens());
+                aiCredits.reconcileReservation(creditReservation,actual,aiRequestRepository.existsById(result.requestId())?result.requestId():null,actor);
+                reconciled=true;
+            }
+        } finally {if(!reconciled)aiCredits.releaseReservation(creditReservation);}
+
         if (result.status() != AiRequestStatus.COMPLETED || result.result() == null) {
             throw new InvalidProjectOperationException("AI proposal generation failed.");
         }

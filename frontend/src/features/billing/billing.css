@@ -1,0 +1,453 @@
+.billing-workspace {
+  max-width: 1280px;
+  margin-inline: auto;
+  width: 100%;
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.billing-workspace h1 {
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  margin: 0 0 8px;
+}
+.billing-workspace h2,
+.workspace-billing-card h2 {
+  font-size: 1.3rem;
+  margin: 0 0 8px;
+}
+.billing-workspace h3 {
+  margin: 0 0 10px;
+}
+.billing-workspace p,
+.workspace-billing-card p {
+  line-height: 1.6;
+}
+.billing-workspace > *,
+.billing-workspace .card,
+.workspace-billing-card,
+.billing-card-heading > *,
+.billing-plan {
+  min-width: 0;
+}
+.billing-card-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.billing-eyebrow {
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  margin: 0 0 8px;
+  font-weight: 700;
+}
+.billing-environment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.85rem;
+}
+.billing-section-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px;
+  background: var(--surface-2);
+  border-radius: 12px;
+}
+.billing-section-nav a {
+  padding: 9px 12px;
+  color: var(--text);
+  border-radius: 8px;
+  text-decoration: none;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+.billing-section-nav a:hover {
+  background: var(--surface);
+  color: var(--brand);
+}
+.billing-workspace [id] {
+  scroll-margin-top: 20px;
+}
+.billing-price {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.billing-price small {
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+.billing-facts,
+.billing-credit-buckets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin-block: 20px;
+}
+.billing-facts dt,
+.billing-credit-buckets dt {
+  color: var(--muted);
+  font-size: 0.82rem;
+  margin-bottom: 6px;
+}
+.billing-facts dd,
+.billing-credit-buckets dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.billing-credit-buckets {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 18px;
+  background: var(--surface-2);
+  border-radius: 10px;
+}
+.billing-credit-buckets dd {
+  font-size: 1.4rem;
+}
+.billing-notice {
+  padding: 16px;
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--brand);
+  border-radius: 10px;
+  background: var(--surface-2);
+  margin-block: 14px;
+  overflow-wrap: anywhere;
+}
+.billing-capacity {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 22px;
+  margin-block: 20px;
+}
+.billing-meter .billing-card-heading {
+  gap: 8px;
+  font-size: 0.9rem;
+}
+.billing-meter p,
+.billing-reset {
+  font-size: 0.85rem;
+}
+.billing-workspace progress,
+.workspace-billing-card progress {
+  width: 100%;
+  height: 9px;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface-2);
+  accent-color: var(--brand);
+  margin-top: 12px;
+}
+.billing-workspace progress::-webkit-progress-bar,
+.workspace-billing-card progress::-webkit-progress-bar {
+  background: var(--surface-2);
+}
+.billing-workspace progress::-webkit-progress-value,
+.workspace-billing-card progress::-webkit-progress-value {
+  background: var(--brand);
+  border-radius: 8px;
+}
+.billing-ai-warning progress::-webkit-progress-value,
+.billing-ai-high progress::-webkit-progress-value,
+.billing-ai-exhausted progress::-webkit-progress-value {
+  background: var(--warning);
+}
+.billing-plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 18px;
+  margin-block: 22px;
+}
+.billing-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.billing-plan-current {
+  border-color: var(--brand);
+}
+.billing-plan ul {
+  padding-left: 20px;
+  flex: 1;
+  line-height: 1.8;
+  font-size: 0.88rem;
+}
+.billing-plan p {
+  margin: 0;
+}
+.billing-plan .button {
+  margin-top: auto;
+}
+.billing-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-block: 20px;
+}
+.billing-workspace label {
+  display: grid;
+  gap: 8px;
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+.billing-workspace input,
+.billing-workspace select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.billing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-block: 18px;
+}
+.billing-workspace .button,
+.billing-confirmation .button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  min-height: 42px;
+}
+.billing-payment-list {
+  display: grid;
+  gap: 18px;
+  margin-block: 20px;
+}
+.billing-payment {
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-width: 0;
+}
+.billing-reference {
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+/* Tables scroll inside a shrinkable region; intrinsic table width must not expand the
+   mobile page and push navigation or payment actions outside the viewport. */
+.billing-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-block: 16px;
+}
+.billing-table-scroll table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.85rem;
+}
+.billing-table-scroll th,
+.billing-table-scroll td {
+  padding: 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.billing-confirmation {
+  max-width: min(560px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+}
+.billing-confirmation .modal-body {
+  overflow-y: auto;
+  min-height: 0;
+}
+.billing-confirmation .modal-footer {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.workspace-billing-card {
+  margin-block: 20px;
+}
+.billing-dashboard-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 24px;
+  margin-top: 16px;
+}
+.billing-capacity.compact {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.billing-workspace :focus-visible,
+.billing-confirmation :focus-visible,
+.workspace-billing-card :focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+}
+.payment-result-page {
+  overflow-wrap: anywhere;
+}
+.payment-result-page > .card {
+  min-width: 0;
+}
+.payment-result-page .button {
+  white-space: normal;
+}
+.payment-result-page code {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+@media (max-width: 1050px) {
+  .billing-dashboard-grid {
+    grid-template-columns: 1fr;
+  }
+  .billing-capacity.compact {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 800px) {
+  .billing-form-grid,
+  .billing-capacity {
+    grid-template-columns: 1fr;
+  }
+  .billing-credit-buckets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 540px) {
+  /* These screens need the workspace selector and all account actions on narrow phones.
+     Reserve two header rows rather than allowing the fixed-height header to overlap content.
+     Scope the adjustment to billing and its dashboard/result integrations. */
+  .shell:has(
+    :is(.billing-workspace, .workspace-billing-card, .payment-result-page)
+  ) {
+    grid-template-rows: 110px minmax(0, 1fr);
+  }
+  .shell:has(
+      :is(.billing-workspace, .workspace-billing-card, .payment-result-page)
+    )
+    .topbar {
+    height: 110px;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding-block: 8px;
+  }
+  .shell:has(
+      :is(.billing-workspace, .workspace-billing-card, .payment-result-page)
+    )
+    .topbar
+    > .brand,
+  .shell:has(
+      :is(.billing-workspace, .workspace-billing-card, .payment-result-page)
+    )
+    .topbar
+    > .toolbar {
+    width: 100%;
+    flex-wrap: nowrap;
+  }
+  .shell:has(
+      :is(.billing-workspace, .workspace-billing-card, .payment-result-page)
+    )
+    .topbar
+    .brand-title {
+    font-size: 0.95rem;
+  }
+  .shell:has(
+      :is(.billing-workspace, .workspace-billing-card, .payment-result-page)
+    )
+    .sidebar {
+    inset-block-start: 110px;
+  }
+  .billing-workspace {
+    gap: 16px;
+  }
+  .billing-workspace > .card,
+  .workspace-billing-card {
+    padding: 18px;
+  }
+  .billing-facts {
+    gap: 16px 12px;
+  }
+  .billing-section-nav a {
+    flex: 1 1 30%;
+    text-align: center;
+    padding-inline: 4px;
+  }
+  .billing-card-heading > .button,
+  .billing-actions > .button,
+  .billing-confirmation .modal-footer > .button {
+    width: 100%;
+  }
+  .billing-capacity.compact {
+    grid-template-columns: 1fr;
+  }
+  .billing-payment,
+  .billing-plan {
+    padding: 16px;
+  }
+  .payment-result-page {
+    padding: 1rem 0 !important;
+  }
+  .payment-result-page > .card {
+    padding: 1.5rem 1rem !important;
+  }
+  .payment-result-page .button {
+    width: 100%;
+  }
+  .payment-result-page div:has(> .button) {
+    flex-wrap: wrap;
+  }
+}
+
+.payment-receipt > div {
+  display: grid !important;
+  grid-template-columns: minmax(80px, auto) minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+.payment-receipt > div > :last-child {
+  text-align: right;
+}
+@media (max-width: 540px) {
+  /* The selector may shrink; notifications, theme and account actions must stay reachable. */
+  .shell:has(
+      :is(.billing-workspace, .workspace-billing-card, .payment-result-page)
+    )
+    .topbar
+    > .toolbar {
+    gap: 8px;
+  }
+  .shell:has(
+      :is(.billing-workspace, .workspace-billing-card, .payment-result-page)
+    )
+    .workspace-switcher-wrapper {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .shell:has(
+      :is(.billing-workspace, .workspace-billing-card, .payment-result-page)
+    )
+    .workspace-switcher-btn {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .shell:has(
+      :is(.billing-workspace, .workspace-billing-card, .payment-result-page)
+    )
+    .workspace-switcher-text {
+    min-width: 0;
+  }
+  .shell:has(
+      :is(.billing-workspace, .workspace-billing-card, .payment-result-page)
+    )
+    .workspace-switcher-name {
+    max-width: 100%;
+  }
+}

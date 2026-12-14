@@ -1,0 +1,294 @@
+.commercial-page {
+  display: grid;
+  gap: 20px;
+  width: 100%;
+  max-width: 1500px;
+  margin-inline: auto;
+  min-width: 0;
+}
+/* A fixed-height shell needs a single-row admin header at phone widths. The dynamic
+   payment environment belongs to Billing & Revenue, not a hardcoded global badge. */
+.admin-topbar .brand,
+.admin-topbar .toolbar {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.admin-topbar .admin-brand-text {
+  min-width: 0;
+}
+.admin-topbar .brand-mark {
+  flex-shrink: 0;
+}
+@media (max-width: 650px) {
+  .admin-topbar {
+    padding-inline: 12px;
+    gap: 8px;
+  }
+  .admin-topbar .brand,
+  .admin-topbar .toolbar {
+    gap: 8px;
+  }
+  .admin-topbar .brand-title {
+    font-size: 0.9rem;
+    white-space: nowrap;
+  }
+  .admin-topbar .brand-mark {
+    display: none;
+  }
+}
+.commercial-page > *,
+.commercial-page .card {
+  min-width: 0;
+}
+.commercial-page h1 {
+  font-size: clamp(1.45rem, 3vw, 2rem);
+  margin: 0 0 8px;
+}
+.commercial-page h2 {
+  font-size: 1.15rem;
+  margin: 0 0 12px;
+}
+.commercial-page h3 {
+  margin: 18px 0 10px;
+}
+.commercial-page p,
+.commercial-nav p,
+.commercial-modal p {
+  line-height: 1.6;
+}
+.commercial-heading {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.commercial-nav {
+  max-width: 1500px;
+  margin: 0 auto 24px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 12px;
+  min-width: 0;
+}
+.commercial-nav h2 {
+  font-size: 1.2rem;
+  margin: 0;
+}
+.commercial-nav nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.commercial-nav nav a {
+  padding: 9px 12px;
+  border-radius: 8px;
+  color: var(--text);
+  text-decoration: none;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+.commercial-nav nav a.active {
+  color: var(--brand);
+  background: var(--surface-2);
+}
+.commercial-filters,
+.commercial-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 16px;
+}
+.commercial-page label,
+.commercial-modal label,
+.commercial-field {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+.commercial-page input,
+.commercial-page select,
+.commercial-modal input,
+.commercial-modal select,
+.commercial-modal textarea {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}
+.commercial-modal select[multiple] {
+  min-height: 100px;
+}
+.commercial-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+.commercial-metrics h2 {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.commercial-metrics strong {
+  font-size: 1.7rem;
+}
+/* Wide tables are contained here rather than dictating the intrinsic width of the admin
+   main column. Keyboard users can focus and scroll the same labelled region. */
+.commercial-table {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-block: 14px;
+}
+.commercial-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+.commercial-table th,
+.commercial-table td {
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+  max-width: 360px;
+}
+.commercial-table th {
+  background: var(--surface-2);
+}
+.commercial-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-block: 16px;
+}
+.commercial-page .button,
+.commercial-modal .button {
+  white-space: normal;
+  min-height: 42px;
+  height: auto;
+}
+.commercial-modal {
+  width: min(720px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  display: flex;
+  flex-direction: column;
+}
+.commercial-modal-wide {
+  width: min(1100px, calc(100vw - 24px));
+}
+.commercial-modal .modal-body {
+  min-height: 0;
+  overflow-y: auto;
+}
+.commercial-modal .modal-header,
+.commercial-modal .modal-footer {
+  flex-shrink: 0;
+}
+.commercial-modal form {
+  min-width: 0;
+}
+.commercial-modal .commercial-actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--surface);
+  padding-block: 12px;
+  z-index: 1;
+}
+.commercial-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-block: 20px;
+}
+.commercial-facts dt {
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.commercial-facts dd {
+  margin: 0;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.commercial-chart {
+  width: 100%;
+  min-width: 0;
+  height: 240px;
+}
+.commercial-page figure {
+  margin: 20px 0;
+}
+.commercial-page :focus-visible,
+.commercial-nav :focus-visible,
+.commercial-modal :focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+}
+.commercial-page .button.primary,
+.commercial-modal .button.primary {
+  color: var(--surface);
+}
+@media (max-width: 1100px) {
+  .commercial-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 650px) {
+  .commercial-metrics,
+  .commercial-form,
+  .commercial-filters,
+  .commercial-facts {
+    grid-template-columns: 1fr;
+  }
+  .commercial-heading > .button,
+  .commercial-actions > .button {
+    width: 100%;
+  }
+  .commercial-page > .card {
+    padding: 16px;
+  }
+  .commercial-nav {
+    padding: 14px;
+  }
+  .commercial-nav nav a {
+    flex: 1 1 42%;
+    text-align: center;
+  }
+  .commercial-page .pagination {
+    flex-wrap: wrap;
+  }
+}
+
+/* Preserve the existing plan editor while replacing only its dialog shell and layout. */
+.commercial-plans {
+  max-width: 1500px;
+  margin-inline: auto;
+  min-width: 0;
+}
+.commercial-plans .card {
+  min-width: 0;
+}
+.commercial-plan-dialog .modal-body {
+  overflow-y: auto;
+}
+.commercial-plan-dialog [style*="grid-template-columns"] {
+  min-width: 0;
+}
+@media (max-width: 800px) {
+  .commercial-plan-dialog [style*="grid-template-columns"] {
+    grid-template-columns: 1fr !important;
+  }
+  .commercial-plan-dialog .input,
+  .commercial-plan-dialog .select {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .commercial-plans > div {
+    min-width: 0;
+  }
+}

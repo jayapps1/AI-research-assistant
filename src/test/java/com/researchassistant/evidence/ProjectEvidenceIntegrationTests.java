@@ -52,6 +52,42 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Transactional
 class ProjectEvidenceIntegrationTests extends IntegrationTestSupport {
 
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Test void foreignSectionFilterCannotExposeEvidenceAndReorderRejectsForeignIds() throws Exception {
+        var other = projectService.createProject(primaryWorkspace.getId(), primaryUser,
+                objectMapper.readValue("{\"title\":\"Foreign evidence fixture\",\"workspaceType\":\"ACADEMIC_PROJECT\",\"projectType\":\"SOFTWARE_SYSTEM_DEVELOPMENT\"}", CreateResearchProjectRequest.class));
+        var otherReport = analysisWorkflowService.ensureReportInitialized(other.id(), primaryUser);
+        UUID section = analysisWorkflowService.getReportStructure(otherReport.id(), primaryUser).chapters().get(0).sections().get(0).id();
+        var saved = mockMvc.perform(post("/api/v1/projects/{id}/evidence/structured", other.id())
+                .header("Authorization",userToken).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new CreateStructuredEvidenceRequest(EvidenceType.USER_NOTE,"Foreign-only note","Private foreign observation",section,null,null))))
+                .andExpect(status().isOk()).andReturn();
+        UUID evidence = UUID.fromString(objectMapper.readTree(saved.getResponse().getContentAsString()).path("id").asText());
+        mockMvc.perform(get("/api/v1/projects/{id}/evidence",project.id()).param("sectionId",section.toString()).header("Authorization",userToken))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/v1/projects/{id}/evidence/reorder",project.id()).header("Authorization",userToken)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"evidenceIds\":[\""+evidence+"\"]}"))
+                .andExpect(status().isBadRequest());
+        assertThat(evidenceRepository.findById(evidence).orElseThrow().getProject().getId()).isEqualTo(other.id());
+    }
+
+    @Test void viewerCannotCreateOrMutateEvidence() throws Exception {
+        var dto = userService.createUser(new CreateUserRequest("evidence-viewer-"+UUID.randomUUID()+"@example.test","Password@123","Read","Only","en"));
+        UUID viewer = dto.id();
+        userRepository.flush();
+        jdbc.update("insert into workspace_memberships(id,workspace_id,user_id,role,status) values(?,?,?,'MEMBER','ACTIVE')",UUID.randomUUID(),primaryWorkspace.getId(),viewer);
+        jdbc.update("insert into project_memberships(id,project_id,user_id,role,status) values(?,?,?,'VIEWER','ACTIVE')",UUID.randomUUID(),project.id(),viewer);
+        String auth = bearerToken(viewer,dto.email());
+        mockMvc.perform(post("/api/v1/projects/{id}/evidence/structured",project.id()).header("Authorization",auth)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"evidenceType\":\"USER_NOTE\",\"caption\":\"Must reject\",\"description\":\"Read only user\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/v1/projects/{id}/evidence/reorder",project.id()).header("Authorization",auth)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"evidenceIds\":[]}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/projects/{id}/evidence",project.id()).header("Authorization",auth)).andExpect(status().isOk());
+    }
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -89,6 +125,7 @@ class ProjectEvidenceIntegrationTests extends IntegrationTestSupport {
         ));
         primaryUser = userRepository.findById(created.id()).orElseThrow();
         primaryWorkspace = personalWorkspaceService.ensurePersonalWorkspace(primaryUser);
+        com.researchassistant.subscription.SubscriptionTestAccess.grantResearcher(jdbc, primaryWorkspace.getId());
         userToken = bearerToken(primaryUser.getId(), primaryUser.getEmail());
 
         Map<String, Object> body = Map.of(

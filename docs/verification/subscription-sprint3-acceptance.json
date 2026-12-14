@@ -1,0 +1,81 @@
+{
+    "verifiedAt":  "2026-12-13T08:49:03.769Z",
+    "apiBase":  "http://127.0.0.1:8193/api/v1",
+    "database":  "research_subscription_sprint3_live",
+    "workspaceId":  "8b6fb3d0-2447-4319-b0a3-b78662a23847",
+    "fixtureCreditGrants":  true,
+    "successfulProviderPayments":  0,
+    "results":  [
+                    {
+                        "scenario":  "Basic included allowance and exact reset timestamp",
+                        "result":  "PASS",
+                        "resetAt":  "2027-01-01T00:00:00Z"
+                    },
+                    {
+                        "scenario":  "case-insensitive direct promotion and idempotent credit lot grant",
+                        "result":  "PASS",
+                        "promotional":  100
+                    },
+                    {
+                        "scenario":  "separate purchased/admin and promotional balances",
+                        "result":  "PASS",
+                        "totalAvailable":  1050
+                    },
+                    {
+                        "scenario":  "scheduled tester grant starts without restart; revocation preserves Basic and credits",
+                        "result":  "PASS"
+                    },
+                    {
+                        "scenario":  "automatic promotional expiration preserves purchased credits and writes EXPIRY ledger",
+                        "result":  "PASS"
+                    },
+                    {
+                        "scenario":  "workspace IDOR and system-admin boundary",
+                        "result":  "PASS"
+                    },
+                    {
+                        "scenario":  "authoritative usage summary without fabricated operations",
+                        "result":  "PASS"
+                    },
+                    {
+                        "scenario":  "server-authoritative Student GHS 50 less 20% equals GHS 40",
+                        "result":  "PASS"
+                    },
+                    {
+                        "scenario":  "real checkout initialization grants neither purchased credits nor paid access",
+                        "result":  "PASS"
+                    }
+                ],
+    "external":  [
+                     {
+                         "scenario":  "credit pack",
+                         "result":  "EXTERNAL PAYSTACK TEST CHECKOUT NOT EXECUTED",
+                         "initialization":  "PASS",
+                         "environment":  "TEST",
+                         "reference":  "RA-AIC-FAC6B20F8505A81BD02AF16A22D1F54B03D1F626CD70A19B",
+                         "reason":  "Hosted checkout blocked by browser security verification; no bypass attempted.",
+                         "settlement":  "NOT EXECUTED",
+                         "providerVerification":  "FAILED|abandoned|TEST|20.00|GHS",
+                         "trustedVerificationHttpStatus":  200
+                     },
+                     {
+                         "scenario":  "discounted subscription",
+                         "result":  "EXTERNAL PAYSTACK TEST CHECKOUT NOT EXECUTED",
+                         "initialization":  "PASS",
+                         "environment":  "TEST",
+                         "reference":  "RA-0272740C1201EFFFB952787D8A9AD7752CFF830F0236821E",
+                         "reason":  "Hosted checkout blocked by browser security verification; no bypass attempted.",
+                         "settlement":  "NOT EXECUTED",
+                         "providerVerification":  "FAILED|abandoned|TEST|40.00|GHS",
+                         "trustedVerificationHttpStatus":  200
+                     }
+                 ],
+    "trustedVerificationAt":  "2026-12-13T09:08:00.8184213+00:00",
+    "postVerificationCheck":  {
+                                  "purchasedAdministrativeFixtureCredits":  900,
+                                  "successfulProviderPayments":  0,
+                                  "purchasedPaymentCreditGrants":  0,
+                                  "paidActivation":  false,
+                                  "result":  "PASS"
+                              }
+}

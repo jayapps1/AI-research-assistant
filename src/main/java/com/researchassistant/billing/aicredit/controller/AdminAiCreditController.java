@@ -162,11 +162,9 @@ public class AdminAiCreditController {
         AiCreditBucket bucket;
         try {
             bucket = AiCreditBucket.valueOf(request.bucket().toUpperCase());
-        } catch (Exception e) {
-            bucket = AiCreditBucket.PURCHASED;
-        }
+        } catch (Exception e) { throw new IllegalArgumentException("Select PURCHASED or PROMOTIONAL."); }
 
-        creditService.adminGrant(workspaceId, request.creditAmount(), bucket, request.reason(), user);
+        creditService.adminGrant(workspaceId, request.creditAmount(), bucket, request.reason(), user,request.expiresAt());
         return creditService.getBalance(workspaceId);
     }
 

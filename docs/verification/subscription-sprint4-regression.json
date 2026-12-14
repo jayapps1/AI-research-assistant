@@ -1,0 +1,171 @@
+{
+  "verifiedAt": "2026-12-13T20:32:08.555359+00:00",
+  "scope": "Subscription Sprint 4 user billing dashboard",
+  "preflight": {
+    "sprint1To3DocumentationPresent": true,
+    "javaVersion": 21,
+    "mavenJavaVersion": 21,
+    "backendCompile": "PASS",
+    "frontendTypecheck": "PASS",
+    "priorWorkPreserved": true
+  },
+  "backend": {
+    "result": "PASS",
+    "uniqueTests": 83,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "classes": [
+      {
+        "className": "com.researchassistant.billing.BillingDashboardServiceTest",
+        "tests": 2,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "className": "com.researchassistant.subscription.SubscriptionPromotionCreditIntegrationTests",
+        "tests": 41,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "className": "com.researchassistant.subscription.SubscriptionLifecycleIntegrationTests",
+        "tests": 32,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "className": "com.researchassistant.subscription.SubscriptionFoundationIntegrationTests",
+        "tests": 4,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "className": "com.researchassistant.usage.QuotaFoundationTest",
+        "tests": 4,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    ],
+    "reportsArchive": ".local-builds/sprint4-release-reports",
+    "initialTargetedLog": ".sprint4-targeted-backend.log",
+    "finalTargetedLog": ".sprint4-release-backend.log",
+    "finalRunTests": 47,
+    "compileLog": ".sprint4-release-compile.log",
+    "wholeRepositorySuiteRun": false
+  },
+  "frontend": {
+    "result": "PASS",
+    "tests": 56,
+    "files": 6,
+    "primaryRunTests": 55,
+    "primaryLog": ".sprint4-complete-frontend.log",
+    "workspaceBillingRunTests": 1,
+    "workspaceBillingLog": ".sprint4-workspace-billing-test.log",
+    "workspaceCasesNotSelected": 4,
+    "lintErrors": 0,
+    "lintWarnings": 0,
+    "lintLogs": [
+      ".sprint4-final-lint.log",
+      ".sprint4-payment-lint.log"
+    ],
+    "typecheck": "PASS",
+    "typecheckLog": ".sprint4-delivery-typecheck.log",
+    "build": "PASS",
+    "buildLog": ".sprint4-delivery-build.log",
+    "outputDirectory": "frontend/dist_sprint4_verified",
+    "knownBuildWarning": "Existing chunks larger than 500 kB",
+    "wholeRepositorySuiteRun": false,
+    "transientTestIssue": "An existing project-creation case in DashboardPages.test.tsx exceeded its 15-second timeout during concurrent compilation; the final targeted file run passed unchanged.",
+    "paymentResultRetest": {
+      "tests": 7,
+      "result": "PASS",
+      "log": ".sprint4-payment-result-final.log"
+    },
+    "transientTypecheckIssue": "Corrected an unsupported test-only exact option in the workspace billing fixture; final typecheck passed."
+  },
+  "responsive": {
+    "result": "PASS",
+    "viewports": [
+      [
+        360,
+        800
+      ],
+      [
+        390,
+        844
+      ],
+      [
+        430,
+        932
+      ],
+      [
+        768,
+        1024
+      ],
+      [
+        1024,
+        768
+      ],
+      [
+        1366,
+        768
+      ],
+      [
+        1440,
+        900
+      ],
+      [
+        1920,
+        1080
+      ]
+    ],
+    "screensPerViewport": 3,
+    "modalTypes": [
+      "cancellation",
+      "upgrade",
+      "downgrade",
+      "top-up",
+      "promotion"
+    ],
+    "pageAndMainOverflow": "NONE",
+    "clippedHeaderActions": "NONE",
+    "receiptMinimumContrast": 15.939025827228724,
+    "keyboardFocus": "PASS",
+    "uncaughtBrowserErrors": 0,
+    "fixturesAreNotProviderAcceptance": true,
+    "evidence": "docs/verification/subscription-sprint4-responsive.json"
+  },
+  "paystackTest": {
+    "subscriptionInitialization": "PASS",
+    "topupInitialization": "PASS",
+    "completedHostedPayment": "NOT EXECUTED",
+    "reason": "Hosted security-verification challenge",
+    "trustedProviderStatus": "FAILED / abandoned",
+    "successfulProviderPayments": 0,
+    "purchasedCreditsGranted": 0,
+    "paidActivation": false,
+    "evidence": "docs/verification/subscription-sprint4-live-acceptance.json"
+  },
+  "secretSafety": {
+    "verifiedAt": "2026-12-13T20:32:08.555359+00:00",
+    "existingIntellijTestCredentialsPresent": true,
+    "filesScanned": 72,
+    "existingTestCredentialsFoundInSprint4Artifacts": false,
+    "valuesPrinted": false
+  },
+  "cleanup": {
+    "acceptanceBackendStopped": true,
+    "sharedServicesPreserved": true,
+    "disposableDatabaseRetained": true,
+    "researchDataDeleted": false
+  },
+  "adminSprint5Implemented": false,
+  "deployed": false,
+  "committedOrPushed": false
+}

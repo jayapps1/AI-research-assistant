@@ -1,0 +1,70 @@
+﻿{
+    "verifiedAt":  "2026-12-14T03:42:05.9960190Z",
+    "backendTests":  [
+                         {
+                             "class":  "com.researchassistant.billing.PaystackBoundaryHardeningTest",
+                             "tests":  15,
+                             "failures":  0,
+                             "errors":  0,
+                             "skipped":  0,
+                             "timestamp":  "2026-12-14T03:32:21.0393561Z"
+                         },
+                         {
+                             "class":  "com.researchassistant.billing.PaystackClientVerificationTest",
+                             "tests":  2,
+                             "failures":  0,
+                             "errors":  0,
+                             "skipped":  0,
+                             "timestamp":  "2026-12-14T03:32:21.3270399Z"
+                         },
+                         {
+                             "class":  "com.researchassistant.subscription.SubscriptionLifecycleIntegrationTests",
+                             "tests":  32,
+                             "failures":  0,
+                             "errors":  0,
+                             "skipped":  0,
+                             "timestamp":  "2026-12-14T03:41:20.4080702Z"
+                         },
+                         {
+                             "class":  "com.researchassistant.subscription.SubscriptionPromotionCreditIntegrationTests",
+                             "tests":  41,
+                             "failures":  0,
+                             "errors":  0,
+                             "skipped":  0,
+                             "timestamp":  "2026-12-14T03:35:18.8880522Z"
+                         },
+                         {
+                             "class":  "com.researchassistant.subscription.SubscriptionReleaseSecurityTests",
+                             "tests":  23,
+                             "failures":  0,
+                             "errors":  0,
+                             "skipped":  0,
+                             "timestamp":  "2026-12-14T03:35:48.4115757Z"
+                         },
+                         {
+                             "class":  "com.researchassistant.subscription.SubscriptionMigrationAcceptanceTest",
+                             "tests":  2,
+                             "failures":  0,
+                             "errors":  0,
+                             "skipped":  0,
+                             "timestamp":  "2026-12-14T03:41:31.6627346Z"
+                         }
+                     ],
+    "backendTotal":  115,
+    "frontend":  {
+                     "files":  6,
+                     "tests":  69,
+                     "failures":  0,
+                     "log":  ".sprint6-resumed-frontend.log"
+                 },
+    "backendLogs":  [
+                        ".sprint6-resumed-backend.log",
+                        ".sprint6-resumed-lifecycle-migrations.log"
+                    ],
+    "notes":  [
+                  "Initial regression run had one stale upgrade success fixture outside the quote lifetime; corrected fixture and reran all 32 lifecycle tests successfully.",
+                  "Migration tests used newly created disposable fresh and upgrade databases; no clean or drop operation.",
+                  "Host execution required for javac cache access after sandbox AccessDeniedException.",
+                  "Hosted Paystack TEST completion remains unverified; provider responses in backend tests are fixtures."
+              ]
+}

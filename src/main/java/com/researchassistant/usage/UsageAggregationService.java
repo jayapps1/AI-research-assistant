@@ -5,7 +5,6 @@ import com.researchassistant.ai.usage.AiRequestStatus;
 import com.researchassistant.analysis.repository.ReportExportJobRepository;
 import com.researchassistant.document.repository.DocumentVersionRepository;
 import com.researchassistant.project.entity.ProjectMembershipStatus;
-import com.researchassistant.project.entity.ResearchProjectStatus;
 import com.researchassistant.project.repository.ProjectMembershipRepository;
 import com.researchassistant.project.repository.ResearchProjectRepository;
 import org.springframework.stereotype.Service;
@@ -17,6 +16,8 @@ import java.util.UUID;
 @Service
 @Transactional(readOnly = true)
 public class UsageAggregationService {
+    private final com.researchassistant.document.repository.DocumentRepository documents;
+    private final com.researchassistant.common.storage.StorageObjectRepository storageObjects;
     private final AiRequestRepository aiRequestRepository;
     private final UsageLedgerEntryRepository ledgerRepository;
     private final DocumentVersionRepository documentVersionRepository;
@@ -29,7 +30,11 @@ public class UsageAggregationService {
                                    DocumentVersionRepository documentVersionRepository,
                                    ReportExportJobRepository reportExportJobRepository,
                                    ResearchProjectRepository projectRepository,
-                                   ProjectMembershipRepository membershipRepository) {
+                                   ProjectMembershipRepository membershipRepository,
+                                   com.researchassistant.document.repository.DocumentRepository documents,
+                                   com.researchassistant.common.storage.StorageObjectRepository storageObjects) {
+        this.documents = documents;
+        this.storageObjects = storageObjects;
         this.aiRequestRepository = aiRequestRepository;
         this.ledgerRepository = ledgerRepository;
         this.documentVersionRepository = documentVersionRepository;
@@ -38,6 +43,7 @@ public class UsageAggregationService {
         this.membershipRepository = membershipRepository;
     }
 
+    /** Capacity branches deliberately ignore period dates and never read the period ledger. */
     public long usage(UUID workspaceId, UsageMetricType metric, OffsetDateTime start, OffsetDateTime end, UUID projectId) {
         return switch (metric) {
             case AI_GENERATION_REQUEST -> aiRequestRepository
@@ -45,10 +51,10 @@ public class UsageAggregationService {
                             workspaceId, AiRequestStatus.COMPLETED, start, end);
             case AI_TOTAL_TOKEN -> aiRequestRepository
                     .sumTotalTokensByWorkspaceIdBetweenAndStatus(workspaceId, start, end, AiRequestStatus.COMPLETED);
-            case STORAGE_BYTES -> documentVersionRepository.sumFileSizeBytesByWorkspaceId(workspaceId)
+            case DOCUMENT_COUNT -> documents.countActiveResearchSources(workspaceId);
+            case STORAGE_BYTES -> storageObjects.sumCapacityBytes(workspaceId) + documentVersionRepository.sumFileSizeBytesByWorkspaceId(workspaceId)
                     + reportExportJobRepository.sumFileSizeBytesByWorkspaceId(workspaceId);
-            case PROJECT_COUNT -> projectRepository.countByWorkspaceIdAndStatusNot(workspaceId, ResearchProjectStatus.ARCHIVED);
-            case ACTIVE_PROJECT_COUNT -> projectRepository.countByWorkspaceIdAndStatus(workspaceId, ResearchProjectStatus.ACTIVE);
+            case PROJECT_COUNT, ACTIVE_PROJECT_COUNT -> projectRepository.countCapacityProjects(workspaceId);
             case COLLABORATOR_COUNT -> projectId == null ? 0L : membershipRepository.countByProjectIdAndStatus(projectId, ProjectMembershipStatus.ACTIVE);
             case REPORT_EXPORT -> reportExportJobRepository.countByWorkspaceIdBetween(workspaceId, start, end);
             default -> ledgerRepository.sumQuantity(workspaceId, metric, start, end);

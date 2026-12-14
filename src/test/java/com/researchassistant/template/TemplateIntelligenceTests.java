@@ -18,7 +18,7 @@ import static org.mockito.Mockito.*;
 class TemplateIntelligenceTests {
     Profile profile(AcademicWorkspaceType ws, AcademicProjectType pt) {
         return new Profile(1,List.of(ws),pt==null?List.of():List.of(pt),List.of(),List.of(),List.of(),List.of(),List.of(),
-            ResearchReportType.ACADEMIC_PROJECT_REPORT,List.of(),List.of(),List.of(new Section("testing","System Development","Testing",
+            (ws==AcademicWorkspaceType.COURSEWORK?ResearchReportType.COURSEWORK_REPORT:ws==AcademicWorkspaceType.ACADEMIC_RESEARCH?ResearchReportType.RESEARCH_REPORT:ResearchReportType.ACADEMIC_PROJECT_REPORT),List.of(),List.of(),List.of(new Section("testing","System Development","Testing",
                 SectionSemanticPurpose.TESTING,true,1,List.of("TEST_RESULTS"),List.of(),SectionGenerationPolicy.PROJECT_EVIDENCE_REQUIRED,List.of())),List.of(),List.of());
     }
     ResearchReportTemplate template(AcademicWorkspaceType ws,AcademicProjectType pt) {
@@ -32,13 +32,14 @@ class TemplateIntelligenceTests {
         wrong.setName("Software System Best Match");
         var match=TemplateIntelligenceService.score(good,p,null);var mismatch=TemplateIntelligenceService.score(wrong,p,null);
         assertThat(match.compatibilityScore()).isGreaterThan(mismatch.compatibilityScore());
-        assertThat(match.matchingReasons()).hasSize(2);assertThat(mismatch.warnings()).hasSize(2);
+        assertThat(match.matchingReasons()).hasSize(3);assertThat(mismatch.warnings()).hasSize(3);
         assertThat(mismatch.recommended()).isFalse();
         assertThat(match.missingCompatibilityInformation()).anyMatch(s -> s.contains("Institution"));
     }
     @Test void unknownMetadataNeverFabricatesCompatibility() {
         var t=new ResearchReportTemplate();t.setName("Software");
-        var result=TemplateIntelligenceService.score(t,new ResearchProject(),null);
+        var unknown=new ResearchProject();unknown.setWorkspaceType(null);
+        var result=TemplateIntelligenceService.score(t,unknown,null);
         assertThat(result.recommended()).isFalse();assertThat(result.compatibilityScore()).isZero();
         assertThat(result.missingCompatibilityInformation()).hasSize(9);
     }

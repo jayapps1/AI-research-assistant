@@ -51,6 +51,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Transactional
 class SubscriptionUpgradeIntegrationTests extends IntegrationTestSupport {
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate subscriptionFixtureJdbc;
 
     @Autowired
     private MockMvc mockMvc;
@@ -166,7 +167,7 @@ class SubscriptionUpgradeIntegrationTests extends IntegrationTestSupport {
                     sp.setDescription("Student plan");
                     sp.setStatus(SubscriptionPlanStatus.ACTIVE);
                     sp.setBillingInterval(BillingInterval.MONTHLY);
-                    sp.setPrice(BigDecimal.valueOf(20.00));
+                    sp.setPrice(BigDecimal.valueOf(50.00));
                     sp.setCurrency("GHS");
                     sp.setPubliclyAvailable(true);
                     sp.setDisplayOrder(1);
@@ -181,7 +182,7 @@ class SubscriptionUpgradeIntegrationTests extends IntegrationTestSupport {
                     pp.setDescription("Pro researcher plan");
                     pp.setStatus(SubscriptionPlanStatus.ACTIVE);
                     pp.setBillingInterval(BillingInterval.MONTHLY);
-                    pp.setPrice(BigDecimal.valueOf(100.00));
+                    pp.setPrice(BigDecimal.valueOf(150.00));
                     pp.setCurrency("GHS");
                     pp.setPubliclyAvailable(true);
                     pp.setFeatured(true);
@@ -211,7 +212,7 @@ class SubscriptionUpgradeIntegrationTests extends IntegrationTestSupport {
     }
 
     @Test
-    void studentMonthlyCheckoutUsesAuthoritative26Ghs40And2640MinorUnits() throws Exception {
+    void studentMonthlyCheckoutUsesAuthoritative50GhsAnd5000MinorUnits() throws Exception {
         InitializePaymentRequest request = new InitializePaymentRequest("STUDENT", BillingInterval.MONTHLY);
 
         mockMvc.perform(post("/api/v1/workspaces/{workspaceId}/billing/initialize", workspace.getId())
@@ -228,17 +229,17 @@ class SubscriptionUpgradeIntegrationTests extends IntegrationTestSupport {
                 .get(0);
 
         assertThat(intent.getPlan().getCode()).isEqualTo("STUDENT");
-        // Base: 20.00 + Processing (2%): 0.40 + AI (30%): 6.00 = 26.40 GHS (2640 minor units)
-        assertThat(intent.getExpectedAmount()).isEqualByComparingTo(new BigDecimal("26.40"));
-        assertThat(intent.getBaseAmount()).isEqualByComparingTo(new BigDecimal("20.00"));
-        assertThat(intent.getProcessingFeeAmount()).isEqualByComparingTo(new BigDecimal("0.40"));
-        assertThat(intent.getAiGenerationFeeAmount()).isEqualByComparingTo(new BigDecimal("6.00"));
-        assertThat(intent.getTotalAmount()).isEqualByComparingTo(new BigDecimal("26.40"));
-        assertThat(moneyMinorUnitConverter.toMinorUnits(intent.getExpectedAmount(), intent.getCurrency())).isEqualTo(2640L);
+        // The authoritative GHS 50 plan price is the default checkout total.
+        assertThat(intent.getExpectedAmount()).isEqualByComparingTo(new BigDecimal("50.00"));
+        assertThat(intent.getBaseAmount()).isEqualByComparingTo(new BigDecimal("50.00"));
+        assertThat(intent.getProcessingFeeAmount()).isEqualByComparingTo(new BigDecimal("0.00"));
+        assertThat(intent.getAiGenerationFeeAmount()).isEqualByComparingTo(new BigDecimal("0.00"));
+        assertThat(intent.getTotalAmount()).isEqualByComparingTo(new BigDecimal("50.00"));
+        assertThat(moneyMinorUnitConverter.toMinorUnits(intent.getExpectedAmount(), intent.getCurrency())).isEqualTo(5000L);
     }
 
     @Test
-    void proMonthlyCheckoutUsesAuthoritative132GhsAnd13200MinorUnits() throws Exception {
+    void proMonthlyCheckoutUsesAuthoritative150GhsAnd15000MinorUnits() throws Exception {
         InitializePaymentRequest request = new InitializePaymentRequest("PRO", BillingInterval.MONTHLY);
 
         mockMvc.perform(post("/api/v1/workspaces/{workspaceId}/billing/initialize", workspace.getId())
@@ -255,17 +256,18 @@ class SubscriptionUpgradeIntegrationTests extends IntegrationTestSupport {
                 .get(0);
 
         assertThat(intent.getPlan().getCode()).isEqualTo("PRO");
-        // Base: 100.00 + Processing (2%): 2.00 + AI (30%): 30.00 = 132.00 GHS (13200 minor units)
-        assertThat(intent.getExpectedAmount()).isEqualByComparingTo(new BigDecimal("132.00"));
-        assertThat(intent.getBaseAmount()).isEqualByComparingTo(new BigDecimal("100.00"));
-        assertThat(intent.getProcessingFeeAmount()).isEqualByComparingTo(new BigDecimal("2.00"));
-        assertThat(intent.getAiGenerationFeeAmount()).isEqualByComparingTo(new BigDecimal("30.00"));
-        assertThat(intent.getTotalAmount()).isEqualByComparingTo(new BigDecimal("132.00"));
-        assertThat(moneyMinorUnitConverter.toMinorUnits(intent.getExpectedAmount(), intent.getCurrency())).isEqualTo(13200L);
+        // The authoritative GHS 150 plan price is the default checkout total.
+        assertThat(intent.getExpectedAmount()).isEqualByComparingTo(new BigDecimal("150.00"));
+        assertThat(intent.getBaseAmount()).isEqualByComparingTo(new BigDecimal("150.00"));
+        assertThat(intent.getProcessingFeeAmount()).isEqualByComparingTo(new BigDecimal("0.00"));
+        assertThat(intent.getAiGenerationFeeAmount()).isEqualByComparingTo(new BigDecimal("0.00"));
+        assertThat(intent.getTotalAmount()).isEqualByComparingTo(new BigDecimal("150.00"));
+        assertThat(moneyMinorUnitConverter.toMinorUnits(intent.getExpectedAmount(), intent.getCurrency())).isEqualTo(15000L);
     }
 
     @Test
     void yearlyCheckoutRejectedWhenYearlyPriceNotConfigured() throws Exception {
+        subscriptionFixtureJdbc.update("update subscription_plan_prices set active=false where plan_id=? and billing_interval='YEARLY'",studentPlan.getId());
         InitializePaymentRequest request = new InitializePaymentRequest("STUDENT", BillingInterval.YEARLY);
 
         mockMvc.perform(post("/api/v1/workspaces/{workspaceId}/billing/initialize", workspace.getId())
@@ -296,7 +298,7 @@ class SubscriptionUpgradeIntegrationTests extends IntegrationTestSupport {
 
         BillingPaymentIntent intent = intents.get(0);
         assertThat(intent.getPlan().getCode()).isEqualTo("PRO");
-        assertThat(intent.getExpectedAmount()).isEqualByComparingTo(new BigDecimal("132.00"));
+        assertThat(intent.getExpectedAmount()).isEqualByComparingTo(new BigDecimal("150.00"));
         // After initialization begins, status transitions to PAYMENT_PENDING
         assertThat(intent.getStatus()).isIn(PaymentIntentStatus.OPEN, PaymentIntentStatus.PAYMENT_PENDING);
 
@@ -369,7 +371,7 @@ class SubscriptionUpgradeIntegrationTests extends IntegrationTestSupport {
             BillingPaymentIntent pi = a.getPaymentIntent();
             com.fasterxml.jackson.databind.node.ObjectNode meta =
                     objectMapper.createObjectNode()
-                            .put("internalPaymentIntentId", pi.getId().toString())
+                            .put("purchaseType",pi.getPurchaseType().name()).put("internalPaymentIntentId", pi.getId().toString())
                             .put("internalPaymentAttemptId", a.getId().toString())
                             .put("workspaceId", pi.getWorkspace().getId().toString())
                             .put("planCode", pi.getPlan().getCode())
@@ -423,7 +425,7 @@ class SubscriptionUpgradeIntegrationTests extends IntegrationTestSupport {
             BillingPaymentIntent pi = a.getPaymentIntent();
             com.fasterxml.jackson.databind.node.ObjectNode meta =
                     objectMapper.createObjectNode()
-                            .put("internalPaymentIntentId", pi.getId().toString())
+                            .put("purchaseType",pi.getPurchaseType().name()).put("internalPaymentIntentId", pi.getId().toString())
                             .put("internalPaymentAttemptId", a.getId().toString())
                             .put("workspaceId", pi.getWorkspace().getId().toString())
                             .put("planCode", pi.getPlan().getCode())
@@ -458,7 +460,7 @@ class SubscriptionUpgradeIntegrationTests extends IntegrationTestSupport {
                 .orElseThrow();
         existingSub.setPlan(proPlan);
         existingSub.setBillingInterval(BillingInterval.MONTHLY);
-        java.time.OffsetDateTime now = java.time.OffsetDateTime.now();
+        java.time.OffsetDateTime now = java.time.OffsetDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         java.time.OffsetDateTime initialEnd = now.plusDays(10);
         existingSub.setCurrentPeriodStart(now.minusDays(20));
         existingSub.setCurrentPeriodEnd(initialEnd);
@@ -487,7 +489,7 @@ class SubscriptionUpgradeIntegrationTests extends IntegrationTestSupport {
             BillingPaymentIntent pi = a.getPaymentIntent();
             com.fasterxml.jackson.databind.node.ObjectNode meta =
                     objectMapper.createObjectNode()
-                            .put("internalPaymentIntentId", pi.getId().toString())
+                            .put("purchaseType",pi.getPurchaseType().name()).put("internalPaymentIntentId", pi.getId().toString())
                             .put("internalPaymentAttemptId", a.getId().toString())
                             .put("workspaceId", pi.getWorkspace().getId().toString())
                             .put("planCode", pi.getPlan().getCode())

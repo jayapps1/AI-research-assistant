@@ -83,7 +83,7 @@ public class ProjectEvidenceService {
             String altText,
             User user
     ) {
-        authorizationService.requireProjectMember(projectId, user);
+        authorizationService.requireProjectEditor(projectId, user);
 
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Upload file cannot be empty.");
@@ -181,7 +181,7 @@ public class ProjectEvidenceService {
             CreateStructuredEvidenceRequest request,
             User user
     ) {
-        authorizationService.requireProjectMember(projectId, user);
+        authorizationService.requireProjectEditor(projectId, user);
 
         ResearchProject project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new ResourceNotFoundException("Project not found: " + projectId));
@@ -236,6 +236,9 @@ public class ProjectEvidenceService {
 
         List<ProjectEvidence> evidenceList;
         if (sectionId != null) {
+            ResearchReportSection selected = sectionRepository.findById(sectionId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Report section not found."));
+            requireSectionOwnership(selected, projectId);
             evidenceList = evidenceRepository.findAllBySectionIdOrderByDisplayOrderAscCreatedAtAsc(sectionId);
         } else if (type != null) {
             evidenceList = evidenceRepository.findAllByProjectIdAndEvidenceTypeOrderByDisplayOrderAscCreatedAtAsc(projectId, type);
@@ -270,7 +273,7 @@ public class ProjectEvidenceService {
         ProjectEvidence evidence = evidenceRepository.findById(evidenceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Project evidence not found: " + evidenceId));
 
-        authorizationService.requireProjectMember(evidence.getProject().getId(), user);
+        authorizationService.requireProjectEditor(evidence.getProject().getId(), user);
 
         if (request.caption() != null) evidence.setCaption(request.caption().trim());
         if (request.description() != null) evidence.setDescription(request.description().trim());
@@ -300,7 +303,7 @@ public class ProjectEvidenceService {
         ProjectEvidence evidence = evidenceRepository.findById(evidenceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Project evidence not found: " + evidenceId));
 
-        authorizationService.requireProjectMember(evidence.getProject().getId(), user);
+        authorizationService.requireProjectEditor(evidence.getProject().getId(), user);
 
         if (evidence.getStorageKey() != null) {
             try {
@@ -317,11 +320,16 @@ public class ProjectEvidenceService {
             List<UUID> evidenceIds,
             User user
     ) {
-        authorizationService.requireProjectMember(projectId, user);
+        authorizationService.requireProjectEditor(projectId, user);
 
         List<ProjectEvidence> list = evidenceRepository.findAllByProjectIdOrderByDisplayOrderAscCreatedAtAsc(projectId);
         Map<UUID, ProjectEvidence> map = new HashMap<>();
         for (ProjectEvidence e : list) map.put(e.getId(), e);
+
+        if (evidenceIds.stream().anyMatch(id -> !map.containsKey(id))) {
+            throw new com.researchassistant.common.error.CodedApiException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "TRACEABILITY_CROSS_PROJECT", "Every reordered evidence item must belong to this project.");
+        }
 
         int order = 1;
         for (UUID id : evidenceIds) {

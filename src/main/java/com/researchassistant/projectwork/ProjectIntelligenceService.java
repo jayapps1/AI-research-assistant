@@ -114,14 +114,14 @@ public class ProjectIntelligenceService {
                     case "OBJECTIVES"->gate(key,"Saved aim or objectives",nonblank(p.getResearchAim())||!objectives.isEmpty());
                     case "SCOPE"->gate(key,"Scope or boundaries recorded",brief!=null&&(nonblank(brief.scope())||!brief.scopeBoundaries().isEmpty()));
                     case "REQUIREMENTS"->{var required=requirements.stream().filter(Requirement::required).toList();yield new Check(key,"Required requirements confirmed (legacy notes count as documentation only)",
-                        required.isEmpty()?(fact(facts,"Project Requirements","Functional Requirements","System Requirements")?1:0):(int)required.stream().filter(r->r.status()!=RequirementStatus.PROPOSED).count(),Math.max(1,required.size()));}
+                        required.isEmpty()?0:(int)required.stream().filter(r->r.status()!=RequirementStatus.PROPOSED).count(),Math.max(1,required.size()));}
                     case "DESIGN"->gate(key,"Architecture or design decision recorded",fact(facts,"System Architecture","Architecture Pattern","System Design","Process Design","System Components"));
                     case "DATABASE"->gate(key,"Database schema / entities documented",fact(facts,"Database Entities","Database Relationships","Schema Notes","Database Design","Data Dictionary"));
                     case "IMPLEMENTATION","TESTING"->{
                         var required=relatedRecords.stream().filter(WorkRecord::required).toList();boolean testing=key.equals("TESTING");
-                        int completed=(int)required.stream().filter(r->testing?r.status()==WorkStatus.PASSED&&nonblank(r.actualResult())&&hasEmpiricalEvidence(r,evidence):
+                        int completed=(int)required.stream().filter(r->testing?TestingPolicy.executed(r):
                             (r.status()==WorkStatus.IMPLEMENTED||r.status()==WorkStatus.VERIFIED)&&nonblank(r.implementationNotes())&&hasEmpiricalEvidence(r,evidence)).count();
-                        yield new Check(key,testing?"Required tests passed with actual results and linked evidence":"Required components implemented with notes and linked evidence",completed,Math.max(1,required.size()));
+                        yield new Check(key,testing?"Required tests executed with actual results":"Required components implemented with notes and linked evidence",completed,Math.max(1,required.size()));
                     }
                     case "EVIDENCE"->gate(key,"Project evidence available",evidence.stream().anyMatch(EvidenceSummary::available));
                     case "METHODOLOGY"->gate(key,"Saved methodology documented",fact(facts,"Methodology","Research Design","Development Methodology"));
@@ -135,6 +135,12 @@ public class ProjectIntelligenceService {
                     default->gate(key,"Saved notes / decisions",definition.decisionLabels().stream().anyMatch(label->fact(facts,label)));
                 };checks.add(check);
             }
+            var declaredFacts=workflow.sectionRequirements().stream().filter(t->t.required() && list(module.sectionPurposes()).contains(t.semanticPurpose()) && (!definition.key().equals("DATABASE") || t.heading().toLowerCase(Locale.ROOT).matches(".*(database|schema).*")) && (!definition.key().equals("SYSTEM_DESIGN") || !t.heading().toLowerCase(Locale.ROOT).matches(".*(database|schema).*")))
+                .flatMap(t->list(t.validationPolicy()).stream()).filter(rule->rule.startsWith("FACT:")).map(rule->rule.substring(5).trim()).filter(rule->!rule.isBlank()).distinct().toList();
+            if(!declaredFacts.isEmpty()) {
+                checks.removeIf(c->c.key().equals("DESIGN")||c.key().equals("DATABASE"));
+                for(var label:declaredFacts)checks.add(gate("FACT_"+label,"Required fact: "+label,fact(facts,label)));
+            }
             var evidenceTypes=new LinkedHashSet<>(list(module.expectedEvidenceTypes()));
             for(var target:workflow.sectionRequirements()) {
                 if(target.required()&&list(module.sectionPurposes()).contains(target.semanticPurpose())) {
@@ -142,6 +148,10 @@ public class ProjectIntelligenceService {
                     if(definition.key().equals("SYSTEM_DESIGN")&&target.heading().toLowerCase(Locale.ROOT).contains("database"))continue;
                     evidenceTypes.addAll(list(target.evidenceExpectations()));
                 }
+            }
+            if(definition.editor().equals("TESTING") && (!evidenceTypes.isEmpty() || !definition.evidenceTypes().isEmpty())) {
+                var requiredTests=relatedRecords.stream().filter(WorkRecord::required).toList();
+                checks.add(new Check("TEST_EVIDENCE","Required tests with empirical evidence",(int)requiredTests.stream().filter(t->TestingPolicy.evidence(t,evidence)).count(),Math.max(1,requiredTests.size())));
             }
             for(var type:evidenceTypes) {
                 String canonical=switch(type){case "TEST_RESULTS"->"TEST_RESULT";case "IMPLEMENTATION_SCREENSHOT"->"SCREENSHOT";case "SCHEMA_DIAGRAM"->"ER_DIAGRAM";default->type;};
@@ -151,8 +161,10 @@ public class ProjectIntelligenceService {
             }
             var missing=checks.stream().filter(c->c.completed()<c.total()).map(c->c.label()+" ("+c.completed()+"/"+c.total()+")").collect(Collectors.toCollection(ArrayList::new));
             boolean failed=definition.editor().equals("TESTING")&&relatedRecords.stream().anyMatch(r->r.status()==WorkStatus.FAILED||r.status()==WorkStatus.BLOCKED);
+            if(requirements.isEmpty() && definition.key().equals("REQUIREMENTS") && fact(facts,"Project Requirements","Functional Requirements","System Requirements"))missing.add("LEGACY_DOCUMENTATION_AVAILABLE: review legacy prose and explicitly create structured requirements.");
             if(failed)missing.add("Failed or blocked tests require review; results were not changed automatically.");
-            var status=status(checks,failed);
+            var status=status(checks,false);
+            if(failed && status==ModuleStatus.COMPLETE)status=ModuleStatus.COMPLETED_WITH_FAILURES;
             boolean started=switch(definition.editor()) {
                 case "REQUIREMENTS"->!requirements.isEmpty();
                 case "IMPLEMENTATION","TESTING"->!relatedRecords.isEmpty();

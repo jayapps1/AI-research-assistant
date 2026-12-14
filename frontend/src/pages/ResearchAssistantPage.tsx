@@ -1598,7 +1598,7 @@ function BuyAiCreditsModal({ open, onClose, workspaceId }: { open: boolean; onCl
                   type="button"
                   variant="primary"
                   disabled={purchaseMutation.isPending}
-                  onClick={() => purchaseMutation.mutate(pack.id)}
+                  onClick={() => purchaseMutation.mutate(pack.code)}
                 >
                   {purchaseMutation.isPending ? 'Processing...' : 'Buy with Paystack'}
                 </Button>

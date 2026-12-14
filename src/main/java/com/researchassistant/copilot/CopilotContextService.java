@@ -58,7 +58,7 @@ public class CopilotContextService {
         var tests=records.stream().filter(w->w.kind()==RecordKind.TEST_CASE).toList();
         Set<UUID> evidenceIds=new HashSet<>(list(input.evidenceIds()));records.forEach(w->evidenceIds.addAll(w.evidenceIds()));
         var evidence=summary.evidence().stream().filter(e->evidenceIds.contains(e.id())||sectionIds.contains(e.sectionId())||(module!=null&&module.editor().equals("EVIDENCE"))).limit(30).toList();
-        int executed=(int)tests.stream().filter(t->t.actualResult()!=null&&!t.actualResult().isBlank()&&Set.of(WorkStatus.PASSED,WorkStatus.FAILED).contains(t.status())).count();
+        int executed=(int)tests.stream().filter(com.researchassistant.projectwork.TestingPolicy::executed).count();
         var testing=new TestSummary(tests.size(),executed,(int)tests.stream().filter(t->t.status()==WorkStatus.PASSED&&t.actualResult()!=null&&!t.actualResult().isBlank()).count(),(int)tests.stream().filter(t->t.status()==WorkStatus.FAILED&&t.actualResult()!=null&&!t.actualResult().isBlank()).count(),tests.size()-executed,(int)tests.stream().filter(t->evidence.stream().anyMatch(e->t.evidenceIds().contains(e.id())&&e.available()&&e.empirical())).count());
         var requirements=summary.requirements().stream().filter(r->input.requirementId()!=null?r.id().equals(input.requirementId()):objective!=null?r.linkedObjectiveIds().contains(objective.id()):module!=null&&module.editor().equals("REQUIREMENTS")).limit(20).toList();
         var facts=new ArrayList<Fact>();

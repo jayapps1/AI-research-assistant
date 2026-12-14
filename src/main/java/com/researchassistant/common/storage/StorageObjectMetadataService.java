@@ -8,13 +8,16 @@ import java.util.UUID;
 @Service
 public class StorageObjectMetadataService {
 
+    private final com.researchassistant.usage.QuotaService quotas;
     private final StorageObjectRepository repository;
     private final ObjectStorageService objectStorageService;
 
     public StorageObjectMetadataService(
             StorageObjectRepository repository,
-            ObjectStorageService objectStorageService
+            ObjectStorageService objectStorageService,
+            com.researchassistant.usage.QuotaService quotas
     ) {
+        this.quotas = quotas;
         this.repository = repository;
         this.objectStorageService = objectStorageService;
     }
@@ -32,6 +35,10 @@ public class StorageObjectMetadataService {
             long sizeBytes,
             String checksumSha256
     ) {
+        if (workspaceId != null && !storageKey.contains("/temporary-visuals/")) {
+            quotas.requireWithinQuota(workspaceId, com.researchassistant.subscription.PlanFeature.STORAGE,
+                    com.researchassistant.usage.UsageMetricType.STORAGE_BYTES, sizeBytes);
+        }
         StorageObjectEntity object = new StorageObjectEntity();
         object.setOwnerUserId(ownerUserId);
         object.setWorkspaceId(workspaceId);
@@ -52,6 +59,11 @@ public class StorageObjectMetadataService {
     public StorageObjectEntity markAvailable(UUID storageObjectId, StoredObject stored) {
         StorageObjectEntity object = repository.findById(storageObjectId)
                 .orElseThrow(() -> new StorageException("STORAGE_METADATA_NOT_FOUND", "Storage metadata was not found."));
+        long growth = stored.sizeBytes() - object.getSizeBytes();
+        if (growth > 0 && object.getWorkspaceId() != null && !object.getStorageKey().contains("/temporary-visuals/")) {
+            quotas.requireWithinQuota(object.getWorkspaceId(), com.researchassistant.subscription.PlanFeature.STORAGE,
+                    com.researchassistant.usage.UsageMetricType.STORAGE_BYTES, growth);
+        }
         object.setProviderFileId(stored.providerFileId());
         object.setProviderParentId(stored.providerParentId());
         object.setSizeBytes(stored.sizeBytes());

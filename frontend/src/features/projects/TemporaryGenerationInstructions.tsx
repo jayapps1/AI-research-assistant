@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Button } from '../../components/ui';
 import { filterCommands, getAllCommands, type AcademicCommandDefinition } from './AcademicCommandRegistry';
@@ -10,11 +10,12 @@ export interface TemporaryGenerationInstructionsProps {
   value: string; onChange: (value: string) => void; sectionPurpose?: string;
   guidance?: SectionGuidance; commands?: AcademicCommandDefinition[]; disabled?: boolean;
 }
-function InstructionMenu({ label, children, disabled }: { label: string; children: React.ReactNode; disabled?: boolean }) {
+function InstructionMenu({ label, children, disabled, focusTarget }: { label: string; children: React.ReactNode; disabled?: boolean; focusTarget?: { current: HTMLTextAreaElement | null } }) {
   return <DropdownMenu.Root modal={false}>
     <DropdownMenu.Trigger asChild><Button type="button" variant="secondary" disabled={disabled} className="instruction-menu-trigger">{label} <span aria-hidden="true">{'\u25be'}</span></Button></DropdownMenu.Trigger>
     <DropdownMenu.Portal>
       <DropdownMenu.Content className="instruction-menu" aria-label={label} sideOffset={6} collisionPadding={12} loop
+        onCloseAutoFocus={e=>{if(focusTarget?.current===document.activeElement)e.preventDefault();}}
         onMouseDown={e => e.stopPropagation()} onKeyDown={e => { if(e.key==='Escape')e.stopPropagation(); }}>
         {children}
       </DropdownMenu.Content>
@@ -23,6 +24,7 @@ function InstructionMenu({ label, children, disabled }: { label: string; childre
 }
 export function TemporaryGenerationInstructions({ value, onChange, sectionPurpose, guidance, commands=[], disabled, visualReferences }: TemporaryGenerationInstructionsProps) {
   const input=useRef<HTMLTextAreaElement>(null);
+  const pendingSelection=useRef<{ value: string; position: number } | null>(null);
   const id=useId();
   const [autocomplete,setAutocomplete]=useState(false);
   const [query,setQuery]=useState('');
@@ -31,6 +33,17 @@ export function TemporaryGenerationInstructions({ value, onChange, sectionPurpos
   const supported=getAllCommands(commands);
   const filtered=filterCommands(commands,query);
   const suggestions=guidance?.temporarySuggestions ?? fallback.suggestionChips ?? [];
+  useLayoutEffect(()=>{
+    const selection=pendingSelection.current;
+    if(selection?.value!==value)return;
+    pendingSelection.current=null;
+    input.current?.focus();
+    input.current?.setSelectionRange(selection.position,selection.position);
+  },[value]);
+  const commitInsertion=(next: string,position: number)=>{
+    if(next===value){pendingSelection.current=null;input.current?.focus();input.current?.setSelectionRange(position,position);}
+    else {pendingSelection.current={value:next,position};onChange(next);}
+  };
   const insert=(command: string) => {
     const field=input.current;
     const pos=field?.selectionStart ?? value.length;
@@ -39,18 +52,16 @@ export function TemporaryGenerationInstructions({ value, onChange, sectionPurpos
     const preceding=partial ? before.slice(0,partial.index)+(partial[0].startsWith('\n')?'\n':'') : before;
     const prefix=preceding && !preceding.endsWith('\n') ? `${preceding}\n` : preceding;
     const next=`${prefix}${command}${after ? `\n${after}` : ''}`;
-    onChange(next); setAutocomplete(false);
-    requestAnimationFrame(() => { field?.focus();field?.setSelectionRange(prefix.length+command.length,prefix.length+command.length); });
+    commitInsertion(next,prefix.length+command.length);setAutocomplete(false);
   };
   const addSuggestion=(text: string) => {
     if(value.split(/\r?\n/).some(line => line.trim().toLowerCase()===text.trim().toLowerCase()))return;
     const next=value.trim() ? `${value.trimEnd()}\n${text}` : text;
-    onChange(next);
-    requestAnimationFrame(() => { input.current?.focus();input.current?.setSelectionRange(next.length,next.length); });
+    commitInsertion(next,next.length);
   };
   return <section className="generation-instructions" aria-label="Generation guidance">
     <div className="instruction-heading"><label htmlFor={id}>Temporary generation instructions <span className="muted">(current generation only)</span></label>
-      <InstructionMenu label="Suggestions" disabled={disabled}>
+      <InstructionMenu label="Suggestions" disabled={disabled} focusTarget={input}>
         {suggestions.map(text => <DropdownMenu.Item key={text} className="instruction-menu-item" disabled={value.split(/\r?\n/).some(line=>line.trim().toLowerCase()===text.trim().toLowerCase())} onSelect={()=>addSuggestion(text)}>{text}</DropdownMenu.Item>)}
       </InstructionMenu>
     </div>
@@ -76,7 +87,7 @@ export function TemporaryGenerationInstructions({ value, onChange, sectionPurpos
     <div className="instruction-quick-insert" aria-label="Quick insert">
       <span className="muted">Quick insert</span>
       {supported.filter(c=>c.primaryVisible).map(c=><Button key={c.command} type="button" variant="secondary" disabled={disabled} title={c.description} onClick={()=>insert(c.command)}>{c.command}</Button>)}
-      {supported.some(c=>!c.primaryVisible) && <InstructionMenu label="More commands" disabled={disabled}>
+      {supported.some(c=>!c.primaryVisible) && <InstructionMenu label="More commands" disabled={disabled} focusTarget={input}>
         {supported.filter(c=>!c.primaryVisible).map(c=><DropdownMenu.Item key={c.command} className="instruction-menu-item" onSelect={()=>insert(c.command)}>
           <span><strong>{c.command}</strong> / {c.label}</span><small>{c.description}</small>
         </DropdownMenu.Item>)}

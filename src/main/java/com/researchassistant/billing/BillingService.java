@@ -28,13 +28,12 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.HexFormat;
 import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 @Service
 @Transactional
 public class BillingService {
-    private static final Logger log = LoggerFactory.getLogger(BillingService.class);
+    @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager settlementEntityManager;
+    @org.springframework.beans.factory.annotation.Autowired private com.researchassistant.billing.promotion.PromotionService promotions;
     private final WorkspaceRepository workspaceRepository;
     private final SubscriptionPlanRepository planRepository;
     private final WorkspaceSubscriptionRepository subscriptionRepository;
@@ -91,7 +90,12 @@ public class BillingService {
     }
 
     public PaymentAttemptInitializationResponse initializeIntent(UUID workspaceId, User user, String planCode, BillingInterval interval, String idempotencyKey) {
-        PaymentAttemptInitializationResponse idempotent = existingIdempotentResponse("INITIALIZE", idempotencyKey);
+        return initializeIntent(workspaceId,user,planCode,interval,idempotencyKey,null);
+    }
+    public PaymentAttemptInitializationResponse initializeIntent(UUID workspaceId, User user, String planCode, BillingInterval interval, String idempotencyKey, String promotionCode) {
+        String promotionScope=promotionCode==null||promotionCode.isBlank()?"":":"+java.util.UUID.nameUUIDFromBytes(com.researchassistant.billing.promotion.PromotionService.normalize(promotionCode).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        subscriptionChangeService.lockWorkspace(workspaceId);
+        PaymentAttemptInitializationResponse idempotent = existingIdempotentResponse("INITIALIZE:"+workspaceId+":"+user.getId()+":"+planCode+":"+interval+promotionScope, idempotencyKey);
         if (idempotent != null) return idempotent;
         Workspace workspace = workspaceRepository.findById(workspaceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Workspace not found."));
@@ -124,12 +128,13 @@ public class BillingService {
 
         BillingDtos.PlanPriceBreakdownResponse breakdown = priceCalculator.calculate(plan.getCode(), interval, authoritativeBaseAmount, authoritativeCurrency);
 
-        if (breakdown.totalAmount().signum() <= 0 || interval == BillingInterval.NONE) {
-            WorkspaceSubscription subscription = subscriptionChangeService.activatePlan(workspaceId, plan.getCode(), BillingInterval.NONE, null, user.getId(), "FREE_ACTIVATED", SubscriptionAccessSource.FREE_DEFAULT);
-            return new PaymentAttemptInitializationResponse(subscription.getId(), null, 0, null, "FREE", PaymentAttemptStatus.SUCCESS);
-        }
+        WorkspaceSubscription baseline = subscriptionChangeService.validateCheckout(workspaceId, plan, interval, user.getId());
+        if (breakdown.totalAmount().signum() <= 0 || interval == BillingInterval.NONE)
+            throw new IllegalArgumentException("Paid checkout requires a positive amount and a paid billing interval.");
         BillingPaymentIntent intent = new BillingPaymentIntent();
+        intent.setCreatedAt(subscriptionChangeService.now());
         intent.setWorkspace(workspace);
+        intent.setSubscriptionId(baseline.getId());
         intent.setInitiatedBy(user);
         intent.setPlan(plan);
         intent.setBillingInterval(interval);
@@ -140,12 +145,15 @@ public class BillingService {
         intent.setExpectedAmount(breakdown.totalAmount());
         intent.setCurrency(breakdown.currency());
         intent.setStatus(PaymentIntentStatus.OPEN);
-        intent.setExpiresAt(OffsetDateTime.now().plus(paymentProperties.intentTtl()));
+        intent.setExpiresAt(subscriptionChangeService.now().plus(paymentProperties.intentTtl()));
+        if (breakdown.processingAmount().signum()!=0 || breakdown.aiGenerationAmount().signum()!=0)
+            throw new IllegalStateException("Subscription checkout must use the configured Sprint 1 price without additional surcharges.");
+        promotions.apply(intent,promotionCode,user);
         intent = intentRepository.saveAndFlush(intent);
         auditEventService.record(user.getId(), "USER", workspace, null, AuditEventType.PAYMENT_INTENT_CREATED,
                 "BillingPaymentIntent", intent.getId(), "{\"plan\":\"" + plan.getCode() + "\",\"base\":" + breakdown.baseAmount() + ",\"total\":" + breakdown.totalAmount() + ",\"interval\":\"" + interval + "\"}");
         PaymentAttemptInitializationResponse response = initializeAttempt(intent, user, false);
-        saveIdempotent("INITIALIZE", idempotencyKey, user, response);
+        saveIdempotent("INITIALIZE:"+workspaceId+":"+user.getId()+":"+planCode+":"+interval+promotionScope, idempotencyKey, user, response);
         return response;
     }
 
@@ -165,7 +173,10 @@ public class BillingService {
     }
 
     public PaymentAttemptInitializationResponse retry(UUID paymentIntentId, User user, String idempotencyKey) {
-        PaymentAttemptInitializationResponse idempotent = existingIdempotentResponse("RETRY:" + paymentIntentId, idempotencyKey);
+        BillingPaymentIntent preliminary = intentRepository.findById(paymentIntentId).orElseThrow(() -> new ResourceNotFoundException("Payment intent not found."));
+        subscriptionChangeService.lockWorkspace(preliminary.getWorkspace().getId());
+        settlementEntityManager.refresh(preliminary);
+        PaymentAttemptInitializationResponse idempotent = existingIdempotentResponse("RETRY:" + paymentIntentId+":"+user.getId(), idempotencyKey);
         if (idempotent != null) return idempotent;
         BillingPaymentIntent intent = intentRepository.findByIdForUpdate(paymentIntentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment intent not found."));
@@ -173,22 +184,43 @@ public class BillingService {
             throw new IllegalStateException("Only the initiating user may retry this payment.");
         }
         if (intent.getStatus() == PaymentIntentStatus.PAID) throw new IllegalStateException("Payment intent is already paid.");
-        if (intent.getExpiresAt() != null && !intent.getExpiresAt().isAfter(OffsetDateTime.now())) {
+        if (intent.getExpiresAt() != null && !intent.getExpiresAt().isAfter(subscriptionChangeService.now())) {
             intent.setStatus(PaymentIntentStatus.EXPIRED);
             throw new IllegalStateException("Payment intent has expired. Create a new payment intent for current pricing.");
         }
         PaymentAttempt latest = attemptRepository.findFirstByPaymentIntentIdOrderByAttemptNumberDesc(paymentIntentId)
                 .orElseThrow(() -> new IllegalStateException("Payment intent has no attempt to retry."));
         if (!isRetryable(latest)) throw new IllegalStateException("Latest payment attempt is still active or not retryable.");
-        if (latest.getCompletedAt() != null && latest.getCompletedAt().plus(paymentProperties.retryCooldown()).isAfter(OffsetDateTime.now())) {
+        if (latest.getCompletedAt() != null && latest.getCompletedAt().plus(paymentProperties.retryCooldown()).isAfter(subscriptionChangeService.now())) {
             throw new IllegalStateException("Retry cooldown is still active.");
         }
         if (attemptRepository.countByPaymentIntentId(paymentIntentId) >= paymentProperties.maxAttemptsPerIntent()) {
             throw new IllegalStateException("Maximum payment attempts reached for this intent.");
         }
+        promotions.reserveRetry(intent);
         PaymentAttemptInitializationResponse response = initializeAttempt(intent, user, true);
-        saveIdempotent("RETRY:" + paymentIntentId, idempotencyKey, user, response);
+        saveIdempotent("RETRY:" + paymentIntentId+":"+user.getId(), idempotencyKey, user, response);
         return response;
+    }
+
+    public UUID transactionWorkspace(UUID transactionId) {
+        return transactionRepository.findById(transactionId).orElseThrow(()->new ResourceNotFoundException("Payment transaction not found.")).getWorkspace().getId();
+    }
+
+    @Transactional(readOnly=true)
+    public UUID intentWorkspace(UUID id) {
+        return intentRepository.findById(id).orElseThrow(()->new ResourceNotFoundException("Payment intent not found.")).getWorkspace().getId();
+    }
+
+    @Transactional(readOnly=true)
+    public UUID attemptWorkspace(UUID id) {
+        return attemptRepository.findById(id).orElseThrow(()->new ResourceNotFoundException("Payment attempt not found.")).getPaymentIntent().getWorkspace().getId();
+    }
+
+    public UUID attemptWorkspaceByReference(String reference) {
+        return attemptRepository.findByInternalReference(reference)
+            .or(()->attemptRepository.findByProviderAndEnvironmentAndProviderReference(PaymentProviderType.PAYSTACK,paymentProvider.environment(),reference))
+            .orElseThrow(()->new ResourceNotFoundException("Payment attempt not found.")).getPaymentIntent().getWorkspace().getId();
     }
 
     public PaymentTransaction verify(UUID transactionId, User actor) {
@@ -218,10 +250,14 @@ public class BillingService {
     public PaymentAttempt verifyAttempt(UUID attemptId, UUID actorId) {
         PaymentAttempt attempt = attemptRepository.findById(attemptId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment attempt not found."));
+        subscriptionChangeService.lockWorkspace(attempt.getPaymentIntent().getWorkspace().getId());
+        settlementEntityManager.refresh(attempt);
+        BillingPaymentIntent lockedIntent = intentRepository.findByIdForUpdate(attempt.getPaymentIntent().getId()).orElseThrow();
+        settlementEntityManager.refresh(lockedIntent);
         if (attempt.getStatus() == PaymentAttemptStatus.SUCCESS && attempt.getProviderVerifiedAt() != null) return attempt;
         PaystackVerificationResponse response = paymentProvider.verify(attempt.getInternalReference());
-        PaystackVerificationData data = response == null ? null : response.data();
-        attempt.setProviderVerifiedAt(OffsetDateTime.now());
+        PaystackVerificationData data = response == null || !response.status() ? null : response.data();
+        attempt.setProviderVerifiedAt(subscriptionChangeService.now());
         if (data == null) {
             attempt.setStatus(PaymentAttemptStatus.VERIFICATION_FAILED);
             attempt.setFailureCode("VERIFICATION_FAILED");
@@ -233,14 +269,24 @@ public class BillingService {
         attempt.setProviderStatus(data.status());
         if (!"success".equalsIgnoreCase(data.status())) {
             if ("pending".equalsIgnoreCase(data.status()) || "ongoing".equalsIgnoreCase(data.status()) || "processing".equalsIgnoreCase(data.status())) {
+                if (!attempt.getInternalReference().equals(data.reference()) || data.amount()==null
+                        || data.amount()!=moneyMinorUnitConverter.toMinorUnits(attempt.getExpectedAmount(),attempt.getCurrency())
+                        || !attempt.getCurrency().equalsIgnoreCase(data.currency()) || !attemptMetadataMatches(attempt,data)) {
+                    attempt.setStatus(PaymentAttemptStatus.VERIFICATION_FAILED);
+                    attempt.setFailureCode("VERIFICATION_MISMATCH");
+                    return attempt;
+                }
                 attempt.setStatus(PaymentAttemptStatus.PENDING);
                 attempt.getPaymentIntent().setStatus(PaymentIntentStatus.PAYMENT_PENDING);
             } else {
                 attempt.setStatus(PaymentAttemptStatus.FAILED);
-                attempt.setCompletedAt(OffsetDateTime.now());
+                attempt.setCompletedAt(subscriptionChangeService.now());
                 attempt.setFailureCode("PAYMENT_NOT_SUCCESSFUL");
                 attempt.setFailureMessageSafe(PaymentFailureCategory.PAYMENT_DECLINED.name());
                 notifyPayment(attempt, NotificationType.PAYMENT_RETRY_AVAILABLE, "Payment retry available", "Your payment was not completed. You may try again.");
+                promotions.releaseFailed(attempt.getPaymentIntent());
+                // A known failed renewal can no longer support grace. Valid unexpired periods remain untouched.
+                subscriptionChangeService.reconcile(attempt.getPaymentIntent().getWorkspace().getId());
             }
             return attempt;
         }
@@ -250,7 +296,7 @@ public class BillingService {
                 || !attempt.getCurrency().equalsIgnoreCase(data.currency())
                 || !attemptMetadataMatches(attempt, data)) {
             attempt.setStatus(PaymentAttemptStatus.VERIFICATION_FAILED);
-            attempt.setCompletedAt(OffsetDateTime.now());
+            attempt.setCompletedAt(subscriptionChangeService.now());
             attempt.setFailureCode("VERIFICATION_MISMATCH");
             attempt.setFailureMessageSafe(PaymentFailureCategory.VERIFICATION_FAILED.name());
             auditEventService.record(actorId, "USER", attempt.getPaymentIntent().getWorkspace(), null, AuditEventType.PAYMENT_ATTEMPT_FAILED,
@@ -281,11 +327,9 @@ public class BillingService {
                 .orElseThrow(() -> new ResourceNotFoundException("Payment attempt not found with reference: " + trimmed));
 
         if (attempt.getStatus() == PaymentAttemptStatus.PENDING || attempt.getStatus() == PaymentAttemptStatus.CREATED) {
-            try {
-                attempt = verifyAttempt(attempt.getId(), actorId);
-            } catch (Exception e) {
-                log.warn("Payment auto-verification failed for attempt {}: {}", attempt.getId(), e.getMessage());
-            }
+            // Do not swallow settlement exceptions inside this transaction: payment, access,
+            // promo redemption and wallet changes must all roll back and remain safely retryable.
+            attempt = verifyAttempt(attempt.getId(), actorId);
         }
         return toDetailResponse(attempt);
     }
@@ -322,7 +366,8 @@ public class BillingService {
                 isRetryable(attempt),
                 attempt.getCreatedAt(),
                 attempt.getCompletedAt(),
-                attempt.getProviderVerifiedAt()
+                attempt.getProviderVerifiedAt(), attempt.getEnvironment(), intent.getPurchaseType(),
+                intent.getStatus(), attempt.isRequiresReview() || intent.getStatus()==PaymentIntentStatus.REQUIRES_REVIEW
         );
     }
 
@@ -330,11 +375,13 @@ public class BillingService {
         PaymentTransaction transaction = transactionRepository.findByInternalReference(reference)
                 .orElseGet(() -> transactionRepository.findByProviderAndEnvironmentAndProviderReference(PaymentProviderType.PAYSTACK, paymentProvider.environment(), reference)
                         .orElseThrow(() -> new ResourceNotFoundException("Payment transaction not found.")));
+        subscriptionChangeService.lockWorkspace(transaction.getWorkspace().getId());
+        settlementEntityManager.refresh(transaction);
         if (transaction.getStatus() == PaymentTransactionStatus.SUCCESS) {
             return transaction;
         }
         PaystackVerificationResponse response = paymentProvider.verify(transaction.getInternalReference());
-        PaystackVerificationData data = response == null ? null : response.data();
+        PaystackVerificationData data = response == null || !response.status() ? null : response.data();
         long expected = moneyMinorUnitConverter.toMinorUnits(transaction.getAmount(), transaction.getCurrency());
         if (data == null || !"success".equalsIgnoreCase(data.status())
                 || !transaction.getInternalReference().equals(data.reference())
@@ -347,14 +394,24 @@ public class BillingService {
                     "PaymentTransaction", transaction.getId(), "{\"reason\":\"VERIFICATION_MISMATCH\",\"expectedMinorUnits\":" + expected + ",\"receivedMinorUnits\":" + (data == null ? null : data.amount()) + "}");
             return transaction;
         }
-        OffsetDateTime now = OffsetDateTime.now();
+        OffsetDateTime now = subscriptionChangeService.now();
         transaction.setStatus(PaymentTransactionStatus.SUCCESS);
         transaction.setVerifiedAt(now);
         transaction.setCompletedAt(now);
-        subscriptionChangeService.activatePlan(transaction.getWorkspace().getId(), transaction.getPlanCode(),
-                transaction.getBillingInterval(), transaction.getProviderReference(), actorId, "PAYMENT_SUCCESS", SubscriptionAccessSource.PAID);
+        BillingPaymentIntent legacyTarget=new BillingPaymentIntent();
+        legacyTarget.setWorkspace(transaction.getWorkspace());
+        legacyTarget.setPlan(planRepository.findByCodeIgnoreCase(transaction.getPlanCode()).orElseThrow());
+        legacyTarget.setBillingInterval(transaction.getBillingInterval());
+        if(subscriptionChangeService.canSettle(legacyTarget)) {
+            subscriptionChangeService.activatePlan(transaction.getWorkspace().getId(), transaction.getPlanCode(),
+                    transaction.getBillingInterval(), transaction.getInternalReference(), actorId, "PAYMENT_SUCCESS", SubscriptionAccessSource.PAID);
+        } else {
+            transaction.setFailureCode("OBSOLETE_SUBSCRIPTION_CHECKOUT_REQUIRES_REVIEW");
+            auditEventService.record(actorId,"USER",transaction.getWorkspace(),null,AuditEventType.PAYMENT_DUPLICATE_SUCCESS_DETECTED,
+                    "PaymentTransaction",transaction.getId(),"{\"reason\":\"OBSOLETE_SUBSCRIPTION_CHECKOUT\"}");
+        }
         auditEventService.record(actorId, "USER", transaction.getWorkspace(), null, AuditEventType.PAYMENT_SUCCESS,
-                "PaymentTransaction", transaction.getId(), "{\"environment\":\"TEST\"}");
+                "PaymentTransaction", transaction.getId(), "{\"environment\":\""+paymentProvider.environment()+"\"}");
         return transaction;
     }
 
@@ -383,30 +440,36 @@ public class BillingService {
     }
 
     private boolean attemptMetadataMatches(PaymentAttempt attempt, PaystackVerificationData data) {
-        if (data.metadata() == null || data.metadata().isNull() || data.metadata().isMissingNode()) return false;
-        BillingPaymentIntent intent = attempt.getPaymentIntent();
-        if (intent.getPurchaseType() == BillingPurchaseType.AI_CREDIT_PACK) {
-            boolean baseMatch = intent.getId().toString().equals(data.metadata().path("internalPaymentIntentId").asText())
-                    && attempt.getId().toString().equals(data.metadata().path("internalPaymentAttemptId").asText())
-                    && intent.getWorkspace().getId().toString().equals(data.metadata().path("workspaceId").asText());
-            if (!baseMatch) return false;
-            String packCode = data.metadata().path("packCode").asText();
-            if (packCode != null && !packCode.isBlank() && intent.getAiCreditPurchase() != null) {
-                return intent.getAiCreditPurchase().getPackCode().equalsIgnoreCase(packCode);
-            }
-            return true;
+        if (data.metadata() == null || !data.metadata().isObject()) return false;
+        BillingPaymentIntent intent=attempt.getPaymentIntent();
+        var metadata=data.metadata();
+        // Provider metadata must bind this exact attempt to its stored purchase. Missing pack
+        // or purchase-type fields cannot be treated as a match, even after an amount match.
+        if (!intent.getId().toString().equals(metadata.path("internalPaymentIntentId").asText())
+                || !attempt.getId().toString().equals(metadata.path("internalPaymentAttemptId").asText())
+                || !intent.getWorkspace().getId().toString().equals(metadata.path("workspaceId").asText())
+                || !intent.getPurchaseType().name().equals(metadata.path("purchaseType").asText())
+                || attempt.getExpectedAmount().compareTo(intent.getExpectedAmount())!=0
+                || !attempt.getCurrency().equalsIgnoreCase(intent.getCurrency())
+                || attempt.getEnvironment()!=paymentProvider.environment()) return false;
+        if(intent.getPurchaseType()==BillingPurchaseType.AI_CREDIT_PACK) {
+            var purchase=intent.getAiCreditPurchase();
+            return purchase!=null && intent.getPlan()==null
+                    && purchase.getWorkspace().getId().equals(intent.getWorkspace().getId())
+                    && purchase.getPackCode().equalsIgnoreCase(metadata.path("packCode").asText())
+                    && purchase.getPriceAmount().compareTo(intent.getExpectedAmount())==0
+                    && purchase.getCurrency().equalsIgnoreCase(intent.getCurrency());
         }
-        return intent.getId().toString().equals(data.metadata().path("internalPaymentIntentId").asText())
-                && attempt.getId().toString().equals(data.metadata().path("internalPaymentAttemptId").asText())
-                && intent.getWorkspace().getId().toString().equals(data.metadata().path("workspaceId").asText())
-                && (intent.getPlan() == null || intent.getPlan().getCode().equalsIgnoreCase(data.metadata().path("planCode").asText()))
-                && (intent.getBillingInterval() == null || intent.getBillingInterval().name().equalsIgnoreCase(data.metadata().path("billingInterval").asText()));
+        return intent.getPlan()!=null && intent.getAiCreditPurchase()==null && intent.getBillingInterval()!=null
+                && intent.getPlan().getCode().equalsIgnoreCase(metadata.path("planCode").asText())
+                && intent.getBillingInterval().name().equalsIgnoreCase(metadata.path("billingInterval").asText());
     }
 
     private PaymentAttemptInitializationResponse initializeAttempt(BillingPaymentIntent intent, User user, boolean retry) {
         int attemptNumber = intent.getNextAttemptNumber();
         intent.setNextAttemptNumber(attemptNumber + 1);
         PaymentAttempt attempt = new PaymentAttempt();
+        attempt.setCreatedAt(subscriptionChangeService.now());
         attempt.setPaymentIntent(intent);
         attempt.setEnvironment(paymentProvider.environment());
         attempt.setInternalReference(generateReference());
@@ -414,12 +477,12 @@ public class BillingService {
         attempt.setCurrency(intent.getCurrency());
         attempt.setAttemptNumber(attemptNumber);
         attempt.setStatus(PaymentAttemptStatus.CREATED);
-        attempt.setExpiresAt(OffsetDateTime.now().plus(paymentProperties.attemptTtl()));
+        attempt.setExpiresAt(subscriptionChangeService.now().plus(paymentProperties.attemptTtl()));
         attempt = attemptRepository.saveAndFlush(attempt);
         PaystackInitializeResponse response = paymentProvider.initialize(attempt, intent.getPlan());
         if (response == null || !response.status() || response.data() == null) {
             attempt.setStatus(PaymentAttemptStatus.FAILED);
-            attempt.setCompletedAt(OffsetDateTime.now());
+            attempt.setCompletedAt(subscriptionChangeService.now());
             attempt.setFailureCode("INITIALIZE_FAILED");
             attempt.setFailureMessageSafe(PaymentFailureCategory.PROVIDER_UNAVAILABLE.name());
             notifyPayment(attempt, NotificationType.PAYMENT_FAILED, "Payment failed", "Payment initialization failed.");
@@ -428,12 +491,12 @@ public class BillingService {
         attempt.setProviderReference(response.data().reference());
         attempt.setAuthorizationUrl(response.data().authorizationUrl());
         attempt.setAccessCode(response.data().accessCode());
-        attempt.setInitializedAt(OffsetDateTime.now());
+        attempt.setInitializedAt(subscriptionChangeService.now());
         attempt.setStatus(PaymentAttemptStatus.PENDING);
         intent.setStatus(PaymentIntentStatus.PAYMENT_PENDING);
         auditEventService.record(user.getId(), "USER", intent.getWorkspace(), null,
                 retry ? AuditEventType.PAYMENT_RETRY_INITIALIZED : AuditEventType.PAYMENT_INITIALIZED,
-                "PaymentAttempt", attempt.getId(), "{\"environment\":\"TEST\"}");
+                "PaymentAttempt", attempt.getId(), "{\"environment\":\""+paymentProvider.environment()+"\"}");
         return new PaymentAttemptInitializationResponse(intent.getId(), attempt.getId(), attempt.getAttemptNumber(),
                 attempt.getAuthorizationUrl(), attempt.getInternalReference(), attempt.getStatus());
     }
@@ -442,21 +505,37 @@ public class BillingService {
         BillingPaymentIntent intent = intentRepository.findByIdForUpdate(attempt.getPaymentIntent().getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Payment intent not found."));
         attempt.setStatus(PaymentAttemptStatus.SUCCESS);
-        attempt.setCompletedAt(OffsetDateTime.now());
+        attempt.setCompletedAt(subscriptionChangeService.now());
         auditEventService.record(actorId, "USER", intent.getWorkspace(), null, AuditEventType.PAYMENT_ATTEMPT_SUCCEEDED,
                 "PaymentAttempt", attempt.getId(), "{}");
         long existingSuccesses = attemptRepository.countByPaymentIntentIdAndStatus(intent.getId(), PaymentAttemptStatus.SUCCESS);
-        if (intent.getStatus() != PaymentIntentStatus.PAID) {
+        if (intent.getSettledAt() == null) {
             intent.setStatus(PaymentIntentStatus.PAID);
-            intent.setSettledAt(OffsetDateTime.now());
+            intent.setSettledAt(subscriptionChangeService.now());
+            // Preserve verified money for support review when its quote expired; do not grant
+            // stale plan/pack terms automatically. Provider success alone does not authorize access.
+            boolean quoteValid=intent.getExpiresAt()!=null && intent.getExpiresAt().isAfter(subscriptionChangeService.now());
+            boolean validTarget=quoteValid && (intent.getPurchaseType()==BillingPurchaseType.AI_CREDIT_PACK && intent.getAiCreditPurchase()!=null
+                    || intent.getPlan()!=null && subscriptionChangeService.canSettle(intent));
+            if (!validTarget || !promotions.settle(intent,attempt,actorId)) {
+                attempt.setRequiresReview(true); intent.setStatus(PaymentIntentStatus.REQUIRES_REVIEW);
+                promotions.review(intent);
+                return;
+            }
             if (intent.getPurchaseType() == BillingPurchaseType.AI_CREDIT_PACK && intent.getAiCreditPurchase() != null) {
                 creditPurchaseServiceProvider.getObject().fulfillPurchase(intent.getAiCreditPurchase().getId(), attempt, actorId);
-            } else if (intent.getPlan() != null) {
-                subscriptionChangeService.activatePlan(intent.getWorkspace().getId(), intent.getPlan().getCode(),
-                        intent.getBillingInterval(), attempt.getProviderReference(), actorId, "PAYMENT_SUCCESS", SubscriptionAccessSource.PAID);
+            } else if (intent.getPlan() != null && subscriptionChangeService.canSettle(intent)) {
+                WorkspaceSubscription activated=subscriptionChangeService.activatePlan(intent.getWorkspace().getId(), intent.getPlan().getCode(),
+                        intent.getBillingInterval(), attempt.getInternalReference(), actorId, "PAYMENT_SUCCESS", SubscriptionAccessSource.PAID);
+                promotions.attachSubscription(intent,activated.getId());
                 auditEventService.record(actorId, "USER", intent.getWorkspace(), null, AuditEventType.SUBSCRIPTION_UPGRADED,
                         "WorkspaceSubscription", intent.getWorkspace().getId(), "{\"plan\":\"" + intent.getPlan().getCode() + "\"}");
-                notifyPayment(attempt, NotificationType.PAYMENT_SUCCESS, "Payment succeeded", "Your workspace has been upgraded to " + intent.getPlan().getName() + ".");
+                notifyPayment(attempt, NotificationType.PAYMENT_SUCCESS, "Payment succeeded", "Your verified payment has activated or renewed " + intent.getPlan().getName() + ".");
+            } else {
+                attempt.setRequiresReview(true);
+                intent.setStatus(PaymentIntentStatus.REQUIRES_REVIEW);
+                auditEventService.record(actorId,"USER",intent.getWorkspace(),null,AuditEventType.PAYMENT_DUPLICATE_SUCCESS_DETECTED,
+                        "PaymentAttempt",attempt.getId(),"{\"reason\":\"OBSOLETE_SUBSCRIPTION_CHECKOUT\"}");
             }
         } else if (existingSuccesses > 0) {
             attempt.setRequiresReview(true);

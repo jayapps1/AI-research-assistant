@@ -69,11 +69,12 @@ public class WorkspaceAiCreditController {
     public PaymentAttemptInitializationResponse purchasePack(
             @PathVariable UUID workspaceId,
             @Valid @RequestBody BuyAiCreditPackRequest request,
+            @RequestHeader(name="Idempotency-Key",required=false) String key,
             Authentication authentication
     ) {
         User user = userResolver.requireActiveUser(authentication);
         workspaceAuthorizationService.requireAdminOrOwner(workspaceId, user);
-        return purchaseService.initializePurchase(workspaceId, user, request);
+        return purchaseService.initializePurchase(workspaceId, user, request,key);
     }
 
     @GetMapping("/ai-credits/ledger")
@@ -86,6 +87,11 @@ public class WorkspaceAiCreditController {
         workspaceAuthorizationService.requireActiveMembership(workspaceId, user);
         return creditService.listLedger(workspaceId, pageable);
     }
+
+    @GetMapping("/ai-credits/usage")
+    public java.util.Map<String,Object> usage(@PathVariable UUID workspaceId,Authentication authentication){var user=userResolver.requireActiveUser(authentication);workspaceAuthorizationService.requireActiveMembership(workspaceId,user);return creditService.usageSummary(workspaceId);}
+    @GetMapping("/billing/ai-credit-purchases")
+    public Page<java.util.Map<String,Object>> purchases(@PathVariable UUID workspaceId,Pageable pageable,Authentication authentication){var user=userResolver.requireActiveUser(authentication);workspaceAuthorizationService.requireActiveMembership(workspaceId,user);return purchaseService.history(workspaceId,pageable);}
 
     private AiCreditPackResponse toPackResponse(AiCreditPack pack) {
         return new AiCreditPackResponse(

@@ -57,6 +57,8 @@ public class EntitlementOverride {
     @Column(name = "expires_at")
     private OffsetDateTime expiresAt;
 
+    @Column(name="complimentary_grant_id") private UUID complimentaryGrantId;
+
     @Column(name = "revoked_at")
     private OffsetDateTime revokedAt;
 

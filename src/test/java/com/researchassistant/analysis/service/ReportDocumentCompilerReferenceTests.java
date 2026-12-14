@@ -3,6 +3,10 @@ package com.researchassistant.analysis.service;
 import com.researchassistant.analysis.entity.CitationStyle;
 import com.researchassistant.analysis.entity.ResearchReport;
 import com.researchassistant.analysis.entity.ResearchReportCitation;
+import com.researchassistant.analysis.entity.ResearchReportChapter;
+import com.researchassistant.analysis.entity.ResearchReportSection;
+import com.researchassistant.reference.entity.ProjectReference;
+import com.researchassistant.reference.entity.ProjectReferenceStatus;
 import com.researchassistant.analysis.repository.ResearchReportChapterRepository;
 import com.researchassistant.analysis.repository.ResearchReportCitationRepository;
 import com.researchassistant.analysis.repository.ResearchReportSectionRepository;
@@ -17,6 +21,8 @@ import com.researchassistant.reference.service.CitationFormattingService;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -25,6 +31,99 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 class ReportDocumentCompilerReferenceTests {
+
+    @Test
+    void manualEditorCitationWithoutUploadedDocumentIsExportedAndValidated() {
+        var fixture = new ManualCitationFixture();
+        ReferenceEntry entry = reference("Manual book", 1989);
+        ProjectReference link = fixture.link(entry);
+        fixture.section.setContentJson(citationDocument(entry.getId(), link.getId(), entry.getId()));
+        when(fixture.projectReferences.findById(link.getId())).thenReturn(Optional.of(link));
+        when(fixture.projectReferences.findByProjectIdAndReferenceId(fixture.project.getId(), entry.getId()))
+                .thenReturn(Optional.of(link));
+        when(fixture.formatter.format(eq(link), eq(CitationStyle.APA_7), eq(ReferenceDtos.CitationContext.REFERENCE_LIST), eq(1)))
+                .thenReturn(new ReferenceDtos.FormattedCitation("Author (1989). Manual book. Verified publisher.", List.of(), true));
+
+        assertThat(fixture.compiler.referencedEntries(fixture.report)).containsOnlyKeys(entry.getId());
+        var compiled = fixture.compiler.compile(fixture.report);
+        assertThat(compiled.referenceCount()).isEqualTo(1);
+        assertThat(compiled.markdown()).contains("Manual book. Verified publisher.");
+        verify(fixture.citations, never()).save(any());
+    }
+
+    @Test
+    void editorBindingsCannotAddForeignArchivedOrCitationDisabledReferences() {
+        var fixture = new ManualCitationFixture();
+        ProjectReference foreign = fixture.link(reference("Foreign", 2024));
+        var otherProject = new ResearchProject(); otherProject.setId(UUID.randomUUID()); foreign.setProject(otherProject);
+        ProjectReference archived = fixture.link(reference("Archived", 2024)); archived.setStatus(ProjectReferenceStatus.ARCHIVED);
+        ProjectReference disabled = fixture.link(reference("Disabled", 2024)); disabled.setAvailableForCitation(false);
+        for (ProjectReference link : List.of(foreign, archived, disabled)) {
+            when(fixture.projectReferences.findById(link.getId())).thenReturn(Optional.of(link));
+        }
+        fixture.section.setContentJson(citationDocument(foreign.getId(), archived.getId(), disabled.getId()));
+        assertThat(fixture.compiler.referencedEntries(fixture.report)).isEmpty();
+    }
+
+    @Test
+    void emptySelectedScopeDoesNotIncludeManualOrLegacyCitationsFromOtherSections() {
+        var fixture = new ManualCitationFixture();
+        ReferenceEntry entry = reference("Unselected", 2024);
+        ProjectReference link = fixture.link(entry);
+        when(fixture.projectReferences.findById(link.getId())).thenReturn(Optional.of(link));
+        fixture.section.setContentJson(citationDocument(link.getId()));
+        var legacy = new ResearchReportCitation(); legacy.setSection(fixture.section); legacy.setReference(entry);
+        when(fixture.citations.findAllBySectionChapterReportIdOrderByCitationOrdinalAsc(fixture.report.getId())).thenReturn(List.of(legacy));
+        var scope = new ReportDocumentCompiler.DocumentCompilationScope(
+                ReportDocumentCompiler.CompilationMode.SELECTED, Set.of(UUID.randomUUID()),
+                true, true, true, true, true, true, true, ReportDocumentCompiler.ReferenceScope.CITED_IN_SELECTION);
+        assertThat(fixture.compiler.compile(fixture.report, scope).referenceCount()).isZero();
+    }
+
+    @Test
+    void manualCitationNumberingFollowsEditorOrderInsteadOfUuidOrder() {
+        var fixture = new ManualCitationFixture();
+        var first = fixture.link(reference("First", 2024));
+        var second = fixture.link(reference("Second", 2024));
+        when(fixture.projectReferences.findById(first.getId())).thenReturn(Optional.of(first));
+        when(fixture.projectReferences.findById(second.getId())).thenReturn(Optional.of(second));
+        fixture.section.setContentJson(citationDocument(second.getId(), first.getId(), second.getId()));
+        assertThat(fixture.compiler.referencedEntries(fixture.report).keySet())
+                .containsExactly(second.getReference().getId(), first.getReference().getId());
+    }
+
+    private String citationDocument(UUID... ids) {
+        return "{\"type\":\"doc\",\"content\":[" + java.util.Arrays.stream(ids)
+                .map(id -> "{\"type\":\"citation\",\"attrs\":{\"referenceId\":\"" + id + "\"}}")
+                .collect(java.util.stream.Collectors.joining(",")) + "]}";
+    }
+
+    private static class ManualCitationFixture {
+        final ResearchReportChapterRepository chapters = mock(ResearchReportChapterRepository.class);
+        final ResearchReportSectionRepository sections = mock(ResearchReportSectionRepository.class);
+        final ResearchReportCitationRepository citations = mock(ResearchReportCitationRepository.class);
+        final ProjectReferenceRepository projectReferences = mock(ProjectReferenceRepository.class);
+        final CitationFormattingService formatter = mock(CitationFormattingService.class);
+        final ResearchProject project = new ResearchProject();
+        final ResearchReport report = new ResearchReport();
+        final ResearchReportSection section = new ResearchReportSection();
+        final ReportDocumentCompiler compiler;
+        ManualCitationFixture() {
+            project.setId(UUID.randomUUID()); project.setTitle("Project");
+            report.setId(UUID.randomUUID()); report.setProject(project); report.setTitle("Report"); report.setCitationStyle(CitationStyle.APA_7);
+            var chapter = new ResearchReportChapter(); chapter.setId(UUID.randomUUID()); chapter.setDisplayOrder(1);
+            section.setId(UUID.randomUUID()); section.setChapter(chapter); section.setDisplayOrder(1);
+            when(sections.findAllByChapterReportId(report.getId())).thenReturn(List.of(section));
+            var extractors = mock(DocumentStructureExtractors.class);
+            when(extractors.extractFigures(any())).thenReturn(List.of()); when(extractors.extractTables(any())).thenReturn(List.of());
+            when(extractors.renderListOfFiguresMarkdown(any())).thenReturn(""); when(extractors.renderListOfTablesMarkdown(any())).thenReturn("");
+            compiler = new ReportDocumentCompiler(chapters, sections, citations, projectReferences,
+                    mock(LiteratureMatrixRepository.class), new ReportRichTextService(), formatter, new TitlePageRenderer(), extractors);
+        }
+        ProjectReference link(ReferenceEntry entry) {
+            var link = new ProjectReference(); link.setId(UUID.randomUUID()); link.setProject(project); link.setReference(entry); return link;
+        }
+    }
 
     @Test
     void fullCompilationDefaultsToCitedOnlyDeterministicBibliography() {

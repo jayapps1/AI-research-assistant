@@ -9,7 +9,7 @@ import com.researchassistant.template.dto.TemplateIntelligence.Workflow;
 
 public final class ProjectWorkDtos {
     private ProjectWorkDtos() {}
-    public enum ModuleStatus { NOT_STARTED, IN_PROGRESS, READY_FOR_REVIEW, COMPLETE, BLOCKED, MISSING_EVIDENCE }
+    public enum ModuleStatus { NOT_STARTED, IN_PROGRESS, READY_FOR_REVIEW, COMPLETE, COMPLETED_WITH_FAILURES, BLOCKED, MISSING_EVIDENCE }
     public enum RequirementType { FUNCTIONAL, NON_FUNCTIONAL, CONSTRAINT, ACTOR, USE_CASE }
     public enum Priority { LOW, MEDIUM, HIGH, CRITICAL }
     public enum RequirementStatus { PROPOSED, CONFIRMED, IMPLEMENTED, VERIFIED }
@@ -49,5 +49,8 @@ public final class ProjectWorkDtos {
     public record Summary(Identity project,boolean editable,UUID reportId,Workflow workflow,String workflowType,String overallStatus,Integer overallCompletion,
         List<String> activeStages,List<ModuleState> modules,List<EvidenceSummary> evidence,List<DatasetSummary> datasets,
         List<ChapterCoverage> reportCoverage,List<ReportDestination> reportSections,List<LegacyFact> legacyFacts,List<Objective> objectives,
-        List<Requirement> requirements,List<WorkRecord> workRecords,long analysisRuns,long completedAnalysisRuns,List<String> warnings) {}
+        List<Requirement> requirements,List<WorkRecord> workRecords,long analysisRuns,long completedAnalysisRuns,List<String> warnings) {
+        @com.fasterxml.jackson.annotation.JsonProperty("testingMetrics")
+        public TestingPolicy.Metrics testingMetrics() {return TestingPolicy.metrics(workRecords,evidence);}
+    }
 }

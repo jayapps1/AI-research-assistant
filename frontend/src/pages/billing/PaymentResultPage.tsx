@@ -13,6 +13,8 @@ import { billingApi } from '../../api/endpoints';
 import { Button, Card, LoadingButton } from '../../components/ui';
 import type { PaymentAttemptDetail } from '../../types/api';
 import { parseCanonicalReference, formatPaymentError } from './paymentResultUtils';
+import { refreshWorkspaceBilling, trustedCheckoutUrl } from '../../features/billing/billingQueries';
+import { PaymentEnvironment } from '../../features/billing/BillingSummaryCards';
 
 export function PaymentResultPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -42,12 +44,10 @@ export function PaymentResultPage() {
   const [retryError, setRetryError] = useState<string | null>(null);
   const [pollCount, setPollCount] = useState(0);
 
-  const invalidateBillingCaches = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: ['billing'] });
-    queryClient.invalidateQueries({ queryKey: ['workspace'] });
-    queryClient.invalidateQueries({ queryKey: ['subscription'] });
-    queryClient.invalidateQueries({ queryKey: ['credits'] });
-    queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+  const invalidateBillingCaches = useCallback((workspaceId: string) => {
+    // Verified success or terminal failure refreshes access/balances (including released holds). Refresh this workspace's
+    // related billing queries and compact dashboard card together, without reloading.
+    void refreshWorkspaceBilling(queryClient, workspaceId);
   }, [queryClient]);
 
   useEffect(() => {
@@ -60,8 +60,8 @@ export function PaymentResultPage() {
         if (active) {
           setAttempt(data);
           setLoading(false);
-          if (data.status === 'SUCCESS' || data.status === 'SUCCEEDED') {
-            invalidateBillingCaches();
+          if (['SUCCESS', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'ABANDONED', 'EXPIRED', 'VERIFICATION_FAILED'].includes(data.status)) {
+            invalidateBillingCaches(data.workspaceId);
           }
         }
       })
@@ -84,8 +84,8 @@ export function PaymentResultPage() {
     try {
       const data = await billingApi.verifyAttemptByReference(reference);
       setAttempt(data);
-      if (data.status === 'SUCCESS' || data.status === 'SUCCEEDED') {
-        invalidateBillingCaches();
+      if (['SUCCESS', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'ABANDONED', 'EXPIRED', 'VERIFICATION_FAILED'].includes(data.status)) {
+        invalidateBillingCaches(data.workspaceId);
       }
     } catch (err: unknown) {
       setError(formatPaymentError(err));
@@ -104,8 +104,8 @@ export function PaymentResultPage() {
             .verifyAttemptByReference(reference)
             .then((data) => {
               setAttempt(data);
-              if (data.status === 'SUCCESS' || data.status === 'SUCCEEDED') {
-                invalidateBillingCaches();
+              if (['SUCCESS', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'ABANDONED', 'EXPIRED', 'VERIFICATION_FAILED'].includes(data.status)) {
+                invalidateBillingCaches(data.workspaceId);
               }
             })
             .catch(() => {});
@@ -121,24 +121,29 @@ export function PaymentResultPage() {
       setRetrying(true);
       setRetryError(null);
       const res = await billingApi.retry(attempt.paymentIntentId);
-      if (res.authorizationUrl) {
-        window.location.href = res.authorizationUrl;
+      const safeUrl = trustedCheckoutUrl(res.authorizationUrl);
+      if (safeUrl) {
+        window.location.href = safeUrl;
       } else {
         setRetryError('Unable to generate a new checkout URL. Please return to billing.');
       }
-    } catch (err: unknown) {
-      setRetryError(err instanceof Error ? err.message : 'Failed to initiate payment retry.');
+    } catch {
+      setRetryError('Failed to initiate payment retry. Please return to billing and try again.');
     } finally {
       setRetrying(false);
     }
   };
 
-  const isSuccess = attempt?.status === 'SUCCESS' || attempt?.status === 'SUCCEEDED';
-  const isPending = attempt?.status === 'PENDING' || attempt?.status === 'CREATED';
-  const isFailed = attempt?.status === 'FAILED' || attempt?.status === 'CANCELLED';
+  // A verified provider success can still require backend review (expired quote or duplicate
+  // charge). The backend flag owns that distinction; never describe it as fulfilled access.
+  const isReview = attempt?.requiresReview === true;
+  const isSuccess = !isReview && (attempt?.status === 'SUCCESS' || attempt?.status === 'SUCCEEDED');
+  const isPending = !isReview && ['PENDING', 'CREATED', 'INITIALIZED', 'PROCESSING'].includes(attempt?.status ?? '');
+  const isFailed = !isReview && ['FAILED', 'CANCELLED', 'ABANDONED', 'EXPIRED', 'VERIFICATION_FAILED'].includes(attempt?.status ?? '');
 
   return (
     <div
+      className="payment-result-page"
       style={{
         display: 'flex',
         alignItems: 'center',
@@ -156,6 +161,8 @@ export function PaymentResultPage() {
           boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5)',
         }}
       >
+        <PaymentEnvironment environment={attempt?.environment} />
+        {attempt && !isSuccess && !isPending && !isFailed && <div role="status"><h1>Payment Needs Review</h1><p>Your payment could not be applied automatically. Open Billing to check your current access and payment history, or contact support with the payment reference. Avoid paying again while this is reviewed.</p><Button onClick={() => navigate('/app/billing')}>Return to Billing</Button></div>}
         {/* Loading Initial State */}
         {loading && !attempt && (
           <div style={{ padding: '2rem 0' }}>
@@ -206,18 +213,19 @@ export function PaymentResultPage() {
               Payment Successful
             </h1>
             <p className="text-sm muted" style={{ marginBottom: '1.5rem' }}>
-              Your {attempt.planName || attempt.planCode} plan is now active.
+              {attempt.purchaseType === 'AI_CREDIT_PACK' ? 'Your credit-pack payment was verified. Your credit balance has been refreshed.' : 'Your payment was verified. Open Billing to see your current effective access.'}
             </p>
 
-            {/* Receipt Summary Box */}
+            {/* Theme tokens keep verified amounts readable in light and dark modes. */}
             <div
+              className="payment-receipt"
               style={{
-                backgroundColor: 'var(--card-subtle, #181818)',
+                backgroundColor: 'var(--surface-2)',
                 borderRadius: '8px',
                 padding: '1.25rem',
                 textAlign: 'left',
                 marginBottom: '1.75rem',
-                border: '1px solid var(--border, #2a2a2a)',
+                border: '1px solid var(--line)',
                 fontSize: '0.9rem',
               }}
             >
@@ -285,7 +293,8 @@ export function PaymentResultPage() {
                 fontSize: '0.9rem',
               }}
             >
-              <strong>Handset Prompt Sent:</strong> If you paid via Mobile Money, please approve the payment prompt on your phone (enter your MoMo PIN).
+              {/* A pending status does not prove the provider sent a handset prompt. */}
+              <strong>Payment guidance:</strong> Complete checkout in Paystack. If you chose Mobile Money, follow the provider's instructions and approve any prompt on your phone.
             </div>
 
             <p className="text-xs muted" style={{ marginBottom: '1.5rem' }}>
@@ -295,7 +304,7 @@ export function PaymentResultPage() {
             <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center' }}>
               <Button variant="primary" onClick={handleRetry} disabled={loading}>
                 <RefreshCw className="w-4 h-4 mr-1 inline" />
-                I Have Approved on My Phone
+                Refresh Payment Status
               </Button>
               <Button variant="secondary" onClick={() => navigate('/app/billing')}>
                 Back to Billing
@@ -326,13 +335,13 @@ export function PaymentResultPage() {
               Payment Unsuccessful
             </h1>
             <p className="text-sm muted" style={{ marginBottom: '1.25rem' }}>
-              The payment could not be completed. No subscription change has been made to your workspace.
+              Upgrade payment not completed. Your existing access remains subject to its current subscription terms. No credits are granted for an unsuccessful payment.
             </p>
 
             {/* Diagnostic Box */}
             <div
               style={{
-                backgroundColor: 'var(--card-subtle, #181818)',
+                backgroundColor: 'var(--surface-2)',
                 borderRadius: '8px',
                 padding: '1rem',
                 textAlign: 'left',

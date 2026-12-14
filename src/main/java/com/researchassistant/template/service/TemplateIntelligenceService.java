@@ -65,7 +65,7 @@ public class TemplateIntelligenceService {
         points+=match("Department",p.getDepartment(),profile==null?List.of():profile.supportedDepartments(),5,matches,warnings,missing);
         points+=match("Programme",p.getProgramme(),profile==null?List.of():profile.supportedProgrammes(),5,matches,warnings,missing);
         ResearchReportType doc=profile!=null && profile.documentType()!=null?profile.documentType():t.getType();
-        points+=match("Final document",p.getReportTemplate()==null?null:p.getReportTemplate().getType(),List.of(doc),10,matches,warnings,missing);
+        points+=match("Final document",desiredDocument(p),List.of(doc),10,matches,warnings,missing);
         points+=match("Stage",p.getStatus()==null?null:p.getStatus().name(),profile==null?List.of():profile.supportedStages(),5,matches,warnings,missing);
         return new Recommendation(t.getId(),t.getName(),Math.max(0,Math.min(100,points)),warnings.isEmpty() && points>=25,
             matches,warnings,missing,ws,pt,doc);
@@ -74,10 +74,18 @@ public class TemplateIntelligenceService {
         if (actual==null || actual.toString().isBlank() || "UNSPECIFIED".equals(actual.toString()) || list(supported).isEmpty()) {
             missing.add(field+" compatibility could not be fully determined."); return 0;
         }
-        if (supported.stream().anyMatch(v -> v.toString().equalsIgnoreCase(actual.toString().trim()))) {
+        if (supported.stream().anyMatch(v -> CompatibilityNames.canonical(field,v.toString()).equals(CompatibilityNames.canonical(field,actual.toString())))) {
             matches.add(field+": "+actual); return weight;
         }
         warnings.add(field+" mismatch: project is "+actual+"; template supports "+supported+"."); return -weight;
+    }
+    public static ResearchReportType desiredDocument(ResearchProject project) {
+        if(project.getWorkspaceType()==null)return null;
+        return switch(project.getWorkspaceType()) {
+            case COURSEWORK -> ResearchReportType.COURSEWORK_REPORT;
+            case ACADEMIC_PROJECT -> ResearchReportType.FINAL_PROJECT_REPORT;
+            case ACADEMIC_RESEARCH -> ResearchReportType.RESEARCH_REPORT;
+        };
     }
     private String design(UUID projectId) {
         return methodologies.findAllByProjectIdOrderByRevisionNumberDesc(projectId).stream().findFirst()
@@ -114,7 +122,10 @@ public class TemplateIntelligenceService {
     }
     private static boolean same(ResearchReportSection s,Section target) {
         // Exact headings are safe; semantic-only matches may be ambiguous (e.g. architecture and database).
-        return s.getHeading().trim().equalsIgnoreCase(target.heading().trim());
+        return CompatibilityNames.normalized(s.getHeading()).equals(CompatibilityNames.normalized(target.heading()))
+            || (s.getSemanticPurpose()!=null && s.getSemanticPurpose()==target.semanticPurpose()
+                && s.getChapter()!=null && CompatibilityNames.normalized(s.getChapter().getTitle()).equals(CompatibilityNames.normalized(target.chapterTitle()))
+                && s.getSemanticPurpose()!=SectionSemanticPurpose.SYSTEM_DESIGN);
     }
     private static List<Section> requirements(ResearchReportTemplate t) {
         return t.getIntelligenceProfile()==null?List.of():list(t.getIntelligenceProfile().sections());

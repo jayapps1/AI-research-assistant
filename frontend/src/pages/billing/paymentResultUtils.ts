@@ -47,5 +47,6 @@ export function formatPaymentError(err: unknown): string {
   if (msg.includes('PAYMENT_ALREADY_PROCESSED')) {
     return 'This payment has already been verified and processed.';
   }
-  return msg;
+  // Unknown exceptions may contain internal details; only translated cases above are safe.
+  return 'Payment status could not be refreshed. Please try again or return to billing.';
 }

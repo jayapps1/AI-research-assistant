@@ -134,6 +134,8 @@ public class SecurityConfig {
                                 // ------------------------------------------------
                                 .requestMatchers(
                                         "/actuator/health",
+                                        "/actuator/health/liveness",
+                                        "/actuator/health/readiness",
                                         "/actuator/info"
                                 ).permitAll()
 

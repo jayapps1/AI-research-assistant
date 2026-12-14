@@ -100,4 +100,14 @@ class BillingPriceCalculatorTest {
         // Total: 50.00 + 1.00 + 15.00 = 66.00
         assertThat(breakdown.totalAmount()).isEqualByComparingTo(new BigDecimal("66.00"));
     }
+    @Test void defaultCheckoutDoesNotAddSurchargesToConfiguredPlanPrice() {
+        var defaults = new BillingPriceCalculator(new BillingPricingProperties(null, null));
+        for (var amount : java.util.List.of("50.00", "500.00", "150.00", "1500.00")) {
+            var result = defaults.calculate("PLAN", BillingInterval.MONTHLY, new BigDecimal(amount), "GHS");
+            assertThat(result.totalAmount()).isEqualByComparingTo(amount);
+            assertThat(result.processingAmount()).isZero();
+            assertThat(result.aiGenerationAmount()).isZero();
+        }
+    }
+
 }

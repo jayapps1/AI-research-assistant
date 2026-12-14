@@ -12,7 +12,9 @@ import java.util.UUID;
 public final class BillingDtos {
     private BillingDtos() {}
 
-    public record InitializePaymentRequest(@NotBlank String planCode, @NotNull BillingInterval billingInterval) {}
+    public record InitializePaymentRequest(@NotBlank String planCode, @NotNull BillingInterval billingInterval, String promotionCode) {
+        public InitializePaymentRequest(String planCode,BillingInterval interval){this(planCode,interval,null);}
+    }
     public record InitializePaymentResponse(UUID transactionId, String reference, String authorizationUrl, String accessCode) {}
     public record PaymentAttemptInitializationResponse(UUID paymentIntentId, UUID paymentAttemptId, int attemptNumber,
                                                        String authorizationUrl, String reference, PaymentAttemptStatus status) {}
@@ -28,7 +30,9 @@ public final class BillingDtos {
                                                int attemptNumber, PaymentAttemptStatus status, String providerStatus,
                                                String internalReference, String providerReference, String authorizationUrl,
                                                String failureCode, String failureMessageSafe, boolean retryable,
-                                               OffsetDateTime createdAt, OffsetDateTime completedAt, OffsetDateTime providerVerifiedAt) {}
+                                               OffsetDateTime createdAt, OffsetDateTime completedAt, OffsetDateTime providerVerifiedAt,
+                                               PaymentEnvironment environment, BillingPurchaseType purchaseType,
+                                               PaymentIntentStatus intentStatus, boolean requiresReview) {}
     public record PlanPriceBreakdownResponse(String planCode, BillingInterval billingInterval, String currency,
                                             BigDecimal baseAmount, BigDecimal processingRate, BigDecimal processingAmount,
                                             BigDecimal aiGenerationRate, BigDecimal aiGenerationAmount, BigDecimal totalAmount) {}

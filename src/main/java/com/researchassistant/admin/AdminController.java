@@ -347,15 +347,22 @@ public class AdminController {
     }
 
     @GetMapping("/complimentary-access")
-    public Page<Map<String, Object>> complimentaryAccess(Pageable pageable, Authentication authentication) {
+    public Page<Map<String, Object>> complimentaryAccess(@RequestParam(required=false) com.researchassistant.subscription.ComplimentaryAccessStatus status,@RequestParam(required=false) com.researchassistant.subscription.ComplimentaryAccessType type,Pageable pageable, Authentication authentication) {
         requireAdmin(authentication);
-        return complimentaryAccessService.list(pageable).map(this::toGrantResponse);
+        return complimentaryAccessService.list(status,type,pageable).map(this::toGrantResponse);
     }
 
     @GetMapping("/complimentary-access/{grantId}")
     public Map<String, Object> complimentaryAccessGrant(@PathVariable UUID grantId, Authentication authentication) {
         requireAdmin(authentication);
         return toGrantResponse(complimentaryAccessService.get(grantId));
+    }
+
+    public record ExtendGrantRequest(@jakarta.validation.constraints.NotNull java.time.OffsetDateTime expiresAt,@jakarta.validation.constraints.NotBlank String reason) {}
+    @PostMapping("/complimentary-access/{grantId}/extend")
+    public Map<String,Object> extendComplimentaryAccess(@PathVariable UUID grantId,@Valid @RequestBody ExtendGrantRequest request,Authentication authentication) {
+        User admin=requireAdmin(authentication);
+        return toGrantResponse(complimentaryAccessService.extend(grantId,request.expiresAt(),request.reason(),admin));
     }
 
     @PostMapping("/complimentary-access/{grantId}/revoke")
@@ -373,17 +380,8 @@ public class AdminController {
     }
 
     private Map<String, Object> toGrantResponse(ComplimentaryAccessGrant grant) {
-        return Map.of(
-                "id", grant.getId(),
-                "scope", grant.getScope(),
-                "userId", grant.getUser() == null ? "" : grant.getUser().getId(),
-                "workspaceId", grant.getWorkspace() == null ? "" : grant.getWorkspace().getId(),
-                "planCode", grant.getPlan() == null ? "" : grant.getPlan().getCode(),
-                "type", grant.getType(),
-                "status", grant.getStatus(),
-                "startsAt", grant.getStartsAt(),
-                "expiresAt", grant.getExpiresAt() == null ? "" : grant.getExpiresAt()
-        );
+        Map<String,Object> response=new java.util.LinkedHashMap<>();
+        response.put("id",grant.getId());response.put("scope",grant.getScope());response.put("userId",grant.getUser()==null?null:grant.getUser().getId());response.put("workspaceId",grant.getWorkspace()==null?null:grant.getWorkspace().getId());response.put("planCode",grant.getPlan()==null?null:grant.getPlan().getCode());response.put("planName",grant.getPlan()==null?null:grant.getPlan().getName());response.put("type",grant.getType());response.put("status",grant.getStatus());response.put("startsAt",grant.getStartsAt());response.put("expiresAt",grant.getExpiresAt());response.put("reason",grant.getReason());response.put("grantedBy",grant.getGrantedBy().getId());response.put("createdAt",grant.getCreatedAt());response.put("revokedAt",grant.getRevokedAt());response.put("revokedBy",grant.getRevokedBy()==null?null:grant.getRevokedBy().getId());response.put("revocationReason",grant.getRevocationReason());return response;
     }
 
     private Map<String, Object> toProjectMap(ResearchProject p) {

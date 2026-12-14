@@ -16,6 +16,9 @@ import java.util.UUID;
 
 public interface ResearchProjectRepository
         extends JpaRepository<ResearchProject, UUID> {
+    @Query("select count(p) from ResearchProject p where p.workspace.id = :workspaceId and p.status not in (com.researchassistant.project.entity.ResearchProjectStatus.ARCHIVED, com.researchassistant.project.entity.ResearchProjectStatus.TRASHED)")
+    long countCapacityProjects(@Param("workspaceId") UUID workspaceId);
+
 
     Page<ResearchProject> findAllByWorkspaceId(
             UUID workspaceId,

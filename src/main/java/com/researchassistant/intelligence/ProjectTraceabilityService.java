@@ -42,7 +42,12 @@ public class ProjectTraceabilityService {
   audit.record(user.getId(),com.researchassistant.security.audit.SecurityAuditEventType.TRACEABILITY_LINK_CREATED);
   return jdbc.queryForObject("select id from project_traceability_links where project_id=? and source_type=? and source_id=? and target_type=? and target_id=? and relationship_type=?",(r,n)->new Link(r.getObject(1,UUID.class),input.sourceType(),input.sourceId(),input.targetType(),input.targetId(),input.relationshipType()),project,input.sourceType().name(),input.sourceId(),input.targetType().name(),input.targetId(),input.relationshipType().name());
  }
- @Transactional public void delete(UUID project,UUID id,User user) {auth.requireProjectEditor(project,user);if(jdbc.update("delete from project_traceability_links where project_id=? and id=?",project,id)>0)audit.record(user.getId(),com.researchassistant.security.audit.SecurityAuditEventType.TRACEABILITY_LINK_DELETED);}
+ @Transactional public void delete(UUID project,UUID id,User user) {
+  auth.requireProjectEditor(project,user);
+  if(jdbc.update("delete from project_traceability_links where project_id=? and id=?",project,id)==0)
+   throw new com.researchassistant.common.exception.ResourceNotFoundException("Traceability link not found in this project.");
+  audit.record(user.getId(),com.researchassistant.security.audit.SecurityAuditEventType.TRACEABILITY_LINK_DELETED);
+ }
  private static void edge(List<Link> links,EntityType s,UUID sid,EntityType t,UUID tid,Relation rel) {if(sid!=null&&tid!=null)links.add(new Link(null,s,sid,t,tid,rel));}
  public Traceability view(UUID project,User user) {
   var s=projects.summary(project,user);var nodes=new LinkedHashMap<UUID,Node>();var links=new ArrayList<Link>();

@@ -14,7 +14,7 @@ public class AcademicDocumentBindings {
         var references=new LinkedHashSet<UUID>();var evidence=new LinkedHashSet<UUID>();var problems=new ArrayList<Problem>();
         if(content!=null&&!content.isBlank())try{inspect(json.readTree(content),references,evidence,problems);}
         catch(Exception e){problems.add(new Problem("INVALID_DOCUMENT_STRUCTURE","The editor document structure could not be validated. Review it before finalization."));}
-        return new Bindings(Set.copyOf(references),Set.copyOf(evidence),List.copyOf(problems));
+        return new Bindings(Collections.unmodifiableSet(references),Collections.unmodifiableSet(evidence),List.copyOf(problems));
     }
     private void inspect(JsonNode node,Set<UUID> references,Set<UUID> evidence,List<Problem> problems) {
         String type=node.path("type").asText();

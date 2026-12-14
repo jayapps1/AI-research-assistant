@@ -5367,3 +5367,8 @@ th.sticky-col {
   .section-draft-modal .modal-header h3 { font-size: 1.05rem; }
   .draft-actions .button { flex: 1 1 auto; min-width: 0; font-size: .78rem; padding: 8px; }
 }
+
+/* Desktop primary workflow is provided by the project navigation above the content. */
+@media (min-width: 901px) {
+  .nav-link.project-primary-mobile { display: none; }
+}

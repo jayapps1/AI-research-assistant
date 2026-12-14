@@ -1,4 +1,5 @@
 import { api } from './client';
+import type { BillingSubscription, BillingUsage, BillingPayment } from '../features/billing/billingTypes';
 import type {
   AdminPaymentItem,
   AdminPlanEntitlement,
@@ -496,12 +497,21 @@ export const reportApi = {
 };
 
 export const billingApi = {
-  subscription: (workspaceId: string) => api.get<Record<string, unknown>>(`/workspaces/${workspaceId}/billing/subscription`).then((r) => r.data),
+  validatePromotion: (workspaceId: string, body: { code: string; planCode?: string; billingInterval?: string; purchaseType: string; creditPackCode?: string }) => api.post<{ valid: boolean; promotionName?: string; promotionType?: string; baseAmount?: number; discountAmount?: number; finalAmount?: number; bonusCredits?: number; expiresAt?: string; userSafeMessage: string }>(`/workspaces/${workspaceId}/billing/promotions/validate`, body).then(r => r.data),
+  redeemPromotion: (workspaceId: string, code: string, key: string) => api.post<Record<string, unknown>>(`/workspaces/${workspaceId}/billing/promotions/redeem`, { code }, { headers: { 'Idempotency-Key': key } }).then(r => r.data),
+  aiUsage: (workspaceId: string) => api.get<{ totalUsed: number; byCategory: Record<string, number>; resetAt: string }>(`/workspaces/${workspaceId}/ai-credits/usage`).then(r => r.data),
+  aiCreditPurchases: (workspaceId: string) => api.get<PageResponse<Record<string, unknown>>>(`/workspaces/${workspaceId}/billing/ai-credit-purchases`).then(r => r.data),
+  cancel: (workspaceId: string) => api.post<Record<string, unknown>>(`/workspaces/${workspaceId}/billing/cancel`).then(r => r.data),
+  undoCancellation: (workspaceId: string) => api.post<Record<string, unknown>>(`/workspaces/${workspaceId}/billing/undo-cancellation`).then(r => r.data),
+  scheduleChange: (workspaceId: string, body: { planCode: string; billingInterval: string }) => api.post<Record<string, unknown>>(`/workspaces/${workspaceId}/billing/scheduled-change`, body).then(r => r.data),
+  cancelScheduledChange: (workspaceId: string) => api.post<Record<string, unknown>>(`/workspaces/${workspaceId}/billing/scheduled-change/cancel`).then(r => r.data),
+  subscription: (workspaceId: string) => api.get<BillingSubscription>(`/workspaces/${workspaceId}/billing/subscription`).then((r) => r.data),
+  payments: (workspaceId: string, page = 0) => api.get<PageResponse<BillingPayment>>(`/workspaces/${workspaceId}/billing/payments`, { params: { page, size: 10 } }).then(r => r.data),
   transactions: (workspaceId: string, page = 0, size = 10) =>
     api.get<PaymentTransactionPage>(`/workspaces/${workspaceId}/billing/transactions`, { params: { page, size } }).then((r) => r.data),
-  usage: (workspaceId: string) => api.get<Record<string, unknown>>(`/workspaces/${workspaceId}/usage`).then((r) => r.data),
+  usage: (workspaceId: string) => api.get<BillingUsage>(`/workspaces/${workspaceId}/usage`).then((r) => r.data),
   entitlements: (workspaceId: string) => api.get<Record<string, unknown>>(`/workspaces/${workspaceId}/entitlements`).then((r) => r.data),
-  initialize: (workspaceId: string, body: { planCode: string; billingInterval: string }) =>
+  initialize: (workspaceId: string, body: { planCode: string; billingInterval: string; promotionCode?: string }) =>
     api.post<PaymentAttemptInitialization>(`/workspaces/${workspaceId}/billing/initialize`, body).then((r) => r.data),
   retry: (paymentIntentId: string) => api.post<PaymentAttemptInitialization>(`/billing/payment-intents/${paymentIntentId}/retry`).then((r) => r.data),
   verifyAttempt: (attemptId: string) => api.post<PaymentAttemptDetail>(`/billing/payment-attempts/${attemptId}/verify`).then((r) => r.data),
@@ -512,9 +522,16 @@ export const billingApi = {
   aiCredits: (workspaceId: string) =>
     api.get<AiCreditBalance>(`/workspaces/${workspaceId}/ai-credits`).then((r) => r.data),
   aiCreditPacks: (workspaceId: string) =>
-    api.get<AiCreditPack[]>(`/workspaces/${workspaceId}/billing/ai-credit-packs`).then((r) => r.data),
-  buyAiCreditPack: (workspaceId: string, packId: string) =>
-    api.post<PaymentAttemptInitialization>(`/workspaces/${workspaceId}/billing/ai-credits/purchase`, { packId }).then((r) => r.data),
+    api.get<(Omit<AiCreditPack, 'creditAmount' | 'priceAmount'> & { creditAmount?: number; priceAmount?: number })[]>(`/workspaces/${workspaceId}/billing/ai-credit-packs`).then((r): AiCreditPack[] => r.data.map(pack => {
+      // The public DTO calls these credits/price; older callers use the entity-style names.
+      // Normalize names only. Never guess a pack quantity or price when the server omits it.
+      const creditAmount = pack.credits ?? pack.creditAmount;
+      const priceAmount = pack.price ?? pack.priceAmount;
+      if (creditAmount == null || priceAmount == null) throw new Error('Unable to load AI credit packs.');
+      return { ...pack, creditAmount, priceAmount };
+    })),
+  buyAiCreditPack: (workspaceId: string, creditPackCode: string, promotionCode?: string) =>
+    api.post<PaymentAttemptInitialization>(`/workspaces/${workspaceId}/billing/ai-credits/purchase`, { creditPackCode, promotionCode }).then((r) => r.data),
   aiCreditLedger: (workspaceId: string, page = 0, size = 15) =>
     api.get<PageResponse<AiCreditLedgerItem>>(`/workspaces/${workspaceId}/ai-credits/ledger`, { params: { page, size } }).then((r) => r.data),
 };
@@ -545,7 +562,17 @@ export const adminApi = {
   systemHealth: () => api.get<Record<string, unknown>>('/admin/system-health').then((r) => r.data),
   settings: () => api.get<Record<string, unknown>>('/admin/settings').then((r) => r.data),
   auditEvents: (page = 0, size = 25) => api.get<PageResponse<Record<string, unknown>>>('/admin/audit-events', { params: { page, size } }).then((r) => r.data),
-  plans: () => api.get<AdminSubscriptionPlan[]>('/admin/subscription-plans').then((r) => r.data),
+  plans: async (): Promise<AdminSubscriptionPlan[]> => {
+    // This endpoint returns a Spring Page, while plan selectors and the existing editor
+    // consume configuration rows. Unwrap all configuration pages, never payment/access totals.
+    const plans: AdminSubscriptionPlan[] = [];
+    for (let page = 0; ; page++) {
+      const { data } = await api.get<PageResponse<AdminSubscriptionPlan> | AdminSubscriptionPlan[]>('/admin/subscription-plans', { params: { page, size: 100 } });
+      if (Array.isArray(data)) return data;
+      plans.push(...data.content);
+      if (page + 1 >= data.totalPages) return plans;
+    }
+  },
   getPlan: (planId: string) => api.get<AdminSubscriptionPlan>(`/admin/subscription-plans/${planId}`).then((r) => r.data),
   createPlan: (body: CreateSubscriptionPlanRequest) => api.post<AdminSubscriptionPlan>('/admin/subscription-plans', body).then((r) => r.data),
   updatePlan: (planId: string, body: UpdateSubscriptionPlanRequest) => api.patch<AdminSubscriptionPlan>(`/admin/subscription-plans/${planId}`, body).then((r) => r.data),

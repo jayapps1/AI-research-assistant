@@ -348,6 +348,7 @@ public class AdminSubscriptionPlanController {
         return switch (feature) {
             case AI_GENERATION -> LimitUnit.REQUESTS;
             case AI_TOKENS -> LimitUnit.TOKENS;
+            case AI_GENERATION_CREDITS_MONTHLY -> LimitUnit.CREDITS;
             case STORAGE -> LimitUnit.BYTES;
             case PROJECT_CREATION -> LimitUnit.PROJECTS;
             case COLLABORATION, COLLABORATORS_PER_PROJECT -> LimitUnit.USERS;

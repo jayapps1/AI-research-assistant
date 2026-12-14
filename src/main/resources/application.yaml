@@ -78,7 +78,7 @@ management:
 
   endpoint:
     health:
-      show-details: always
+      show-details: when_authorized
       probes:
         enabled: true
 
@@ -93,17 +93,17 @@ management:
 app:
   seed:
     super-admin:
-      enabled: ${SUPERADMIN_SEED_ENABLED:true}
-      email: ${SUPERADMIN_EMAIL:nanagyachie@gmail.com}
-      phone: ${SUPERADMIN_PHONE:0542011738}
-      password: ${SUPERADMIN_PASSWORD:@Jay0697}
+      enabled: ${SUPERADMIN_SEED_ENABLED:false}
+      email: ${SUPERADMIN_EMAIL:}
+      phone: ${SUPERADMIN_PHONE:}
+      password: ${SUPERADMIN_PASSWORD:}
   api:
     allowed-origins: ${API_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173,http://localhost:5174,http://localhost:5175}
     max-page-size: ${API_MAX_PAGE_SIZE:100}
     hsts-enabled: ${API_HSTS_ENABLED:false}
     frontend-url: ${FRONTEND_URL:http://localhost:5173}
   rate-limit:
-    enabled: ${RATE_LIMIT_ENABLED:false}
+    enabled: ${RATE_LIMIT_ENABLED:true}
     general-per-minute: ${RATE_LIMIT_GENERAL_PER_MINUTE:600}
     sensitive-per-minute: ${RATE_LIMIT_SENSITIVE_PER_MINUTE:120}
   cache:

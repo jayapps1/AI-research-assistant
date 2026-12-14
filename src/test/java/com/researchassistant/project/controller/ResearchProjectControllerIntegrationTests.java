@@ -53,6 +53,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Transactional
 class ResearchProjectControllerIntegrationTests {
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate subscriptionFixtureJdbc;
+    @Autowired private jakarta.persistence.EntityManager subscriptionFixtureEntityManager;
 
     private static final String PASSWORD = "correct-password-123";
 
@@ -513,7 +515,10 @@ class ResearchProjectControllerIntegrationTests {
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
-        return objectMapper.readValue(responseJson, WorkspaceResponse.class);
+        WorkspaceResponse fixture = objectMapper.readValue(responseJson, WorkspaceResponse.class);
+        subscriptionFixtureEntityManager.flush();
+        com.researchassistant.subscription.SubscriptionTestAccess.grantResearcher(subscriptionFixtureJdbc, fixture.id());
+        return fixture;
     }
 
     private ResearchProjectResponse createProject(

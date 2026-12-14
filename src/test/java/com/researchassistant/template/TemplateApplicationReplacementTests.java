@@ -72,6 +72,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 })
 @Transactional
 class TemplateApplicationReplacementTests extends IntegrationTestSupport {
+    @Autowired org.springframework.jdbc.core.JdbcTemplate subscriptionFixtureJdbc;
 
     @Autowired private UserService userService;
     @Autowired private UserRepository userRepository;
@@ -103,6 +104,7 @@ class TemplateApplicationReplacementTests extends IntegrationTestSupport {
         ));
         primaryUser = userRepository.findById(created.id()).orElseThrow();
         primaryWorkspace = personalWorkspaceService.ensurePersonalWorkspace(primaryUser);
+        com.researchassistant.subscription.SubscriptionTestAccess.grantResearcher(subscriptionFixtureJdbc, primaryWorkspace.getId());
     }
 
     private ResearchProjectResponse createProject(String title, TemplateSource templateSource) throws Exception {

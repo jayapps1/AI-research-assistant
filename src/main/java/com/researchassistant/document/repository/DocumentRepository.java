@@ -44,6 +44,14 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
             Pageable pageable
     );
 
+    @Query("""
+            select count(d) from Document d
+            where d.project.workspace.id = :workspaceId
+              and d.academicRole = com.researchassistant.document.entity.AcademicFileRole.RESEARCH_SOURCE
+              and d.status <> com.researchassistant.document.entity.DocumentStatus.ARCHIVED
+            """)
+    long countActiveResearchSources(@Param("workspaceId") UUID workspaceId);
+
     long countByProjectId(UUID projectId);
     long countByProjectIdAndStatus(UUID projectId, DocumentStatus status);
     long countByStatusNot(DocumentStatus status);

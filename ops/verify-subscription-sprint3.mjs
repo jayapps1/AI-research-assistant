@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {writeFile} from 'node:fs/promises';
+const base=process.env.SPRINT3_API_BASE||'http://127.0.0.1:8193/api/v1';
+assert.ok(['127.0.0.1','localhost'].includes(new URL(base).hostname),'Disposable acceptance requires loopback');
+const results=[];const nonce=crypto.randomUUID().replaceAll('-','').slice(0,12).toUpperCase();
+function sql(statement){return execFileSync('C:/Program Files/PostgreSQL/18/bin/psql.exe',['-X','-h','127.0.0.1','-p','5546','-U','phase6','-d','research_subscription_sprint3_live','-w','-At','-v','ON_ERROR_STOP=1','-c',statement],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();}
+function uuid(value){assert.match(value,/^[0-9a-f-]{36}$/i);return value;}
+async function request(path,method='GET',body,token,expected=200,key){const response=await fetch(base+path,{method,signal:AbortSignal.timeout(60000),headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`} : {}),...(key?{'Idempotency-Key':key}:{})},body:body===undefined?undefined:JSON.stringify(body)});let data;try{data=await response.json();}catch{data={};}assert.equal(response.status,expected,`${method} ${path}: ${response.status} (${data.code||'no code'})`);return data;}
+async function account(domain='example.test'){const email=`sprint3-${crypto.randomUUID()}@${domain}`,password=`Disposable@${crypto.randomUUID()}7`;await request('/auth/register','POST',{email,password,firstName:'Sprint3',lastName:'Disposable',locale:'en'},undefined,201);const login=await request('/auth/login','POST',{email,password});const token=login.accessToken;const w=await request('/workspaces/personal/ensure','POST',undefined,token);uuid(w.id);const userId=uuid(JSON.parse(Buffer.from(token.split('.')[1],'base64url')).sub);return {token,w,userId};}
+const admin=await account();sql(`insert into system_user_roles(id,user_id,role) values(gen_random_uuid(),'${admin.userId}','SYSTEM_ADMIN')`);
+const customer=await account('example.com');const {token,w}=customer;const path=`/workspaces/${w.id}`;
+let balance=await request(path+'/ai-credits','GET',undefined,token);assert.equal(balance.included.limit,50);assert.equal(balance.included.remaining,50);assert.ok(balance.included.resetAt);assert.equal(balance.purchased.remaining,0);
+results.push({scenario:'Basic included allowance and exact reset timestamp',result:'PASS',resetAt:balance.included.resetAt});
+const plans=await request('/admin/subscription-plans','GET',undefined,admin.token);const student=(Array.isArray(plans)?plans:plans.content).find(p=>p.code==='STUDENT');uuid(student.id);
+const now=Date.now();const campaign=(code,type,purchase,extra={})=>({code,name:`Disposable ${code}`,promotionType:type,purchaseType:purchase,status:'ACTIVE',startsAt:new Date(now-60000).toISOString(),endsAt:new Date(now+86400000*30).toISOString(),stackable:false,...extra});
+const bonusCode=`BONUS_${nonce}`;await request('/admin/billing/promotions','POST',campaign(bonusCode,'BONUS_AI_CREDITS','DIRECT',{bonusAiCredits:100,creditValidityDays:30,maxRedemptionsPerWorkspace:1}),admin.token);
+await request(path+'/billing/promotions/redeem','POST',{code:bonusCode.toLowerCase()},token,200,'direct-once');await request(path+'/billing/promotions/redeem','POST',{code:bonusCode},token,200,'direct-once');balance=await request(path+'/ai-credits','GET',undefined,token);assert.equal(balance.promotional.remaining,100);
+results.push({scenario:'case-insensitive direct promotion and idempotent credit lot grant',result:'PASS',promotional:balance.promotional.remaining});
+await request(`/admin/workspaces/${w.id}/ai-credits/grant`,'POST',{creditAmount:900,bucket:'PURCHASED',reason:'Disposable non-purchase admin credit fixture'},admin.token);balance=await request(path+'/ai-credits','GET',undefined,token);assert.equal(balance.purchased.remaining,900);assert.equal(balance.totalAvailable,1050);
+results.push({scenario:'separate purchased/admin and promotional balances',result:'PASS',totalAvailable:balance.totalAvailable});
+const grant=await request('/admin/complimentary-access','POST',{workspaceId:w.id,planCode:'PRO',type:'TESTER_ACCESS',reason:'Disposable future tester access',startsAt:new Date(now+86400000).toISOString(),expiresAt:new Date(now+86400000*8).toISOString()},admin.token);uuid(grant.id);assert.equal(grant.status,'SCHEDULED');
+sql(`update complimentary_access_grants set starts_at=now()-interval '1 second' where id='${grant.id}'`);
+let state=await request(path+'/billing/subscription','GET',undefined,token);assert.equal(state.effectivePlanCode,'PRO');await request(`/admin/complimentary-access/${grant.id}/revoke`,'POST',{reason:'Disposable acceptance completed'},admin.token);state=await request(path+'/billing/subscription','GET',undefined,token);assert.equal(state.effectivePlanCode,'FREE');
+results.push({scenario:'scheduled tester grant starts without restart; revocation preserves Basic and credits',result:'PASS'});
+sql(`update ai_credit_lots set starts_at=now()-interval '2 days',expires_at=now()-interval '1 second' where workspace_id='${w.id}' and source_type='PROMOTION'`);
+for(let n=0;n<20;n++){if(sql(`select count(*) from ai_credit_ledger_entries where workspace_id='${w.id}' and type='EXPIRY'`)==='1')break;await new Promise(resolve=>setTimeout(resolve,500));}
+balance=await request(path+'/ai-credits','GET',undefined,token);assert.equal(balance.promotional.remaining,0);assert.equal(balance.purchased.remaining,900);assert.equal(sql(`select sum(credit_amount) from ai_credit_ledger_entries where workspace_id='${w.id}' and type='EXPIRY'`),'100.0000');
+results.push({scenario:'automatic promotional expiration preserves purchased credits and writes EXPIRY ledger',result:'PASS'});
+const outsider=await account();for(const route of ['/ai-credits','/ai-credits/ledger','/ai-credits/usage','/billing/ai-credit-purchases','/billing/promotions/redemptions'])await request(path+route,'GET',undefined,outsider.token,404);await request('/admin/billing/promotions','GET',undefined,token,403);
+results.push({scenario:'workspace IDOR and system-admin boundary',result:'PASS'});
+const usage=await request(path+'/ai-credits/usage','GET',undefined,token);assert.equal(usage.totalUsed,0);assert.ok(usage.resetAt);results.push({scenario:'authoritative usage summary without fabricated operations',result:'PASS'});
+const discountCode=`SAVE20_${nonce}`;await request('/admin/billing/promotions','POST',campaign(discountCode,'PERCENTAGE_DISCOUNT','SUBSCRIPTION',{percentageValue:20,currency:'GHS',applicablePlanIds:[student.id],applicableBillingIntervals:['MONTHLY'],maxRedemptions:2,maxRedemptionsPerWorkspace:1}),admin.token);
+const preview=await request(path+'/billing/promotions/validate','POST',{code:discountCode,planCode:'STUDENT',billingInterval:'MONTHLY',purchaseType:'SUBSCRIPTION'},token);assert.equal(preview.valid,true);assert.equal(preview.baseAmount,50);assert.equal(preview.discountAmount,10);assert.equal(preview.finalAmount,40);
+results.push({scenario:'server-authoritative Student GHS 50 less 20% equals GHS 40',result:'PASS'});
+const external=[];
+if(process.env.SPRINT3_EXTERNAL_CHECKOUT==='1'){
+ const pack=await request('/admin/billing/ai-credit-packs','POST',{code:`TESTPACK_${nonce}`,name:'Disposable TEST acceptance pack',description:'Configurable disposable acceptance price',creditAmount:1000,priceAmount:20,currency:'GHS',active:true,displayOrder:999},admin.token);
+ for(const [scenario,route,body] of [['credit pack',path+'/billing/ai-credits/purchase',{creditPackCode:pack.code}],['discounted subscription',path+'/billing/initialize',{planCode:'STUDENT',billingInterval:'MONTHLY',promotionCode:discountCode}]]){
+  let initialization;
+  try{initialization=await request(route,'POST',body,token,200,`checkout-${scenario.replaceAll(' ','-')}`);assert.match(initialization.authorizationUrl,/^https:\/\/checkout\.paystack\.(com|co)\//);}catch(error){external.push({scenario,result:'EXTERNAL PAYSTACK TEST CHECKOUT NOT EXECUTED',initialization:'FAILED',reason:error.name});continue;}
+  let reason='Hosted checkout completion not executed.';
+  try{const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'file:///D:/gnfs-simulator/node_modules/playwright/index.mjs');const browser=await chromium.launch({headless:true});try{const page=await browser.newPage();await page.goto(initialization.authorizationUrl,{waitUntil:'domcontentloaded',timeout:60000});await page.waitForFunction(()=>document.body.innerText.trim().length>30,{timeout:30000});const text=await page.locator('body').innerText();if(/Cloudflare|security verification/i.test(text))reason='Hosted checkout blocked by browser security verification; no bypass attempted.';await page.screenshot({path:`.local-acceptance/sprint3-${scenario.replaceAll(' ','-')}-checkout.png`,fullPage:true});}finally{await browser.close();}}catch(error){reason=`Browser checkout unavailable (${error.name}).`;}
+  external.push({scenario,result:'EXTERNAL PAYSTACK TEST CHECKOUT NOT EXECUTED',initialization:'PASS',environment:'TEST',reference:initialization.reference,reason,settlement:'NOT EXECUTED'});
+ }
+ balance=await request(path+'/ai-credits','GET',undefined,token);assert.equal(balance.purchased.remaining,900);state=await request(path+'/billing/subscription','GET',undefined,token);assert.equal(state.effectivePlanCode,'FREE');
+ results.push({scenario:'real checkout initialization grants neither purchased credits nor paid access',result:'PASS'});
+}
+const evidence={verifiedAt:new Date().toISOString(),apiBase:base,database:'research_subscription_sprint3_live',workspaceId:w.id,fixtureCreditGrants:true,successfulProviderPayments:0,results,external};await writeFile('docs/verification/subscription-sprint3-acceptance.json',JSON.stringify(evidence,null,2));console.log(JSON.stringify(evidence,null,2));

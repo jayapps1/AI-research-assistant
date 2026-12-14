@@ -15,3 +15,11 @@ export function AdminRoute() {
   if (!auth.hasCapability('admin')) return <PermissionDenied />;
   return <Outlet />;
 }
+
+export function SystemAdminBillingRoute() {
+  const auth=useAuth();
+  // Generic ADMIN/workspace roles are not the canonical commercial-administration role.
+  // This UI guard is additional to, and never replaces, authorization on every backend route.
+  if(!auth.hasCapability('SYSTEM_ADMIN'))return <PermissionDenied />;
+  return <Outlet />;
+}

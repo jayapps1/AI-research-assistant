@@ -1,0 +1,72 @@
+﻿{
+    "verifiedAt":  "2026-12-13T13:14:08.7342338Z",
+    "scope":  "Subscription Sprint 3",
+    "backend":  {
+                    "result":  "PASS",
+                    "tests":  860,
+                    "passed":  856,
+                    "failures":  0,
+                    "errors":  0,
+                    "skipped":  4,
+                    "classes":  125,
+                    "reportsArchive":  ".local-builds/sprint3-continuation-host/surefire-reports",
+                    "log":  ".sprint3-continuation-host-backend.log",
+                    "evidenceBasis":  "Complete fresh Surefire XML reports, including final workspace suite; Maven console log is incomplete because PowerShell Stop handling of native Mockito stderr interrupted output processing.",
+                    "wrapperExitCode":  1,
+                    "mavenExitCode":  null,
+                    "conditionalSkips":  [
+                                             {
+                                                 "className":  "com.researchassistant.analysis.MarketplaceAcceptanceIntegrationTests",
+                                                 "name":  "currentMarketplaceCanonicalBreaksReachFinalSnapshotWordAndPhysicalPdfPages",
+                                                 "reason":  null
+                                             },
+                                             {
+                                                 "className":  "com.researchassistant.analysis.MarketplaceAcceptanceIntegrationTests",
+                                                 "name":  "uploadedPublisherMetadataRepairsCitationExamplesWithoutRegeneratingParagraphs",
+                                                 "reason":  null
+                                             },
+                                             {
+                                                 "className":  "com.researchassistant.analysis.MarketplaceAcceptanceIntegrationTests",
+                                                 "name":  "actualUploadedPapersAreDiversifiedAndSelectedScopeIsRespected",
+                                                 "reason":  null
+                                             },
+                                             {
+                                                 "className":  "com.researchassistant.analysis.MarketplaceAcceptanceIntegrationTests",
+                                                 "name":  "uploadedReviewMetadataRendersThroughBindingsEditorAndCompilationAcrossStyles",
+                                                 "reason":  null
+                                             }
+                                         ],
+                    "promotionCreditTests":  37,
+                    "paystackHttpAdapterTests":  2,
+                    "javaVersion":  21,
+                    "database":  "research_subscription_sprint1",
+                    "connectionPoolMaximum":  3,
+                    "springContextCacheMaximum":  4
+                },
+    "cleanCompile":  {
+                         "result":  "PASS",
+                         "log":  ".sprint3-clean-compile-final.log",
+                         "freshRegressionCompilation":  "1152 main and 130 test source files compiled in isolated output directory"
+                     },
+    "frontend":  {
+                     "result":  "PASS",
+                     "tests":  306,
+                     "files":  55,
+                     "typecheck":  "PASS",
+                     "build":  "PASS",
+                     "lintErrors":  0,
+                     "lintWarnings":  29,
+                     "testLog":  ".sprint3-frontend-tests-retry.log",
+                     "typecheckLog":  ".sprint3-frontend-typecheck-final.log",
+                     "buildLog":  ".sprint3-frontend-build-final.log",
+                     "lintLog":  ".sprint3-frontend-lint-final.log"
+                 },
+    "httpAcceptance":  "docs/verification/subscription-sprint3-acceptance.json",
+    "externalPaystackResult":  "EXTERNAL PAYSTACK TEST CHECKOUT NOT EXECUTED",
+    "externalPaystackInitialization":  "PASS",
+    "externalPaystackVerifiedStatus":  "abandoned",
+    "successfulProviderPayments":  0,
+    "providerSuccessTests":  "Mocked trusted settlement only; not external payment acceptance",
+    "migration":  "V93__promotions_credit_lots_and_reservations.sql",
+    "deployed":  false
+}

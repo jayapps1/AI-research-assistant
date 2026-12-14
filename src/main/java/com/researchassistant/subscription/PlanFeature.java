@@ -20,5 +20,14 @@ public enum PlanFeature {
     STORAGE,
     API_ACCESS,
     PRIORITY_SUPPORT,
-    OTHER
+    OTHER;
+
+    public QuotaScope quotaScope() {
+        return switch (this) {
+            case STORAGE, DOCUMENT_COUNT, PROJECT_CREATION, COLLABORATORS_PER_PROJECT -> QuotaScope.CAPACITY;
+            case AI_GENERATION, AI_GENERATION_CREDITS_MONTHLY, AI_TOKENS, AI_EMBEDDINGS,
+                 REPORT_EXPORT, SIMILARITY_CHECK -> QuotaScope.SUBSCRIPTION_PERIOD;
+            default -> QuotaScope.CAPABILITY;
+        };
+    }
 }

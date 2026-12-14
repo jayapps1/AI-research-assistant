@@ -13,8 +13,9 @@ import java.util.List;
 import java.util.UUID;
 
 @Service
-@Transactional(readOnly = true)
+@Transactional
 public class EntitlementService {
+    @org.springframework.beans.factory.annotation.Autowired @org.springframework.beans.factory.annotation.Qualifier("systemClock") private java.time.Clock clock;
     private static final String FREE_PLAN_CODE = "FREE";
 
     private final WorkspaceSubscriptionRepository subscriptionRepository;
@@ -63,9 +64,8 @@ public class EntitlementService {
         return entitlement;
     }
 
-    @Cacheable(cacheNames = "subscription:workspace-entitlements", key = "#workspaceId + ':' + #feature")
     public Entitlement getEntitlement(UUID workspaceId, PlanFeature feature) {
-        OffsetDateTime now = OffsetDateTime.now();
+        OffsetDateTime now = OffsetDateTime.now(clock);
         var override = entitlementOverrideRepository.findActive(workspaceId, feature, now);
         if (override.isPresent()) {
             EntitlementOverride row = override.get();
@@ -81,22 +81,24 @@ public class EntitlementService {
                 .orElse(new Entitlement(feature, false, 0L, LimitUnit.NONE));
     }
 
-    @Cacheable(cacheNames = "subscription:workspace-entitlements", key = "#workspaceId + ':all'")
     public List<Entitlement> listEntitlements(UUID workspaceId) {
         SubscriptionPlan plan = effectivePlan(workspaceId);
-        return entitlementRepository.findAllByPlanId(plan.getId())
-                .stream()
-                .map(row -> new Entitlement(row.getFeature(), row.isEnabled(), row.getLimitValue(), row.getLimitUnit()))
-                .toList();
+        java.util.Map<PlanFeature,Entitlement> result=new java.util.LinkedHashMap<>();
+        for(var row:entitlementRepository.findAllByPlanId(plan.getId()))result.put(row.getFeature(),new Entitlement(row.getFeature(),row.isEnabled(),row.getLimitValue(),row.getLimitUnit()));
+        java.util.Set<PlanFeature> seen=new java.util.HashSet<>();
+        for(var row:entitlementOverrideRepository.findAllActiveWorkspace(workspaceId,OffsetDateTime.now(clock))){if(!seen.add(row.getFeature()))continue;result.put(row.getFeature(),switch(row.getLimitMode()){case DISABLED->new Entitlement(row.getFeature(),false,0L,row.getLimitUnit());case UNLIMITED->new Entitlement(row.getFeature(),true,null,row.getLimitUnit());case LIMITED->new Entitlement(row.getFeature(),true,row.getLimitValue(),row.getLimitUnit());});}
+        return java.util.List.copyOf(result.values());
     }
 
     public WorkspaceSubscription effectiveSubscription(UUID workspaceId) {
-        return subscriptionRepository.findCurrentEffective(workspaceId, OffsetDateTime.now())
-                .orElseGet(() -> freeSubscriptionProvisioningService.ensureFreeSubscription(workspaceId));
+        return subscriptionRepository.findCurrentEffective(workspaceId, OffsetDateTime.now(clock))
+                .orElseGet(() -> org.springframework.transaction.support.TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                    ? freeSubscriptionProvisioningService.basicReadProjection(workspaceId)
+                    : freeSubscriptionProvisioningService.ensureFreeSubscription(workspaceId));
     }
 
     public SubscriptionPlan effectivePlan(UUID workspaceId) {
-        OffsetDateTime now = OffsetDateTime.now();
+        OffsetDateTime now = OffsetDateTime.now(clock);
         List<ComplimentaryAccessGrant> grants = complimentaryAccessGrantRepository.findActiveWorkspacePlanGrants(workspaceId, now);
         if (!grants.isEmpty()) {
             return grants.getFirst().getPlan();

@@ -8,10 +8,14 @@ research-assistant:
       enabled: false
 
 spring:
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
   datasource:
-    url: jdbc:postgresql://localhost:5432/research_assist
-    username: skilite
-    password: "@Jay0697"
+    url: ${TEST_DATABASE_URL:jdbc:postgresql://localhost:5432/research_assistant_test}
+    username: ${TEST_DATABASE_USERNAME:postgres}
+    password: ${TEST_DATABASE_PASSWORD:}
 
   flyway:
     enabled: true

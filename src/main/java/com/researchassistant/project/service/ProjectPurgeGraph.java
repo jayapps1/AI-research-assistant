@@ -129,6 +129,9 @@ public class ProjectPurgeGraph {
                             && !(k.child().equals("research_projects") && k.column().equals("active_guideline_id")))) .toList();
             if (leaves.isEmpty()) throw new CodedApiException(HttpStatus.CONFLICT, CodedApiException.PROJECT_PURGE_DEPENDENCY_FAILURE, "Unexpected FK cycle in purge: " + remaining);
             for (String table : leaves) {
+                // Immutable snapshots are deleted only by their dataset's FK cascade.
+                // They remain in the audited plan for boundary checks and row counts.
+                if (table.equals("dataset_revisions")) { remaining.remove(table); continue; }
                 long expected=jdbc.queryForObject("select count(*) from " + plan.rows(table),Long.class);
                 int deleted=jdbc.update("delete from public." + table + " t using " + plan.rows(table) + " p where t.ctid::text=p.purge_tid");
                 if (deleted!=expected) throw new CodedApiException(HttpStatus.CONFLICT,

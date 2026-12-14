@@ -57,6 +57,9 @@ public class SubscriptionPlan {
     @Column(name = "display_order", nullable = false)
     private int displayOrder;
 
+    @Column(name = "tier_rank")
+    private Integer tierRank;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 

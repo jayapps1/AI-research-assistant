@@ -20,7 +20,7 @@ public class PaymentIdempotencyRecord {
     @Column(nullable = false, updatable = false)
     private UUID id;
 
-    @Column(nullable = false, length = 80)
+    @Column(nullable = false, length = 220)
     private String scope;
 
     @Column(name = "idempotency_key", nullable = false, length = 180)

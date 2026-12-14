@@ -44,6 +44,12 @@ public class WorkspaceSubscriptionHistory {
     @Column(nullable = false, length = 80)
     private String reason;
 
+    @Column(name = "payment_reference", length = 255)
+    private String paymentReference;
+
+    @Column(name = "previous_plan_code", length = 60)
+    private String previousPlanCode;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 

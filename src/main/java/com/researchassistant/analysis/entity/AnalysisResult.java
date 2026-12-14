@@ -16,6 +16,9 @@ import java.util.UUID;
 @Table(name = "analysis_results", indexes = @Index(name = "idx_analysis_results_run", columnList = "analysis_run_id"))
 @Getter @Setter @NoArgsConstructor
 public class AnalysisResult {
+    public enum ResultOrigin { SYSTEM_CALCULATED, IMPORTED_EXTERNAL, USER_RECORDED, LEGACY_IMPORTED }
+    @Enumerated(EnumType.STRING) @Column(name="result_origin", nullable=false) private ResultOrigin resultOrigin = ResultOrigin.LEGACY_IMPORTED;
+    @Column(name="dataset_revision_id") private UUID datasetRevisionId;
     @Id @Column(nullable = false, updatable = false)
     private UUID id;
     @ManyToOne(fetch = FetchType.LAZY, optional = false) @JoinColumn(name = "analysis_run_id", nullable = false)

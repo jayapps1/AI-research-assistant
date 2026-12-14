@@ -70,6 +70,13 @@ class UniversalAcademicIntegrationTests {
         reportId=reports.ensureReportInitialized(projectId,user).id();
         chapterId=tx.execute(status->{var c=new ResearchReportChapter();c.setReport(reportRepository.findById(reportId).orElseThrow());c.setTitle("Template-defined approach");return chapters.saveAndFlush(c).getId();});
     }
+    private void grantStudentForMultiProjectFixture() {
+        jdbc.update("""
+                insert into complimentary_access_grants(id,scope,workspace_id,plan_id,type,status,reason,granted_by,starts_at)
+                select gen_random_uuid(),'WORKSPACE',?,id,'TESTER_ACCESS','ACTIVE','Multi-project isolation test fixture',?,CURRENT_TIMESTAMP
+                from subscription_plans where code='STUDENT'
+                """, workspaces.ensurePersonalWorkspace(user).getId(), user.getId());
+    }
     GroundedAnswerResponse answer(SubmitRagQueryRequest request) {
         requests.add(request); UUID query=UUID.randomUUID(), conversation=UUID.randomUUID();
         String body="The proposed work will address the approved scope through a planned and evidence-aware approach.";
@@ -172,6 +179,7 @@ class UniversalAcademicIntegrationTests {
         String content=json.writeValueAsString(Map.of("type","doc","content",List.of(Map.of("type","paragraph","content",List.of(Map.of("type","citation","attrs",Map.of("referenceId",own.id())))))));
         assertThat(quality.previewDocument(reportId,user,new com.researchassistant.academic.quality.AcademicQualityService.DocumentCheckRequest(content)).findings()).anyMatch(i->i.code().equals("INCOMPLETE_CITED_REFERENCE_METADATA"));
         assertThat(library.get(own.projectReferenceId(),user).id()).isEqualTo(own.id());
+        grantStudentForMultiProjectFixture();
         var other=projects.createProject(workspaces.ensurePersonalWorkspace(user).getId(),user,json.readValue("{\"title\":\"Other citation project\"}",CreateResearchProjectRequest.class)).id();
         try {
             var foreign=library.create(other,user,metadata);
@@ -325,6 +333,7 @@ class UniversalAcademicIntegrationTests {
         var check=quality.preview(reportId,user,new com.researchassistant.academic.quality.AcademicQualityService.CheckRequest(target,"The study was conducted successfully.",null));
         assertThat(check.findings()).anyMatch(i->i.code().equals("PROPOSAL_COMPLETED_WORK_CLAIM"));
         assertThat(jdbc.queryForObject("select content from research_report_sections where id=?",String.class,target)).isNull();
+        grantStudentForMultiProjectFixture();
         var other=projects.createProject(workspaces.ensurePersonalWorkspace(user).getId(),user,json.readValue("{\"title\":\"Project B\",\"workspaceType\":\"ACADEMIC_PROJECT\",\"projectType\":\"OTHER\"}",CreateResearchProjectRequest.class)).id();
         try {
             assertThat(selector.summary(contexts.load(other,null,user,false))).doesNotContain("Project A private decision");

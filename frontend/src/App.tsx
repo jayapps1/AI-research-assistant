@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useEffect, useState, type ErrorInfo, type ReactNode } from 'react';
 import { Route, Routes } from 'react-router-dom';
-import { ProtectedRoute, AdminRoute } from './auth/guards';
+import { ProtectedRoute, AdminRoute, SystemAdminBillingRoute } from './auth/guards';
 import { AppShell } from './layouts/AppShell';
 import { ErrorState, NotFound, PageLoading } from './components/states';
 
@@ -50,6 +50,12 @@ const AdminPublicSitePage = lazy(() => import('./pages/admin/AdminPublicSitePage
 const AdminContactInboxPage = lazy(() => import('./pages/admin/AdminContactInboxPage').then((m) => ({ default: m.AdminContactInboxPage })));
 const AdminPlansPage = lazy(() => import('./pages/admin/AdminPlansPage').then((m) => ({ default: m.AdminPlansPage })));
 const AdminPaymentsPage = lazy(() => import('./pages/admin/AdminPaymentsPage').then((m) => ({ default: m.AdminPaymentsPage })));
+const AdminBillingOverviewPage = lazy(() => import('./pages/admin/AdminBillingOverviewPage').then(m=>({default:m.AdminBillingOverviewPage})));
+const AdminBillingAnalyticsPage = lazy(() => import('./pages/admin/AdminBillingOverviewPage').then(m=>({default:m.AdminBillingAnalyticsPage})));
+const AdminSubscriptionsPage = lazy(() => import('./pages/admin/AdminSubscriptionsPage').then(m=>({default:m.AdminSubscriptionsPage})));
+const AdminPromotionsPage = lazy(() => import('./pages/admin/AdminPromotionsPage').then(m=>({default:m.AdminPromotionsPage})));
+const AdminAiCreditsPage = lazy(() => import('./pages/admin/AdminAiCreditsPage').then(m=>({default:m.AdminAiCreditsPage})));
+const AdminComplimentaryAccessPage = lazy(() => import('./pages/admin/AdminComplimentaryAccessPage').then(m=>({default:m.AdminComplimentaryAccessPage})));
 const AdminUsersPage = lazy(() => import('./pages/admin/AdminUsersPage').then((m) => ({ default: m.AdminUsersPage })));
 const AdminWorkspacesPage = lazy(() => import('./pages/admin/AdminWorkspacesPage').then((m) => ({ default: m.AdminWorkspacesPage })));
 const AdminAuditPage = lazy(() => import('./pages/admin/AdminAuditPage').then((m) => ({ default: m.AdminAuditPage })));
@@ -159,9 +165,16 @@ export default function App() {
                 <Route path="admin/processing-jobs" element={<AdminRecordsPage />} />
                 <Route path="admin/research-templates" element={<AdminRecordsPage />} />
                 <Route path="admin/report-templates" element={<AdminRecordsPage />} />
-                <Route path="admin/plans" element={<AdminPlansPage />} />
-                <Route path="admin/payments" element={<AdminPaymentsPage />} />
-                <Route path="admin/complimentary-access" element={<AdminPage />} />
+                <Route element={<SystemAdminBillingRoute />}>
+                  <Route path="admin/billing" element={<AdminBillingOverviewPage />} />
+                  <Route path="admin/billing/analytics" element={<AdminBillingAnalyticsPage />} />
+                  <Route path="admin/plans" element={<AdminPlansPage />} />
+                  <Route path="admin/subscriptions" element={<AdminSubscriptionsPage />} />
+                  <Route path="admin/promotions" element={<AdminPromotionsPage />} />
+                  <Route path="admin/payments" element={<AdminPaymentsPage />} />
+                  <Route path="admin/ai-credits" element={<AdminAiCreditsPage />} />
+                  <Route path="admin/complimentary-access" element={<AdminComplimentaryAccessPage />} />
+                </Route>
                 <Route path="admin/ai-operations" element={<AdminRecordsPage />} />
                 <Route path="admin/ai-usage" element={<AdminRecordsPage />} />
                 <Route path="admin/jobs" element={<AdminRecordsPage />} />

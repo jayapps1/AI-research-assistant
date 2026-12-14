@@ -55,11 +55,6 @@ public class PublicPricingService {
             }
         }
 
-        // Add standard highlights based on plan code if entitlements are sparse
-        if (featureSummaries.isEmpty()) {
-            featureSummaries = defaultFeatureHighlights(plan.getCode());
-        }
-
         List<SubscriptionPlanPrice> prices = planPriceRepository.findAllByPlanIdAndActiveTrue(plan.getId());
         BigDecimal monthlyPrice = prices.stream()
                 .filter(p -> p.getBillingInterval() == BillingInterval.MONTHLY)
@@ -74,7 +69,7 @@ public class PublicPricingService {
                 .orElse(null);
 
         boolean isFree = monthlyPrice.compareTo(BigDecimal.ZERO) == 0;
-        boolean featured = "PRO".equalsIgnoreCase(plan.getCode());
+        boolean featured = plan.isFeatured();
 
         String ctaLabel = isFree ? "Get Started Free" : "Choose " + plan.getName();
         String ctaUrl = "/auth/register?selectedPlan=" + plan.getCode();
@@ -115,48 +110,20 @@ public class PublicPricingService {
             case COLLABORATORS_PER_PROJECT -> limit != null && limit > 0
                     ? String.format("Up to %d Collaborators per Project", limit)
                     : "Team Collaboration";
-            case DOCUMENT_UPLOAD -> limit != null && limit > 0
-                    ? String.format("Up to %d Uploaded Documents", limit)
-                    : "Document Uploads";
+            case DOCUMENT_COUNT -> limit != null && limit > 0
+                    ? String.format("Up to %d active research sources", limit)
+                    : "Unlimited research sources within storage capacity";
             case STORAGE -> limit != null && limit > 0
                     ? String.format("%.0f GB Document & Evidence Storage", limit / (1024.0 * 1024.0 * 1024.0))
                     : "Secure Cloud Storage";
+            case AI_GENERATION_CREDITS_MONTHLY -> limit == null ? null : String.format("%,d included AI credits/month", limit);
+            case ADVANCED_STATISTICS -> "Advanced Statistics";
+            case PRIORITY_SUPPORT -> "Priority Support";
+            case SEMANTIC_SEARCH -> "Semantic/RAG search";
             case REPORT_EXPORT_DOCX -> "Microsoft Word (.docx) Export";
             case REPORT_EXPORT_PDF -> "Standard PDF Report Export";
             default -> null;
         };
     }
 
-    private List<String> defaultFeatureHighlights(String planCode) {
-        return switch (planCode.toUpperCase()) {
-            case "FREE" -> List.of(
-                    "Source-grounded AI search",
-                    "Up to 5 Research Projects",
-                    "Basic Literature Review tools",
-                    "DOCX Report Export",
-                    "Standard Academic Integrity Check"
-            );
-            case "STUDENT" -> List.of(
-                    "Everything in Free",
-                    "Up to 20 Research Projects",
-                    "10 Collaborators per Project",
-                    "Full Literature & Methodology Workbench",
-                    "Quantitative & Thematic Analysis",
-                    "DOCX & PDF Report Exports"
-            );
-            case "PRO" -> List.of(
-                    "Everything in Student",
-                    "Unlimited Research Projects",
-                    "Expanded AI Generation Quotas",
-                    "Institutional Citation Management",
-                    "Advanced Synthesis & Verification",
-                    "Priority Processing & Support"
-            );
-            default -> List.of(
-                    "Full platform feature access",
-                    "Collaborative research workbench",
-                    "Grounded citation verification"
-            );
-        };
-    }
 }

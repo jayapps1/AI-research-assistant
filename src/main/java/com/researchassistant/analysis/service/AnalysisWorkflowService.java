@@ -214,8 +214,11 @@ public class AnalysisWorkflowService {
     @org.springframework.beans.factory.annotation.Autowired
     private com.researchassistant.dataset.repository.DatasetVariableRepository analysisDatasetVariables;
 
+    @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager entityManagerForAnalysisLock;
+
     @Transactional
     public AnalysisResultResponse completeRun(UUID runId, User user, CompleteAnalysisRunRequest request) {
+        entityManagerForAnalysisLock.createNativeQuery("SELECT id FROM analysis_runs WHERE id=:id FOR UPDATE").setParameter("id",runId).getResultList();
         AnalysisRun run = runRepository.findById(runId).orElseThrow(() -> new ResourceNotFoundException("Analysis run not found."));
         authorizationService.requireProjectEditor(run.getProject().getId(), user);
         if (run.getDataset() != null && run.getDataset().getStatus() != ResearchDataset.Status.READY)
@@ -238,6 +241,7 @@ public class AnalysisWorkflowService {
         result.setSummary(required(request.summary(), "Analysis summary is required."));
         result.setResultPayloadJson(optional(request.resultPayloadJson()));
         result.setLimitations(optional(request.limitations()));
+        result.setResultOrigin(request.generatedBy()==ContentOrigin.IMPORTED?AnalysisResult.ResultOrigin.IMPORTED_EXTERNAL:AnalysisResult.ResultOrigin.USER_RECORDED);
         result.setGeneratedBy(defaultOrigin(request.generatedBy()));
         result.setCreatedBy(user);
         return AnalysisResultResponse.from(resultRepository.save(result));
@@ -2019,11 +2023,10 @@ public class AnalysisWorkflowService {
         }
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public ReportStructureResponse getReportStructure(UUID reportId, User user) {
         ResearchReport report = loadReport(reportId);
         authorizationService.requireProjectViewer(report.getProject().getId(), user);
-        ensureReportStructure(report, user);
 
         List<ResearchReportChapter> chapters = chapterRepository.findAllByReportIdOrderByDisplayOrderAsc(reportId);
         List<ChapterStructureResponse> chapterResponses = new ArrayList<>();
@@ -3469,14 +3472,7 @@ public class AnalysisWorkflowService {
 
     private ResearchReportSection formatReferencesSectionContent(ResearchReport report, ResearchReportSection refSection, User user) {
 
-        Map<UUID, ReferenceEntry> referencesMap = new LinkedHashMap<>();
-        List<ResearchReportCitation> citations = citationRepository.findAllBySectionChapterReportIdOrderByCitationOrdinalAsc(report.getId());
-        for (ResearchReportCitation citation : citations) {
-            ReferenceEntry reference = citation.getProjectReference() != null ? citation.getProjectReference().getReference() : citation.getReference();
-            if (reference != null) {
-                referencesMap.putIfAbsent(reference.getId(), reference);
-            }
-        }
+        Map<UUID, ReferenceEntry> referencesMap = reportDocumentCompiler.referencedEntries(report);
 
 
 
@@ -3633,13 +3629,6 @@ public class AnalysisWorkflowService {
     private Integer resolveSourceRevision(String type, UUID id) { if (type == null || id == null) return null; return switch (type) { case "ResearchFinding" -> findingRepository.findById(id).map(ResearchFinding::getRevisionNumber).orElse(null); case "DiscussionOfFinding" -> discussionRepository.findById(id).map(FindingDiscussion::getRevisionNumber).orElse(null); case "ResearchConclusion" -> conclusionRepository.findById(id).map(ResearchConclusion::getRevisionNumber).orElse(null); case "ResearchRecommendation" -> recommendationRepository.findById(id).map(ResearchRecommendation::getRevisionNumber).orElse(null); default -> null; }; }
     private void markSectionsStale(String artifactType, UUID artifactId) { sectionRepository.findAll().stream().filter(s -> artifactType.equals(s.getSourceArtifactType()) && artifactId.equals(s.getSourceArtifactId()) && s.isManuallyEdited()).forEach(s -> s.setSourceOutOfDate(true)); }
     private Map<UUID, ReferenceEntry> citedReferencesForValidation(UUID reportId) {
-        Map<UUID, ReferenceEntry> references = new LinkedHashMap<>();
-        for (ResearchReportCitation citation : citationRepository.findAllBySectionChapterReportIdOrderByCitationOrdinalAsc(reportId)) {
-            ReferenceEntry reference = citation.getProjectReference() != null ? citation.getProjectReference().getReference() : citation.getReference();
-            if (reference != null) {
-                references.putIfAbsent(reference.getId(), reference);
-            }
-        }
-        return references;
+        return reportDocumentCompiler.referencedEntries(loadReport(reportId));
     }
 }

@@ -47,6 +47,7 @@ vi.mock('../api/endpoints', () => ({
     participants: vi.fn(),
   },
   billingApi: {
+    aiCredits: vi.fn(),
     usage: vi.fn(),
     subscription: vi.fn(),
   },
@@ -81,6 +82,7 @@ describe('DashboardPages Suite', () => {
     vi.mocked(reportApi.templates).mockResolvedValue([]);
     vi.mocked(billingApi.subscription).mockResolvedValue({ planCode: 'FREE' } as never);
     vi.mocked(billingApi.usage).mockResolvedValue({} as never);
+    vi.mocked(billingApi.aiCredits).mockResolvedValue({ included: { limitMode: 'LIMITED', limit: 50, used: 0, remaining: 50, resetAt: '2027-01-01T00:00:00Z' }, purchased: { remaining: 0 }, promotional: { remaining: 0 }, totalAvailable: 50 });
   });
 
   describe('HomeDashboard', () => {
@@ -146,7 +148,7 @@ describe('DashboardPages Suite', () => {
     });
 
     it('opens CreateProjectModal from the existing academic workspace action', async () => {
-      const user = userEvent.setup();
+      const user = userEvent.setup({ delay: null });
       vi.mocked(dashboardApi.userDashboard).mockResolvedValue({
         greeting: 'Welcome back',
         currentWorkspace: { id: 'ws-123', name: 'Personal Workspace', type: 'PERSONAL' },
@@ -184,7 +186,7 @@ describe('DashboardPages Suite', () => {
 
   describe('ProjectsPage and Project Creation Flow', () => {
     it('lists existing projects and allows creating a real project that calls backend API', async () => {
-      const user = userEvent.setup();
+      const user = userEvent.setup({ delay: null });
 
       vi.mocked(projectApi.list).mockResolvedValue({
         content: [
@@ -293,7 +295,7 @@ describe('DashboardPages Suite', () => {
 
   describe('Project Brief Settings', () => {
     it('saves and reloads simple additional details and edits/removes them without schema controls', async () => {
-      const user = userEvent.setup();
+      const user = userEvent.setup({ delay: null });
       const project = { id:'details-project',title:'Additional details settings',workspaceType:'ACADEMIC_PROJECT',projectType:'SOFTWARE_SYSTEM_DEVELOPMENT',status:'ACTIVE',projectBrief:{customDetails:[{fieldKey:'database',label:'Database',value:'PostgreSQL'}]} };
       vi.mocked(dashboardApi.projectDashboard).mockImplementation(async () => ({project,currentUserRole:'LEAD',memberCount:1,documents:{total:0,ready:0,processing:0,failed:0},tasks:{total:0,todo:0,inProgress:0,inReview:0,completed:0,overdue:0},researchProgress:{completedStages:0,totalStages:18,percentComplete:0},recentActivities:[]}) as never);
       vi.mocked(projectApi.updateBrief).mockImplementation(async (_id, brief) => {

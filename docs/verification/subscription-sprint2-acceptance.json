@@ -1,0 +1,42 @@
+{
+  "verifiedAt": "2026-12-13T07:36:43.289Z",
+  "apiBase": "http://127.0.0.1:8192/api/v1",
+  "fixturePaidSetup": true,
+  "fixtureDatabase": "research_subscription_sprint2_live",
+  "results": [
+    {
+      "scenario": "cancellation/undo/automatic boundary/no data loss",
+      "result": "PASS",
+      "workspaceId": "949a08ee-a504-40cf-91e7-45c4cd842f5e",
+      "projectId": "cd13752b-40b0-48ee-b73b-62a38a328a5d",
+      "documentId": "75aa8c40-bcd3-46ae-99bc-44d1825779e3",
+      "report": "71d1d608-2bff-46ce-ae4d-ac5ee0e16ede",
+      "dataset": "0df404a7-3539-4c2f-92ae-f86b07aad0ec",
+      "reference": "826c9136-5b39-444e-a063-5a68cbdec51a"
+    },
+    {
+      "scenario": "unpaid downgrade falls back to Basic",
+      "result": "PASS",
+      "workspaceId": "949a08ee-a504-40cf-91e7-45c4cd842f5e"
+    },
+    {
+      "scenario": "cross-workspace access blocked",
+      "result": "PASS"
+    }
+  ],
+  "external": {
+    "result": "EXTERNAL PAYSTACK TEST CHECKOUT NOT EXECUTED",
+    "workspaceId": "3965844b-6427-4f02-bf8a-66b94d87cef4",
+    "reference": "RA-B71DC92F00350410CE0165056DFA192409EB277D81E4B5AF",
+    "authorizationUrl": "https://checkout.paystack.com/ptw5ozbsyclijbx",
+    "initialization": "PASS",
+    "reason": "Hosted checkout blocked by Cloudflare browser security verification; no bypass attempted and no payment success fabricated.",
+    "settlement": "NOT EXECUTED",
+    "environment": "TEST",
+    "expectedAmount": "50.00",
+    "currency": "GHS",
+    "attemptStatus": "PENDING",
+    "workspacePlanAfterInitialization": "FREE",
+    "workspaceStatusAfterInitialization": "ACTIVE"
+  }
+}

@@ -16,7 +16,10 @@ public record AiCreditBalanceResponse(
             BigDecimal remaining,
             OffsetDateTime periodStart,
             OffsetDateTime periodEnd
-    ) {}
+    ) {
+        @com.fasterxml.jackson.annotation.JsonProperty("resetAt") public OffsetDateTime resetAt() { return periodEnd; }
+        @com.fasterxml.jackson.annotation.JsonProperty("reserved") public BigDecimal reserved(){return limit==null?BigDecimal.ZERO:BigDecimal.valueOf(limit).subtract(used).subtract(remaining).max(BigDecimal.ZERO);}
+    }
 
     public record PromotionalBalance(
             BigDecimal remaining

@@ -139,7 +139,13 @@ describe('Workspace & FREE Plan Flow Suite', () => {
     vi.spyOn(billingApi, 'subscription').mockResolvedValue({
       id: 'sub-1',
       planCode: 'FREE',
-      planName: 'Free',
+      planName: 'Basic',
+      effectivePlanName: 'Basic',
+      billingInterval: 'NONE',
+      renewalMode: 'MANUAL',
+      paymentEnvironment: 'TEST',
+      canManageBilling: true,
+      planActions: [{ planCode: 'PRO', billingInterval: 'MONTHLY', action: 'UPGRADE' }],
       price: 0,
       currency: 'GHS',
       status: 'ACTIVE',
@@ -153,11 +159,16 @@ describe('Workspace & FREE Plan Flow Suite', () => {
     vi.spyOn(billingApi, 'usage').mockResolvedValue({
       aiRequests: { used: 5, limit: 100 },
       aiTokens: { used: 10000, limit: 500000 },
-      projects: { used: 1, limit: 5 },
+      projects: { used: 1, limit: 1, remaining: 0, scope: 'CAPACITY', growthAllowed: false },
       storage: { used: 50 * 1024 * 1024, limit: 5368709120 },
     });
 
     vi.spyOn(billingApi, 'transactions').mockResolvedValue({ content: [], page: 0, size: 10, totalElements: 0, totalPages: 0 });
+    vi.spyOn(billingApi, 'payments').mockResolvedValue({ content: [], size: 10, totalElements: 0, totalPages: 0 });
+    vi.spyOn(billingApi, 'aiCredits').mockResolvedValue({ included: { limitMode: 'LIMITED', limit: 50, used: 5, remaining: 45, resetAt: '2027-01-01T00:00:00Z' }, purchased: { remaining: 0 }, promotional: { remaining: 0 }, totalAvailable: 45 });
+    vi.spyOn(billingApi, 'aiUsage').mockResolvedValue({ totalUsed: 5, byCategory: {}, resetAt: '2027-01-01T00:00:00Z' });
+    vi.spyOn(billingApi, 'aiCreditPacks').mockResolvedValue([]);
+    vi.spyOn(billingApi, 'aiCreditLedger').mockResolvedValue({ content: [], size: 10, totalElements: 0, totalPages: 0 });
 
     vi.spyOn(publicApi, 'getPricing').mockResolvedValue([
       {
@@ -199,15 +210,13 @@ describe('Workspace & FREE Plan Flow Suite', () => {
       </QueryClientProvider>,
     );
 
-    // Verify FREE is rendered as active access
-    expect(await screen.findByText('FREE')).toBeInTheDocument();
-    expect(screen.getByText('GHS 0')).toBeInTheDocument();
-    expect(screen.getByText('Free Default')).toBeInTheDocument();
+    // The overview uses the server's effective display name; a Free plan never initializes checkout.
+    expect(await screen.findByRole('heading', { name: 'Basic' })).toBeInTheDocument();
+    expect(screen.getByText('Free default')).toBeInTheDocument();
 
     // Verify usage displays real numbers from backend
     await waitFor(() => {
-      expect(screen.getByText('1')).toBeInTheDocument();
-      expect(screen.getByText(/\/ 5 projects/i)).toBeInTheDocument();
+      expect(screen.getByText('1 / 1')).toBeInTheDocument();
       expect(screen.getByText('Pro')).toBeInTheDocument();
     });
 
@@ -217,6 +226,7 @@ describe('Workspace & FREE Plan Flow Suite', () => {
 
     // Verify paid plan has Upgrade button
     expect(screen.getByRole('button', { name: /upgrade to pro/i })).toBeInTheDocument();
+    queryClient.clear();
   });
 
   it('displays quota exceeded feedback with View Plans action when project creation limit is reached', async () => {

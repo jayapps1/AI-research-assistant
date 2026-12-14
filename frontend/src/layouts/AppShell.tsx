@@ -368,7 +368,8 @@ export function AppShell() {
             <NavLink key={label} end={to === paths.projectOverview(effectiveProjectId)} className={({ isActive }) => {
               const evidenceOpen = location.pathname.endsWith('/research') && new URLSearchParams(location.search).get('module') === 'EVIDENCE';
               const active = label === 'Evidence' ? evidenceOpen : isActive && !(to.endsWith('/research') && evidenceOpen);
-              return `nav-link${active ? ' active' : ''}`;
+              const primary = workspaceTypeOf(currentProject) === 'ACADEMIC_PROJECT' && ['Overview', workAreaLabel('ACADEMIC_PROJECT'), 'Analysis', finalDocumentLabel('ACADEMIC_PROJECT')].includes(label);
+              return `nav-link${primary ? ' project-primary-mobile' : ''}${active ? ' active' : ''}`;
             }} to={to} onClick={() => setOpen(false)}>
               <Icon size={18} aria-hidden />
               <span>{label}</span>

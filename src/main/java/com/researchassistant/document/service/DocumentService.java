@@ -206,6 +206,9 @@ public class DocumentService {
                 file.getSize()
         );
 
+        if (role == null || role == AcademicFileRole.RESEARCH_SOURCE) {
+            quotaService.requireWithinQuota(workspaceId, PlanFeature.DOCUMENT_COUNT, UsageMetricType.DOCUMENT_COUNT, 1L);
+        }
         ResearchProject lockedProject = projectRepository
                 .findByIdForDocumentNumberAllocation(projectId)
                 .orElse(auth.project());
@@ -258,6 +261,8 @@ public class DocumentService {
         DocumentAuthorizationContext auth =
                 documentAuthorizationService.requireDocumentEditor(documentId, user);
 
+        // A version belongs to the same logical research source, so it consumes no new
+        // source slot. Its retained file bytes still require storage capacity independently.
         UUID workspaceId = auth.projectContext().project().getWorkspace().getId();
         quotaService.requireWithinQuota(
                 workspaceId,
@@ -510,6 +515,10 @@ public class DocumentService {
             );
         }
 
+        if (document.getAcademicRole() == AcademicFileRole.RESEARCH_SOURCE) {
+            quotaService.requireWithinQuota(document.getProject().getWorkspace().getId(),
+                    PlanFeature.DOCUMENT_COUNT, UsageMetricType.DOCUMENT_COUNT, 1L);
+        }
         document.setStatus(statusFromCurrentVersion(document.getCurrentVersion()));
         document.setArchivedAt(null);
         for (DocumentVersion version : versionRepository.findAllByDocumentIdOrderByVersionNumberDesc(documentId)) {

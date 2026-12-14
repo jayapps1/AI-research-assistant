@@ -27,6 +27,9 @@ public class FreeSubscriptionProvisioningService {
     private static final Logger log = LoggerFactory.getLogger(FreeSubscriptionProvisioningService.class);
     public static final String FREE_PLAN_CODE = "FREE";
 
+    @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager entityManager;
+    @org.springframework.beans.factory.annotation.Autowired private org.springframework.beans.factory.ObjectProvider<SubscriptionChangeService> lifecycle;
+    @org.springframework.beans.factory.annotation.Autowired @org.springframework.beans.factory.annotation.Qualifier("systemClock") private java.time.Clock clock;
     private final WorkspaceSubscriptionRepository subscriptionRepository;
     private final SubscriptionPlanRepository planRepository;
     private final WorkspaceRepository workspaceRepository;
@@ -52,11 +55,14 @@ public class FreeSubscriptionProvisioningService {
     @Transactional
     @CacheEvict(cacheNames = "subscription:workspace-entitlements", allEntries = true)
     public WorkspaceSubscription ensureFreeSubscription(UUID workspaceId) {
-        OffsetDateTime now = OffsetDateTime.now();
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        if (entityManager.find(Workspace.class, workspaceId, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE) == null)
+            throw new ResourceNotFoundException("Workspace not found.");
         Optional<WorkspaceSubscription> activeOpt = subscriptionRepository.findActiveSubscription(workspaceId);
 
         if (activeOpt.isPresent()) {
             WorkspaceSubscription existing = activeOpt.get();
+            entityManager.refresh(existing);
             // If existing is FREE and period expired, roll it forward to current month so quotas reset smoothly
             if (FREE_PLAN_CODE.equalsIgnoreCase(existing.getPlan().getCode()) ||
                     existing.getAccessSource() == SubscriptionAccessSource.FREE_DEFAULT) {
@@ -69,15 +75,28 @@ public class FreeSubscriptionProvisioningService {
                 return existing;
             }
 
-            // If existing is a PAID subscription whose period has ended, mark as EXPIRED and fall back to FREE
-            if (existing.getCurrentPeriodEnd() != null && !existing.getCurrentPeriodEnd().isAfter(now)) {
-                existing.setStatus(WorkspaceSubscriptionStatus.EXPIRED);
-                subscriptionRepository.saveAndFlush(existing);
-                log.info("Subscription {} for workspace {} has reached period end and is marked EXPIRED. Falling back to FREE.", existing.getId(), workspaceId);
-            } else {
-                return existing;
+            if (!existing.getCurrentPeriodEnd().isAfter(now)) {
+                lifecycle.getObject().reconcile(workspaceId);
+                return subscriptionRepository.findCurrentEffective(workspaceId, now)
+                        .orElseGet(() -> createFree(workspaceId, now));
             }
+            return existing;
         }
+        return createFree(workspaceId, now);
+    }
+
+    /** Read-only callers must not acquire write locks or mutate research while resolving access. */
+    public WorkspaceSubscription basicReadProjection(UUID workspaceId) {
+        WorkspaceSubscription sub=new WorkspaceSubscription();
+        sub.setWorkspace(workspaceRepository.findById(workspaceId).orElseThrow(()->new ResourceNotFoundException("Workspace not found.")));
+        sub.setPlan(planRepository.findByCodeIgnoreCase(FREE_PLAN_CODE).orElseThrow());
+        OffsetDateTime now=OffsetDateTime.now(clock);
+        OffsetDateTime start=now.withDayOfMonth(1).toLocalDate().atStartOfDay().atOffset(now.getOffset());
+        sub.setStartsAt(start); sub.setCurrentPeriodStart(start); sub.setCurrentPeriodEnd(start.plusMonths(1));
+        return sub;
+    }
+
+    private WorkspaceSubscription createFree(UUID workspaceId, OffsetDateTime now) {
 
         Workspace workspace = workspaceRepository.findById(workspaceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Workspace not found: " + workspaceId));

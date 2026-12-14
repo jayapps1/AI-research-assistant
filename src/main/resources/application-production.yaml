@@ -1,0 +1,25 @@
+# Activate explicitly with SPRING_PROFILES_ACTIVE=production.
+spring:
+  flyway:
+    ignore-migration-patterns: []
+server:
+  forward-headers-strategy: none
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db
+app:
+  seed:
+    super-admin:
+      enabled: false
+  rate-limit:
+    enabled: true

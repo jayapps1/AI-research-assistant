@@ -1,4 +1,5 @@
 import { ProjectIntelligenceOverview } from '../features/projectWork/ProjectIntelligenceOverview';
+import { WorkspaceBillingCard } from '../features/billing/BillingSummaryCards';
 import { TemplateIntelligencePanel } from '../features/templates/TemplateIntelligencePanel';
 import { ProjectContextSummary } from '../features/projects/ProjectContextSummary';
 import { ProjectDecisions } from '../features/projects/ProjectDecisions';
@@ -32,7 +33,7 @@ import {
   RotateCcw,
   Trash2,
 } from 'lucide-react';
-import { billingApi, dashboardApi, projectApi } from '../api/endpoints';
+import { dashboardApi, projectApi } from '../api/endpoints';
 import {
   Badge,
   Breadcrumbs,
@@ -150,17 +151,10 @@ function projectOverviewLabels(project?: ResearchProject) {
 export function HomeDashboard() {
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const { selectedWorkspace, selectedWorkspaceId } = useWorkspace();
-  const [nowMs] = useState(() => Date.now());
 
   const userDashboard = useQuery({
     queryKey: ['dashboard'],
     queryFn: dashboardApi.userDashboard,
-  });
-
-  const subscriptionQuery = useQuery({
-    queryKey: ['billing', selectedWorkspaceId, 'subscription'],
-    queryFn: () => billingApi.subscription(selectedWorkspaceId as string),
-    enabled: Boolean(selectedWorkspaceId),
   });
 
   if (userDashboard.isLoading) return <PageLoading label="Loading your research workspace..." />;
@@ -168,16 +162,6 @@ export function HomeDashboard() {
 
   const data = userDashboard.data;
   const currentWorkspace = data?.currentWorkspace || selectedWorkspace;
-
-  const sub = subscriptionQuery.data as Record<string, unknown> | undefined;
-  const planCode = String(sub?.planCode ?? '').toUpperCase();
-  const periodEndStr = sub?.periodEnd ? String(sub.periodEnd) : null;
-  const isApproachingExpiry = Boolean(
-    planCode &&
-    planCode !== 'FREE' &&
-    periodEndStr &&
-    (new Date(periodEndStr).getTime() - nowMs) <= 7 * 24 * 60 * 60 * 1000
-  );
 
   return (
     <section className="page">
@@ -197,24 +181,8 @@ export function HomeDashboard() {
         </Button>
       </div>
 
-      {/* Subscription Renewal Notice Banner */}
-      {isApproachingExpiry && periodEndStr ? (
-        <div
-          className="alert warning"
-          style={{ marginBottom: 16, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Sparkles size={18} />
-            <span>
-              Your {sub?.planName ? String(sub.planName) : planCode} plan expires on{' '}
-              <strong>{formatDate(periodEndStr)}</strong>.
-            </span>
-          </div>
-          <Link to={paths.billing} className="btn btn-primary" style={{ padding: '6px 14px', fontSize: '0.88rem' }}>
-            Renew Now
-          </Link>
-        </div>
-      ) : null}
+      {/* This is the same server-authoritative plan/usage view for every subscription tier. */}
+      {selectedWorkspaceId && <WorkspaceBillingCard workspaceId={selectedWorkspaceId} />}
 
       {/* 4 Stat Cards Grid */}
       <div className="grid cols-4" style={{ gap: 16 }}>
